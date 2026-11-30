@@ -1,12 +1,12 @@
-# High-Level Design: Portal
+# High-Level Design: Digital Fortress
 
 ## Problem
 
 People need a single authenticated entry point to discover and open the web
 services available to them. Administrators need to describe those services
-without rebuilding the portal, and deployments need both directory/ZIP and
+without rebuilding the Digital Fortress, and deployments need both directory/ZIP and
 Kubernetes-backed catalog sources. The repository also contains a native
-desktop/mobile client that authenticates to the Portal and displays the
+desktop/mobile client that authenticates to the Digital Fortress and displays the
 authorized site catalog.
 
 This description is reconstructed from the repository's README, application
@@ -15,8 +15,8 @@ new product commitment.
 
 ## Approach
 
-Portal is an authenticated Blazor Interactive Server application. It composes
-site metadata from file-backed sources and Kubernetes `PortalSite` resources,
+Digital Fortress is an authenticated Blazor Interactive Server application. It composes
+site metadata from file-backed sources and Kubernetes `DigitalFortressSite` resources,
 then renders role- and browser-aware site discovery and launch experiences.
 Static content is served by authenticated endpoints. Aspire supplies a local
 development topology; shared service defaults supply observability,
@@ -25,22 +25,22 @@ packages the server for Kubernetes. GitHub Actions validates and publishes
 server and native-client artifacts.
 
 **Owner-approved catalog scope:** The web Kubernetes provider discovers
-PortalSite resources across all namespaces. ConfigMap content stays in the
+DigitalFortressSite resources across all namespaces. ConfigMap content stays in the
 referencing resource's namespace; Helm supplies cluster-wide read permissions.
 
-**Owner-approved workload-linked catalog:** A PortalSite can optionally
+**Owner-approved workload-linked catalog:** A DigitalFortressSite can optionally
 reference a Deployment, StatefulSet, or ReplicaSet in its own namespace. The
 Kubernetes provider excludes the site when the workload is missing or its
 desired replica count is zero; Helm supplies the additional read permissions.
 
-The standalone Tauri client confirms an untrusted Portal origin, authenticates
+The standalone Tauri client confirms an untrusted Digital Fortress origin, authenticates
 through the system browser using a public OIDC client, and consumes the
 authenticated `/api/manifest` endpoint. It caches the returned manifest
-encrypted and displays its authorized sites. `Portal.Web` remains the source
+encrypted and displays its authorized sites. `DigitalFortress.Web` remains the source
 of the catalog and enforces authorization; the client does not read site files
 or Kubernetes resources directly.
 
-**[owner-approved; issue #53]** The client manifest can carry portal-level
+**[owner-approved; issue #53]** The client manifest can carry digital fortress-level
 home-network CIDR ranges. The native client uses them to decide whether to
 show internal sites; an address match is a presentation hint, not proof of
 network identity or authorization. The site-catalog and native-client designs
@@ -49,7 +49,7 @@ and native-platform validation remain incomplete.
 
 The owner has selected **Digital Fortress** as the name displayed in native
 client onboarding. This presentation name does not introduce a separate
-runtime or change the existing Portal service interfaces.
+runtime or change the existing Digital Fortress service interfaces.
 
 The owner-approved release policy separates development builds from stable versions:
 pushes to `main` publish versioned native prereleases and a mutable `dev`
@@ -71,18 +71,18 @@ and #70).
 
 ## Target Users
 
-**Owner-approved UI direction (2026-11-28):** Native apps and the web portal
+**Owner-approved UI direction (2026-11-28):** Native apps and the web Digital Fortress
 start catalog browsing with categories, then show only the selected category's
 sites. Version footers remain visible outside scrolling content on every
 screen, with mobile safe-area spacing. Existing authorization and launch
-behavior are unchanged. The portal-experience and native-client LLDs own the
+behavior are unchanged. The digital-fortress-experience and native-client LLDs own the
 navigation and layout details.
 
-- **Portal users** need to find and open the sites available to their identity,
+- **Digital Fortress users** need to find and open the sites available to their identity,
   browser, and device.
-- **Portal operators** configure OIDC, site manifests or Kubernetes resources,
+- **Digital Fortress operators** configure OIDC, site manifests or Kubernetes resources,
   and deployment settings.
-- **Portal developers** run the local Aspire topology and verify server and
+- **Digital Fortress developers** run the local Aspire topology and verify server and
   native-client changes across the supported CI targets.
 
 These user roles are inferred from the implemented interfaces and setup
@@ -90,7 +90,7 @@ documentation.
 
 ## Goals
 
-- Require authentication for the portal and its protected content endpoints.
+- Require authentication for the Digital Fortress and its protected content endpoints.
 - Present a catalog whose site details can be supplied without changing
   application code.
 - Apply role checks to site visibility and static-content requests.
@@ -103,7 +103,7 @@ approved as future product requirements.
 
 ## Non-Goals
 
-- The native client does not reimplement the Portal catalog or access its
+- The native client does not reimplement the Digital Fortress catalog or access its
   file-backed or Kubernetes-backed sources directly.
 - A home-network CIDR match does not establish trust or authorize access.
 - The Digital Fortress name does not establish a separate deployment or
@@ -121,25 +121,25 @@ remain subject to owner confirmation:
   Kubernetes resources provide catalog entries.
 - **Enforce identity at server boundaries.** UI filtering is complemented by
   authorization on protected endpoints.
-- **Make local and deployed operation use the same portal application.**
+- **Make local and deployed operation use the same Digital Fortress application.**
   Aspire and Helm configure the same web project for different environments.
 
 ## System Design
 
 ```mermaid
 flowchart LR
-  User[Authenticated user] --> Web[Portal.Web]
+  User[Authenticated user] --> Web[DigitalFortress.Web]
   Web --> Auth[OIDC identity provider]
   Web --> Catalog[Composite site catalog]
   Catalog --> Files[Directory or ZIP manifests]
-  Catalog --> K8s[PortalSite resources and ConfigMaps]
+  Catalog --> K8s[DigitalFortressSite resources and ConfigMaps]
   Web --> Browser[Blazor UI and browser interop]
   Web --> Content[Authorized static-content endpoint]
-  Aspire[Portal.AppHost] --> Web
+  Aspire[DigitalFortress.AppHost] --> Web
   Aspire --> Authelia[Development Authelia]
-  Defaults[Portal.ServiceDefaults] --> Web
+  Defaults[DigitalFortress.ServiceDefaults] --> Web
   Chart[Helm chart and CRD] --> Web
-  User --> Client[Portal.Client Tauri shell]
+  User --> Client[DigitalFortress.Client Tauri shell]
   Client -->|System-browser OIDC / PKCE| Auth
   Client -->|Bearer GET /api/manifest| Web
   CI[GitHub Actions] --> Web
@@ -154,7 +154,7 @@ The mapped leaf designs are:
 
 1. Identity and access — `docs/intent/identity-and-access/`
 2. Site catalog and content sources — `docs/intent/site-catalog/`
-3. Portal experience — `docs/intent/portal-experience/`
+3. Digital Fortress experience — `docs/intent/digital-fortress-experience/`
 4. Native client shell — `docs/intent/native-client/`
 5. Local runtime and service defaults — `docs/intent/runtime-services/`
 6. Kubernetes deployment — `docs/intent/kubernetes-deployment/`
@@ -169,9 +169,9 @@ boundary.
 
 | Decision | Current approach | Alternatives considered | Rationale |
 |---|---|---|---|
-| Catalog composition | File provider precedes Kubernetes provider; first matching site ID wins. **[inferred]** | Kubernetes overrides files; merge duplicate sites; reject duplicates across sources. | This is directly observable in provider registration and composition (`Portal.Web/Program.cs:89`, `Portal.Web/Services/CompositePortalProvider.cs:10-45`). The desired override policy is unconfirmed. |
-| Identity integration | OIDC authorization code flow with PKCE and `groups` as role claims. **[inferred]** | Anonymous portal; different identity protocol or claim mapping. | Application configuration and local Authelia configuration establish this behavior (`Portal.Web/Program.cs`, `Portal.AppHost/Authelia/configuration.yml`). |
-| Client boundary | A standalone Tauri client authenticates as a public OIDC client and consumes the authorized `/api/manifest`; `Portal.Web` remains the catalog and authorization source. | Reimplement the catalog or read provider data directly in the client. | Keeps the native UI separate while preserving server-side authorization. |
+| Catalog composition | File provider precedes Kubernetes provider; first matching site ID wins. **[inferred]** | Kubernetes overrides files; merge duplicate sites; reject duplicates across sources. | This is directly observable in provider registration and composition (`DigitalFortress.Web/Program.cs:89`, `DigitalFortress.Web/Services/CompositeDigitalFortressProvider.cs:10-45`). The desired override policy is unconfirmed. |
+| Identity integration | OIDC authorization code flow with PKCE and `groups` as role claims. **[inferred]** | Anonymous Digital Fortress; different identity protocol or claim mapping. | Application configuration and local Authelia configuration establish this behavior (`DigitalFortress.Web/Program.cs`, `DigitalFortress.AppHost/Authelia/configuration.yml`). |
+| Client boundary | A standalone Tauri client authenticates as a public OIDC client and consumes the authorized `/api/manifest`; `DigitalFortress.Web` remains the catalog and authorization source. | Reimplement the catalog or read provider data directly in the client. | Keeps the native UI separate while preserving server-side authorization. |
 | Deployment packaging | Helm deploys the existing web container and its Kubernetes permissions. **[inferred]** | External deployment-only configuration or a separate operator. | The chart defines the deployment, service, service account, RBAC, and CRD. The operational boundaries beyond this chart are not established. |
 | Release channels | **Owner-approved design:** main publishes a native prerelease for each MinVer version and a rolling `dev` container image; stable `vMAJOR.MINOR.PATCH` tags publish stable releases. Stable container tags also advance `latest`, `MAJOR.MINOR`, and `MAJOR`. | Publish every main build as `latest`; update one rolling native prerelease. | Keep deployments pinned to a chart/image version and make each development release independently discoverable. Detailed behavior is in `docs/intent/build-delivery/build-delivery-design.md`. |
 
@@ -180,13 +180,13 @@ boundary.
 The repository does not define product-level success metrics. Observable
 verification signals are:
 
-- Server tests pass and `dotnet build Portal.slnx` succeeds.
-- Portal frontend typecheck and production bundle build succeed as part of the
+- Server tests pass and `dotnet build DigitalFortress.slnx` succeeds.
+- Digital Fortress frontend typecheck and production bundle build succeed as part of the
   web project build.
 - Helm lint and container packaging validation succeed in CI.
 - Client CI builds and smoke-tests the configured desktop and Android targets.
 
-These are engineering checks, not measures of portal adoption or user
+These are engineering checks, not measures of Digital Fortress adoption or user
 satisfaction.
 
 ## Open Questions
@@ -205,15 +205,15 @@ satisfaction.
   platform credential stores on supported targets? See
   `docs/arrows/native-client.md`.
 - The existing `AGENTS.md` states .NET 10 and says there are no test projects;
-  project files instead target .NET 11 and include `Portal.Web.Tests`. The
+  project files instead target .NET 11 and include `DigitalFortress.Web.Tests`. The
   repository's instructions and actual project state disagree.
 
 ## References
 
 - Repository overview and operational documentation: `README.md`
-- Application composition: `Portal.Web/Program.cs`
-- Local topology: `Portal.AppHost/AppHost.cs`
-- Shared runtime defaults: `Portal.ServiceDefaults/Extensions.cs`
+- Application composition: `DigitalFortress.Web/Program.cs`
+- Local topology: `DigitalFortress.AppHost/AppHost.cs`
+- Shared runtime defaults: `DigitalFortress.ServiceDefaults/Extensions.cs`
 - Kubernetes deployment: `chart/`
-- Native-client state: `Portal.Client/`
+- Native-client state: `DigitalFortress.Client/`
 - LID navigation: `docs/arrows/index.yaml`

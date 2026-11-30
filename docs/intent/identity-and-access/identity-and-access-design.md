@@ -6,7 +6,7 @@ prefix: AUTH
 
 ## Context and Design Philosophy
 
-The portal is an authenticated application whose site metadata can carry role
+The Digital Fortress is an authenticated application whose site metadata can carry role
 requirements. Authentication, site visibility, and protected content access
 are separate enforcement points. This design describes the current OIDC,
 cookie, role, and content-endpoint behavior; it does not assert that every
@@ -14,7 +14,7 @@ current policy is the intended future security policy.
 
 ## Authentication
 
-`Portal.Web/Program.cs:30-72` configures cookie authentication and OIDC
+`DigitalFortress.Web/Program.cs:30-72` configures cookie authentication and OIDC
 authorization-code flow with PKCE. The `groups` claim is requested and mapped
 to the role claim type. The fallback authorization policy requires an
 authenticated user. The application stores its local session in an HTTP-only
@@ -42,12 +42,12 @@ security boundary.
 
 ## Client Manifest Endpoint (issue #7)
 
-The native client uses a Portal.Web endpoint that returns the sites the
+The native client uses a DigitalFortress.Web endpoint that returns the sites the
 authenticated user may see. The endpoint reuses the existing provider
 pipeline and authorization rule rather than introducing a parallel catalog
 or policy:
 
-1. `GET /api/manifest` injects `IPortalProvider` and calls
+1. `GET /api/manifest` injects `IDigitalFortressProvider` and calls
    `GetSiteDetailsAsync` once per request.
 2. Project the result through the client manifest contract from issue #6,
    retaining only sites for which `SiteInfo.IsAuthorized(ClaimsPrincipal)` is
@@ -59,9 +59,9 @@ or policy:
 **Authentication.** The owner selected the native-client public OIDC client
 model (`docs/intent/native-client/native-client-design.md`). The manifest
 endpoint expects an OIDC access token as a JWT bearer token through an
-endpoint-specific policy; the Portal cookie is not accepted. The bearer
+endpoint-specific policy; the Digital Fortress cookie is not accepted. The bearer
 scheme validates issuer, signature, expiry, and the configured API audience
-(`Oidc:ApiAudience`, default `portal-api`), and maps trusted `groups` to roles
+(`Oidc:ApiAudience`, default `digital-fortress-api`), and maps trusted `groups` to roles
 exactly as the cookie scheme does. It does not explicitly distinguish access
 tokens from ID tokens: an ID token is rejected only when its `aud` does not
 include the configured API audience. Keep the API audience distinct from the
@@ -77,7 +77,7 @@ issuer/audience validation contract.
 **Private and internal sites.** The server filters the manifest by roles
 only. `IsPrivate` and `IsInternal` are delivered as site metadata. The planned
 client presentation uses a private-site toggle and home-network detection for
-internal sites. Optional portal-level home-network CIDRs and their client-side
+internal sites. Optional digital-fortress-level home-network CIDRs and their client-side
 use are tracked separately in [issue #53](https://github.com/twsouthwick/portal/issues/53),
 not in the current issue #6 DTO or issue #7 implementation. When the
 field is absent, issue #53 specifies defaults of `10.0.0.0/8`,
@@ -102,7 +102,7 @@ RFC 9457 problem details, never a partial or unfiltered manifest (SITE-017).
 
 **Version header (owner-approved 2026-11-28).** Every `/api/manifest`
 response, including the anonymous `401` bearer challenge, `304`, and `503`,
-carries `Portal-Version: {version}` using the same value as the web footer
+carries `Digital-Fortress-Version: {version}` using the same value as the web footer
 (UX-012). This lets the native client display the website version during its
 existing unauthenticated check without an extra request. The owner accepted
 that the version is disclosed to unauthenticated callers.
@@ -119,11 +119,11 @@ manifest authorization.
 ## Native OIDC Configuration Discovery (issue #12)
 
 The native client needs the identity provider and public-client settings before
-it can start sign-in. These values are not inferable from the Portal URL: the
+it can start sign-in. These values are not inferable from the Digital Fortress URL: the
 OIDC authority may use a different origin, and the existing `Oidc:ClientId`
 belongs to the confidential web client.
 
-The `GET /.well-known/portal-native-oidc` endpoint is available
+The `GET /.well-known/digital-fortress-native-oidc` endpoint is available
 without authentication and returns only non-secret deployment configuration:
 the configured `Oidc:Authority` as `issuer`, a separately configured
 `Oidc:NativeClientId` as `clientId`, the configured API audience as
@@ -136,8 +136,8 @@ identify a separate public client registered at the issuer; the endpoint
 never returns the web client ID, a client secret, tokens, or redirect URIs.
 The client retrieves standard OIDC protocol endpoints from the issuer's
 discovery document and verifies its `issuer` exactly matches this metadata.
-The metadata is read from the user's configured Portal origin over validated
-HTTPS and cannot redirect the client to a new Portal origin.
+The metadata is read from the user's configured Digital Fortress origin over validated
+HTTPS and cannot redirect the client to a new Digital Fortress origin.
 
 If `Oidc:NativeClientId` is not configured, the endpoint is not available.
 `Oidc:ClientId`, `Oidc:ClientSecret`, existing cookie/OIDC authentication, and
@@ -157,17 +157,17 @@ platforms remain integration-validation gates.
 ## Sign-out
 
 The authenticated POST `/auth/logout` endpoint validates antiforgery, clears
-the Portal cookie, and redirects to `/auth/signed-out`. The identity-provider
+the Digital Fortress cookie, and redirects to `/auth/signed-out`. The identity-provider
 session is not explicitly ended by the application.
 
 ## Decisions & Alternatives
 
 | Decision | Current approach | Alternatives considered | Rationale |
 |---|---|---|---|
-| Identity protocol | OIDC authorization code + PKCE, with local cookie session. **[inferred]** | Anonymous access or another identity protocol. | Directly configured in `Portal.Web/Program.cs:30-65`. |
-| Role source | Map the OIDC `groups` claim to application roles. **[inferred]** | Different claim, external policy service, or application roles. | Local Authelia emits groups in the ID token and the application consumes them (`Portal.AppHost/Authelia/configuration.yml`, `Portal.Web/Program.cs`). |
-| Content authorization | Re-check the site's roles at the HTTP endpoint. **[inferred]** | Trust UI filtering alone or apply additional site flags. | The endpoint independently evaluates roles (`Portal.Web/Services/SiteDetailsExtensions.cs:70-101`). |
-| Manifest authentication | JWT bearer access token from the native public OIDC client, selected by an endpoint policy; API audience is configured by `Oidc:ApiAudience` (default `portal-api`); bearer-only and `401` instead of redirect. **[owner-selected 2026-11-27]** | Portal-mediated session/token; cookie-only manifest. | Native apps cannot hold the web client secret or rely on a shared WebView cookie; `SaveTokens` is false. |
+| Identity protocol | OIDC authorization code + PKCE, with local cookie session. **[inferred]** | Anonymous access or another identity protocol. | Directly configured in `DigitalFortress.Web/Program.cs:30-65`. |
+| Role source | Map the OIDC `groups` claim to application roles. **[inferred]** | Different claim, external policy service, or application roles. | Local Authelia emits groups in the ID token and the application consumes them (`DigitalFortress.AppHost/Authelia/configuration.yml`, `DigitalFortress.Web/Program.cs`). |
+| Content authorization | Re-check the site's roles at the HTTP endpoint. **[inferred]** | Trust UI filtering alone or apply additional site flags. | The endpoint independently evaluates roles (`DigitalFortress.Web/Services/SiteDetailsExtensions.cs:70-101`). |
+| Manifest authentication | JWT bearer access token from the native public OIDC client, selected by an endpoint policy; API audience is configured by `Oidc:ApiAudience` (default `digital-fortress-api`); bearer-only and `401` instead of redirect. **[owner-selected 2026-11-27]** | Digital Fortress-mediated session/token; cookie-only manifest. | Native apps cannot hold the web client secret or rely on a shared WebView cookie; `SaveTokens` is false. |
 | Manifest site flags | Filter by roles only; `IsPrivate` and `IsInternal` are client metadata (private toggle, future home-network detection). **[owner-selected 2026-11-27]** | Exclude private/internal sites server-side. | Owner direction for issue #7; optional CIDRs are separate follow-up issue #53. |
 | Manifest caching | Strong per-user ETag over the filtered serialized bytes; `private, no-cache`; no shared output cache. **[implemented]** | Version counter or provider timestamp; server-side cache. | Providers expose no change token, and Kubernetes reads are live. |
 | API documentation | Built-in OpenAPI document in Development only, protected by the normal authenticated session; no Swagger or Scalar UI. **[owner-selected]** | Production document or interactive API UI. | The document uses #6's contract and schema metadata; #7 owns serving it. |
@@ -199,10 +199,10 @@ prerequisite for #7.
 
 - HLD: `docs/high-level-design.md` — System Design and Open Questions
 - EARS: `docs/intent/identity-and-access/identity-and-access-specs.md`
-- Application auth: `Portal.Web/Program.cs`
-- Authorization and content route: `Portal.Web/Services/SiteDetailsExtensions.cs`
-- UI role filtering: `Portal.Web/Components/SiteProvider.razor`
-- Local identity configuration: `Portal.AppHost/Authelia/`,
-  `Portal.AppHost/AutheliaResource.cs`, `developer.md`
-- Tests: `Portal.Web.Tests/AuthenticationTests.cs`,
-  `Portal.Web.Tests/SiteContentTests.cs`
+- Application auth: `DigitalFortress.Web/Program.cs`
+- Authorization and content route: `DigitalFortress.Web/Services/SiteDetailsExtensions.cs`
+- UI role filtering: `DigitalFortress.Web/Components/SiteProvider.razor`
+- Local identity configuration: `DigitalFortress.AppHost/Authelia/`,
+  `DigitalFortress.AppHost/AutheliaResource.cs`, `developer.md`
+- Tests: `DigitalFortress.Web.Tests/AuthenticationTests.cs`,
+  `DigitalFortress.Web.Tests/SiteContentTests.cs`

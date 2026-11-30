@@ -1,9 +1,9 @@
 ---
 name: linked-intent-dev
-description: Use for code changes in Portal. Follow the repository's Full Linked-Intent Development workflow from design and EARS specifications through tests and implementation.
+description: Use for code changes in Digital Fortress. Follow the repository's Full Linked-Intent Development workflow from design and EARS specifications through tests and implementation.
 ---
 
-# Portal Linked-Intent Development
+# Digital Fortress Linked-Intent Development
 
 This project skill adapts Linked-Intent Development (LID) v1.4.7 for GitHub
 Copilot. It complements the always-on instructions in `AGENTS.md`; read
@@ -43,7 +43,7 @@ point. Do not short-circuit directly to a code-only fix.
 
 ## Brownfield boundaries
 
-Portal's maps describe observed behavior, not an assertion that every current
+Digital Fortress's maps describe observed behavior, not an assertion that every current
 behavior is desired. Preserve evidence and distinguish implementation from
 planned work. Do not mark a segment `AUDITED` or `OK` merely because its map
 exists. Copilot does not run LID's upstream Claude Code `/map-codebase`

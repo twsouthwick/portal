@@ -1,5 +1,5 @@
 image:
-  repository: ghcr.io/twsouthwick/portal
+  repository: ghcr.io/twsouthwick/digital-fortress
   tag: ""
   pullPolicy: IfNotPresent
 
@@ -9,12 +9,12 @@ service:
 
 oidc:
   authority: ""
-  clientId: portal-web
+  clientId: digital-fortress-web
   existingSecret: ""
   clientSecretKey: client-secret
   requireHttpsMetadata: true
 
-# Trust X-Forwarded-Proto/For from the ingress that terminates TLS. Portal must
+# Trust X-Forwarded-Proto/For from the ingress that terminates TLS. Digital Fortress must
 # be reachable only through that proxy while this is enabled.
 forwardedHeaders:
   enabled: true

@@ -7,30 +7,30 @@ prefix: SITE
 ## Context and Design Philosophy
 
 The catalog turns site definitions from local files, ZIP archives, and
-Kubernetes custom resources into a common `PortalDetails`/`SiteInfo` model.
+Kubernetes custom resources into a common `DigitalFortressDetails`/`SiteInfo` model.
 Provider contracts are asynchronous; the composite uses registration order
 for deterministic precedence. The same catalog provides metadata to the UI
 and content providers to the static-content endpoint.
 
 ## Sources and Composition
 
-The file provider reads the portal manifest and child site manifests from the
+The file provider reads the Digital Fortress manifest and child site manifests from the
 configured directory or ZIP. It attaches optional `usage.md` and `content/`
-resources. If `SITE_PATH` is absent, the bundled `Portal.Web/sites` directory
+resources. If `SITE_PATH` is absent, the bundled `DigitalFortress.Web/sites` directory
 is used.
 
-The Kubernetes provider reads namespaced `PortalSite` resources from
-`portal.swick.app/v1alpha1`. It is enabled when in-cluster configuration or a
+The Kubernetes provider reads namespaced `DigitalFortressSite` resources from
+`digitalfortress.swick.app/v1alpha1`. It is enabled when in-cluster configuration or a
 kubeconfig is available. The owner-approved scope is all namespaces, using the
 cluster-wide list endpoint for both catalog loading and individual site lookup.
-`PORTAL_KUBERNETES_NAMESPACE` is no longer used. It maps resource metadata into
-`SiteInfo` and loads referenced ConfigMaps in the PortalSite's own
+`DIGITAL_FORTRESS_KUBERNETES_NAMESPACE` is no longer used. It maps resource metadata into
+`SiteInfo` and loads referenced ConfigMaps in the DigitalFortressSite's own
 `metadata.namespace`; missing namespace metadata for a content reference is an
 explicit error, not a fallback to the release or default namespace. A content
 key may restrict which ConfigMap entry is exposed. Site IDs must be unique
 across namespaces, with case-insensitive duplicates remaining errors.
 
-`CompositePortalProvider` uses the first provider's portal details and the
+`CompositeDigitalFortressProvider` uses the first provider's Digital Fortress details and the
 first site for a case-insensitive duplicate ID. `Program.cs` registers file
 before Kubernetes, so a file entry wins a duplicate. Provider errors are not
 silently treated as empty results.
@@ -39,7 +39,7 @@ silently treated as empty results.
 
 The owner selected an optional `spec.workloadRef` with `kind` and `name`.
 Supported kinds are exactly `Deployment`, `StatefulSet`, and `ReplicaSet`
-from `apps/v1`. The reference resolves only in the PortalSite's
+from `apps/v1`. The reference resolves only in the DigitalFortressSite's
 `metadata.namespace`; there is no cross-namespace reference field.
 
 On each catalog load or individual lookup, the provider reads the named
@@ -57,7 +57,7 @@ workload responses, and negative replica counts are explicit errors.
 Only a 404 from the named workload read means unavailable; permission,
 connectivity, and other API errors continue to propagate. A missing workload
 is logged as a warning with the site and reference identity.
-Duplicate PortalSite IDs remain errors even if one duplicate is unavailable.
+Duplicate DigitalFortressSite IDs remain errors even if one duplicate is unavailable.
 Each request reads current state; no watch, cache, scaling action, or health
 probe is introduced. Desired replicas express operator intent, not readiness.
 
@@ -71,9 +71,9 @@ silently bypass validation.
 `ISiteStatusProvider<TSite>` exposes asynchronous
 `GetSiteStatusAsync(TSite, CancellationToken)` returning a shared `SiteStatus`
 enum (`Available`, `Unavailable`). The Kubernetes implementation accepts
-`KubernetesPortalSiteResource` and owns reference validation, workload reads,
+`KubernetesDigitalFortressSiteResource` and owns reference validation, workload reads,
 and missing-workload logging. Errors remain exceptions, not status values.
-`KubernetesPortalProvider` accepts an injectable implementation, with a default
+`KubernetesDigitalFortressProvider` accepts an injectable implementation, with a default
 using the same Kubernetes client, and uses it before mapping content in both
 catalog and individual lookup paths. No status field is added to `SiteInfo`,
 no public status endpoint is introduced, and no other provider changes.
@@ -89,9 +89,9 @@ Authentication and role policy are defined by the Identity and Access segment.
 
 The client manifest is a versioned, client-safe contract that native clients
 consume. It is projected from the result of
-`IPortalProvider.GetSiteDetailsAsync`, so file-, ZIP-, and Kubernetes-backed
+`IDigitalFortressProvider.GetSiteDetailsAsync`, so file-, ZIP-, and Kubernetes-backed
 sites reach clients through the same composite catalog as the Blazor UI.
-Kubernetes `PortalSite` remains an input that `KubernetesPortalProvider` maps
+Kubernetes `DigitalFortressSite` remains an input that `KubernetesDigitalFortressProvider` maps
 into `SiteInfo`; it is not the client model. Clients never query providers or
 Kubernetes directly.
 
@@ -100,9 +100,9 @@ Kubernetes directly.
 | Level | Field | Source |
 |---|---|---|
 | Manifest | `schemaVersion` | Constant; currently `1`. |
-| Manifest | `name`, `description` | `PortalDetails.Name`, `Description` |
-| Manifest | `homeNetworkCidrs` | Optional portal-level IPv4 and IPv6 CIDR strings |
-| Manifest | `sites` | Authorized `PortalDetails.Sites`, in provider order |
+| Manifest | `name`, `description` | `DigitalFortressDetails.Name`, `Description` |
+| Manifest | `homeNetworkCidrs` | Optional digital fortress-level IPv4 and IPv6 CIDR strings |
+| Manifest | `sites` | Authorized `DigitalFortressDetails.Sites`, in provider order |
 | Site | `id`, `name`, `description`, `icon`, `categories` | Same-named `SiteInfo` fields |
 | Site | `url` | `SiteInfo.Url` after validation; omitted (null) when invalid or empty |
 | Site | `usageInstructions` | `SiteInfo.UsageInstructions` as raw Markdown |
@@ -134,8 +134,8 @@ which suits conditional requests. If no site is authorized, `sites` is empty.
 
 An operator may specify `homeNetworkCidrs` in the root sites `manifest.json`,
 as an array of IPv4 or IPv6 CIDR strings. The file and ZIP providers attach
-the list to `PortalDetails`; the composite keeps the first provider's portal
-metadata as it does for the portal name. A Kubernetes-only deployment has no
+the list to `DigitalFortressDetails`; the composite keeps the first provider's digital fortress
+metadata as it does for the digital fortress name. A Kubernetes-only deployment has no
 configured list unless it also supplies a file source through `SITE_PATH`.
 
 The projection omits the optional field when the source omits it, and
@@ -154,7 +154,7 @@ client manifest endpoint returns its existing 503 problem response, not a
 partial manifest.
 
 The field is only a client presentation hint. It does not change role
-filtering, static-content authorization, or the web portal's separate
+filtering, static-content authorization, or the web digital fortress's separate
 remote-IP behavior.
 
 ### URL and protocol validation
@@ -177,7 +177,7 @@ manifest with an empty `sites` list.
 ### Publication
 
 The `ClientManifest`, `ClientSite`, and `ClientSiteApp` records in
-`Portal.Web/Services/ClientManifest.cs` are the contract's code form. Each type
+`DigitalFortress.Web/Services/ClientManifest.cs` are the contract's code form. Each type
 and field carries a description, and `store` is a string enumeration of
 `none`, `apple`, `macos`, `google`, `microsoft`, `windows`, and `linux`, so a
 generated schema documents the contract. A client-specific store enumeration
@@ -194,15 +194,15 @@ document is the machine-readable form of this contract.
 
 | Decision | Current approach | Alternatives considered | Rationale |
 |---|---|---|---|
-| Common metadata shape | Map all providers to `SiteInfo`. **[inferred]** | Provider-specific UI models. | UI consumes one model (`Portal.Web/Services/SiteInfo.cs`). |
-| Duplicate resolution | Registration order, first match wins. **[inferred]** | Merge or reject duplicate IDs. | Implemented by `CompositePortalProvider`; files are registered first (`Portal.Web/Program.cs:89`). Desired precedence is unconfirmed. |
+| Common metadata shape | Map all providers to `SiteInfo`. **[inferred]** | Provider-specific UI models. | UI consumes one model (`DigitalFortress.Web/Services/SiteInfo.cs`). |
+| Duplicate resolution | Registration order, first match wins. **[inferred]** | Merge or reject duplicate IDs. | Implemented by `CompositeDigitalFortressProvider`; files are registered first (`DigitalFortress.Web/Program.cs:89`). Desired precedence is unconfirmed. |
 | File refresh | File manifest parsing is cached by the provider instance. **[inferred]** | Reload each request or watch for changes. | Current implementation caches its load task; README also directs operators to restart after file changes. |
 | Kubernetes reads | Query resources through the Kubernetes API and fetch referenced content. **[inferred]** | Watch/cache or a separate synchronization process. | This is the current provider contract; latency, caching, and refresh expectations are not specified. |
 | Kubernetes scope | **Owner-approved:** discover all namespaces; resolve ConfigMaps in the resource namespace and reject duplicate site IDs. | Namespace filtering; choose the first cross-namespace duplicate. | Sites anywhere in the cluster contribute to one catalog without arbitrary duplicate selection or cross-namespace content fallback. |
-| Client manifest source | Project from `IPortalProvider.GetSiteDetailsAsync`. | Expose `PortalSite` or a separate client catalog. | Owner-approved (issue #6): one catalog for UI and clients. |
+| Client manifest source | Project from `IDigitalFortressProvider.GetSiteDetailsAsync`. | Expose `DigitalFortressSite` or a separate client catalog. | Owner-approved (issue #6): one catalog for UI and clients. |
 | Client manifest versioning | Integer `schemaVersion` body field. | URL-path versioning; both. | Owner-approved (issue #6). |
 | Private/internal sites in the manifest | Include with `isPrivate`/`isInternal` flags. | Exclude, or include without flags. | Owner-approved (issue #6): the client applies context-dependent behavior. |
-| Home-network configuration | **[owner-approved; issue #53]** Optional root sites manifest list; absent or empty uses client defaults. | Separate application setting; empty matches nothing. | Keeps portal metadata with its existing file source while retaining compatibility with older manifests. |
+| Home-network configuration | **[owner-approved; issue #53]** Optional root sites manifest list; absent or empty uses client defaults. | Separate application setting; empty matches nothing. | Keeps digital fortress metadata with its existing file source while retaining compatibility with older manifests. |
 | App platform filtering in the manifest | Return all valid apps. | Server filters by a client-supplied OS. | Owner-approved (issue #6): one cacheable representation per user. |
 | Invalid URLs and schemes | Omit the invalid site URL or app; keep the site. | Reject the whole site; HTTPS-only. | Owner-approved (issue #6); the scheme allowlist is deferred to the plugin contract. |
 | Manifest errors | RFC 9457 problem details; 401, 503, empty list. | Bare status codes. | Owner-approved (issue #6). |
@@ -225,25 +225,25 @@ document is the machine-readable form of this contract.
 
 - HLD: `docs/high-level-design.md` — System Design
 - EARS: `docs/intent/site-catalog/site-catalog-specs.md`
-- Provider model and builder: `Portal.Web/Services/IPortalProvider.cs`,
-  `Portal.Web/Services/PortalDetails.cs`,
-  `Portal.Web/Services/SiteInfo.cs`,
-  `Portal.Web/Services/PortalProviderBuilder.cs`
-- File and ZIP sources: `Portal.Web/Services/FilePortalProvider.cs`,
-  `Portal.Web/Services/FilePortalProviderExtensions.cs`,
-  `Portal.Web/Services/ZipFileProvider.cs`,
-  `Portal.Web/Services/SubdirectoryExtensions.cs`
-- Kubernetes source: `Portal.Web/Services/KubernetesPortalProvider.cs`,
-  `Portal.Web/Services/KubernetesPortalProviderExtensions.cs`
-- Site status: `Portal.Web/Services/ISiteStatusProvider.cs`,
-  `Portal.Web/Services/KubernetesSiteStatusProvider.cs`
-- Composition and content: `Portal.Web/Services/CompositePortalProvider.cs`,
-  `Portal.Web/Services/SiteDetailsExtensions.cs`
-- Client manifest: `Portal.Web/Services/ClientManifest.cs`,
-  `Portal.Web.Tests/ClientManifestTests.cs`
-- Examples and tests: `Portal.Web/sites/`,
-  `Portal.Web.Tests/CompositePortalProviderTests.cs`,
-  `Portal.Web.Tests/KubernetesPortalProviderTests.cs`,
-  `Portal.Web.Tests/PortalProviderRegistrationTests.cs`,
-  `Portal.Web.Tests/SiteContentTests.cs`
-- Deployment schema: `chart/templates/crds/portalsites.portal.swick.app.yaml`
+- Provider model and builder: `DigitalFortress.Web/Services/IDigitalFortressProvider.cs`,
+  `DigitalFortress.Web/Services/DigitalFortressDetails.cs`,
+  `DigitalFortress.Web/Services/SiteInfo.cs`,
+  `DigitalFortress.Web/Services/DigitalFortressProviderBuilder.cs`
+- File and ZIP sources: `DigitalFortress.Web/Services/FileDigitalFortressProvider.cs`,
+  `DigitalFortress.Web/Services/FileDigitalFortressProviderExtensions.cs`,
+  `DigitalFortress.Web/Services/ZipFileProvider.cs`,
+  `DigitalFortress.Web/Services/SubdirectoryExtensions.cs`
+- Kubernetes source: `DigitalFortress.Web/Services/KubernetesDigitalFortressProvider.cs`,
+  `DigitalFortress.Web/Services/KubernetesDigitalFortressProviderExtensions.cs`
+- Site status: `DigitalFortress.Web/Services/ISiteStatusProvider.cs`,
+  `DigitalFortress.Web/Services/KubernetesSiteStatusProvider.cs`
+- Composition and content: `DigitalFortress.Web/Services/CompositeDigitalFortressProvider.cs`,
+  `DigitalFortress.Web/Services/SiteDetailsExtensions.cs`
+- Client manifest: `DigitalFortress.Web/Services/ClientManifest.cs`,
+  `DigitalFortress.Web.Tests/ClientManifestTests.cs`
+- Examples and tests: `DigitalFortress.Web/sites/`,
+  `DigitalFortress.Web.Tests/CompositeDigitalFortressProviderTests.cs`,
+  `DigitalFortress.Web.Tests/KubernetesDigitalFortressProviderTests.cs`,
+  `DigitalFortress.Web.Tests/DigitalFortressProviderRegistrationTests.cs`,
+  `DigitalFortress.Web.Tests/SiteContentTests.cs`
+- Deployment schema: `chart/templates/crds/digitalfortresssites.digitalfortress.swick.app.yaml`

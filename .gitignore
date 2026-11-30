@@ -286,8 +286,8 @@ FakesAssemblies/
 node_modules/
 
 # TypeScript/Webpack compiled output
-Portal.Web/wwwroot/dist/
-Portal.Web/wwwroot/js/
+DigitalFortress.Web/wwwroot/dist/
+DigitalFortress.Web/wwwroot/js/
 *.js.map
 
 # Visual Studio 6 build log

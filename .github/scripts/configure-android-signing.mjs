@@ -34,7 +34,7 @@ export function configureAndroidGradleSigning(source) {
   if (buildTypes.length !== 1 || releaseBuildTypes.length !== 1) {
     throw new Error('Expected exactly one Android buildTypes block with one release build type');
   }
-  if (source.includes('portalRelease') || source.includes('keystore.properties')) {
+  if (source.includes('digitalFortressRelease') || source.includes('keystore.properties')) {
     throw new Error('Android signing configuration is already present');
   }
 
@@ -42,7 +42,7 @@ export function configureAndroidGradleSigning(source) {
   const releaseIndent = releaseBuildTypes[0][1];
   const signing = [
     `${buildIndent}signingConfigs {`,
-    `${buildIndent}    create("portalRelease") {`,
+    `${buildIndent}    create("digitalFortressRelease") {`,
     `${buildIndent}        val keystorePropertiesFile = rootProject.file("keystore.properties")`,
     `${buildIndent}        val keystoreProperties = Properties()`,
     `${buildIndent}        if (!keystorePropertiesFile.exists()) {`,
@@ -61,7 +61,7 @@ export function configureAndroidGradleSigning(source) {
   let configured = source.replace(buildTypes[0][0], `${signing}${buildTypes[0][0]}`);
   configured = configured.replace(
     releaseBuildTypes[0][0],
-    `${releaseIndent}getByName("release") {\n${releaseIndent}    signingConfig = signingConfigs.getByName("portalRelease")`,
+    `${releaseIndent}getByName("release") {\n${releaseIndent}    signingConfig = signingConfigs.getByName("digitalFortressRelease")`,
   );
   // Inside android {}, `java` resolves to a Gradle extension, so the type must be imported; duplicate imports are ambiguous.
   if (!/^import java\.util\.Properties\s*$/m.test(configured)) {

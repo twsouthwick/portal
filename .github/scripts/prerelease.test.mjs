@@ -69,16 +69,16 @@ test('publisher workflow serializes each revision and admits only main or stable
 
 // @spec DELIVERY-010 DELIVERY-012
 test('artifact metadata must match the commit, run, attempt, architecture and checksum', () => {
-  const expected = { sha, run: '12', attempt: '1', runner: 'Windows-arm64', name: 'portalclient.exe' };
+  const expected = { sha, run: '12', attempt: '1', runner: 'Windows-arm64', name: 'digitalfortressclient.exe' };
   const contents = Buffer.from('binary');
   const checksum = createHash('sha256').update(contents).digest('hex');
   const provenance = `commit=${sha}\nrun=12\nattempt=1\nrunner=Windows-arm64\nversion=0.1.1-alpha.0.4\nrust=rustc\nnode=v24\n`;
-  assert.equal(validateArtifact({ ...expected, version: '0.1.1-alpha.0.4' }, contents, `${checksum}  portalclient.exe`, provenance), checksum);
-  assert.throws(() => validateArtifact(expected, Buffer.from('changed'), `${checksum}  portalclient.exe`, provenance));
-  assert.throws(() => validateArtifact(expected, contents, `${checksum}  portalclient.exe`, provenance.replace('attempt=1', 'attempt=2')));
-  assert.throws(() => validateArtifact(expected, contents, `${checksum}  portalclient.exe`, provenance.replace('Windows-arm64', 'Windows-x86_64')));
-  assert.throws(() => validateArtifact({ ...expected, version: '0.1.0' }, contents, `${checksum}  portalclient.exe`, provenance));
-  assert.throws(() => validateArtifact({ ...expected, name: '../portalclient.exe' }, contents, `${checksum}  ../portalclient.exe`, provenance));
+  assert.equal(validateArtifact({ ...expected, version: '0.1.1-alpha.0.4' }, contents, `${checksum}  digitalfortressclient.exe`, provenance), checksum);
+  assert.throws(() => validateArtifact(expected, Buffer.from('changed'), `${checksum}  digitalfortressclient.exe`, provenance));
+  assert.throws(() => validateArtifact(expected, contents, `${checksum}  digitalfortressclient.exe`, provenance.replace('attempt=1', 'attempt=2')));
+  assert.throws(() => validateArtifact(expected, contents, `${checksum}  digitalfortressclient.exe`, provenance.replace('Windows-arm64', 'Windows-x86_64')));
+  assert.throws(() => validateArtifact({ ...expected, version: '0.1.0' }, contents, `${checksum}  digitalfortressclient.exe`, provenance));
+  assert.throws(() => validateArtifact({ ...expected, name: '../digitalfortressclient.exe' }, contents, `${checksum}  ../digitalfortressclient.exe`, provenance));
 });
 
 // @spec DELIVERY-008 DELIVERY-009
@@ -102,7 +102,7 @@ test('an existing stable release is left unchanged without downloading artifacts
   const stableSha = 'b'.repeat(40);
   const calls = [];
   const result = (data, status = 200) => new Response(data === null ? null : JSON.stringify(data), { status });
-  const stableRelease = { id: 2, tag_name: 'v0.1.0', name: 'Portal v0.1.0', draft: false, prerelease: false, body: 'stable', assets: [] };
+  const stableRelease = { id: 2, tag_name: 'v0.1.0', name: 'Digital Fortress v0.1.0', draft: false, prerelease: false, body: 'stable', assets: [] };
   const request = async (url, options = {}) => {
     const path = new URL(url).pathname.replace('/repos/o/r', '');
     const method = options.method ?? 'GET';
@@ -128,7 +128,7 @@ test('an existing stable release is left unchanged without downloading artifacts
 });
 
 async function publicationFixture({ channel = 'dev', rerunOnRecheck = false } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), 'portal-prerelease-test-'));
+  const dir = await mkdtemp(join(tmpdir(), 'digital-fortress-prerelease-test-'));
   const stableTag = 'v0.1.0';
   const branch = channel === 'dev' ? 'main' : stableTag;
   const version = channel === 'dev' ? '0.1.1-alpha.0.4' : '0.1.0';
@@ -217,7 +217,7 @@ async function publicationFixture({ channel = 'dev', rerunOnRecheck = false } = 
     const windows = artifact.includes('-windows-');
     const android = artifact.includes('-android-');
     const arch = artifact.includes('-arm64-') ? 'arm64' : 'x86_64';
-    const name = android ? 'portal-client-android-multiabi.apk' : windows ? 'portalclient.exe' : 'Portal.AppImage';
+    const name = android ? 'digital-fortress-client-android-multiabi.apk' : windows ? 'digitalfortressclient.exe' : 'DigitalFortress.AppImage';
     const contents = Buffer.from(artifact);
     const hash = createHash('sha256').update(contents).digest('hex');
     await writeFile(join(directory, name), contents);
@@ -249,11 +249,11 @@ test('publication stays draft after verification reruns and retries the same nat
   assert.equal(state.release.prerelease, true);
   assert.deepEqual(state.release.assets.map(a => a.name).sort(), [
     `SHA256SUMS-${version}-b12.1`,
-    `portal-client-android-multiabi-${version}-b12.1.apk`,
-    `portal-client-linux-arm64-${version}-b12.1.AppImage`,
-    `portal-client-linux-x86_64-${version}-b12.1.AppImage`,
-    `portal-client-windows-arm64-${version}-b12.1.exe`,
-    `portal-client-windows-x86_64-${version}-b12.1.exe`,
+    `digital-fortress-client-android-multiabi-${version}-b12.1.apk`,
+    `digital-fortress-client-linux-arm64-${version}-b12.1.AppImage`,
+    `digital-fortress-client-linux-x86_64-${version}-b12.1.AppImage`,
+    `digital-fortress-client-windows-arm64-${version}-b12.1.exe`,
+    `digital-fortress-client-windows-x86_64-${version}-b12.1.exe`,
     `provenance-${version}-b12.1.json`,
   ].sort());
   assert.equal(mutations.some(mutation => mutation.startsWith('DELETE ')), false);
@@ -276,17 +276,17 @@ for (const channel of ['dev', 'stable']) {
     assert.equal(state.release.make_latest, channel === 'dev' ? 'false' : 'true');
     assert.equal(state.release.draft, false);
     if (channel === 'dev') {
-      const project = await readFile(new URL('../../Portal.Web/Portal.Web.csproj', import.meta.url), 'utf8');
+      const project = await readFile(new URL('../../DigitalFortress.Web/DigitalFortress.Web.csproj', import.meta.url), 'utf8');
       assert.equal(tag, version);
       assert.match(project, /<MinVerTagPrefix>v<\/MinVerTagPrefix>/);
     }
     const suffix = `${version}-b12.1`;
     const binaries = [
-      `portal-client-linux-x86_64-${suffix}.AppImage`,
-      `portal-client-linux-arm64-${suffix}.AppImage`,
-      `portal-client-windows-x86_64-${suffix}.exe`,
-      `portal-client-windows-arm64-${suffix}.exe`,
-      `portal-client-android-multiabi-${suffix}.apk`,
+      `digital-fortress-client-linux-x86_64-${suffix}.AppImage`,
+      `digital-fortress-client-linux-arm64-${suffix}.AppImage`,
+      `digital-fortress-client-windows-x86_64-${suffix}.exe`,
+      `digital-fortress-client-windows-arm64-${suffix}.exe`,
+      `digital-fortress-client-android-multiabi-${suffix}.apk`,
     ];
     const sumsName = `SHA256SUMS-${suffix}`;
     const provenanceName = `provenance-${suffix}.json`;
@@ -309,7 +309,7 @@ for (const channel of ['dev', 'stable']) {
       ['Android debug smoke', 11],
       ['Native client release builds', 12],
     ]) assert.ok(body.includes(`[${label}](https://github.com/o/r/actions/runs/${id}) (attempt 1)`));
-    assert.match(body, /check and save (?:a|your) Portal address/i);
+    assert.match(body, /check and save (?:a|your) Digital Fortress address/i);
     assert.match(body, /sign.in.*(?:catalog|sites)|(?:catalog|sites).*sign.in/i);
     assert.doesNotMatch(body, /placeholder and does not connect/i);
     assert.match(body, /unsigned/i);
