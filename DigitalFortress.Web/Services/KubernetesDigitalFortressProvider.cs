@@ -34,10 +34,10 @@ public sealed partial class KubernetesDigitalFortressProvider : IDigitalFortress
         _version = version ?? Version;
         _plural = plural ?? Plural;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<KubernetesDigitalFortressProvider>.Instance;
-        _siteStatusProvider = siteStatusProvider ?? new KubernetesSiteStatusProvider(_kubernetes, _logger);
+        _siteStatusProvider = siteStatusProvider ?? new KubernetesSiteStatusProvider(_kubernetes);
     }
 
-    // @spec SITE-005 SITE-020 SITE-023 SITE-025 SITE-026
+    // @spec SITE-005 SITE-020 SITE-023 SITE-025 SITE-026 SITE-030
     public async ValueTask<DigitalFortressDetails> GetSiteDetailsAsync(CancellationToken cancellationToken = default)
     {
         var response = await _kubernetes.CustomObjects.ListClusterCustomObjectAsync<JsonElement>(
@@ -65,16 +65,17 @@ public sealed partial class KubernetesDigitalFortressProvider : IDigitalFortress
                 throw new InvalidDataException($"Duplicate DigitalFortressSite id '{spec.Id}'.");
             }
 
-            if (await _siteStatusProvider.GetSiteStatusAsync(resource, cancellationToken) == SiteStatus.Available)
+            var status = await _siteStatusProvider.GetSiteStatusAsync(resource, cancellationToken);
+            sites.Add((await MapDigitalFortressSiteToSiteInfoAsync(resource, cancellationToken)) with
             {
-                sites.Add(await MapDigitalFortressSiteToSiteInfoAsync(resource, cancellationToken));
-            }
+                IsAvailable = status == SiteStatus.Available
+            });
         }
 
         return new DigitalFortressDetails("Digital Fortress") { Sites = sites };
     }
 
-    // @spec SITE-005 SITE-020 SITE-023 SITE-025 SITE-026
+    // @spec SITE-005 SITE-020 SITE-023 SITE-025 SITE-026 SITE-030
     public async ValueTask<SiteInfo?> GetSiteAsync(string siteId, CancellationToken cancellationToken = default)
     {
         var response = await _kubernetes.CustomObjects.ListClusterCustomObjectAsync<JsonElement>(
@@ -107,9 +108,11 @@ public sealed partial class KubernetesDigitalFortressProvider : IDigitalFortress
 
         var resource = matchingResources[0];
         ValidateSiteSpec(resource);
-        return await _siteStatusProvider.GetSiteStatusAsync(resource, cancellationToken) == SiteStatus.Available
-            ? await MapDigitalFortressSiteToSiteInfoAsync(resource, cancellationToken)
-            : null;
+        var status = await _siteStatusProvider.GetSiteStatusAsync(resource, cancellationToken);
+        return (await MapDigitalFortressSiteToSiteInfoAsync(resource, cancellationToken)) with
+        {
+            IsAvailable = status == SiteStatus.Available
+        };
     }
 
     // @spec SITE-007
@@ -263,13 +266,15 @@ public sealed class KubernetesDigitalFortressSiteSpec
     public bool IsInternal { get; init; }
     public IReadOnlyList<KubernetesDigitalFortressAppSpec> Apps { get; init; } = [];
     public KubernetesDigitalFortressContentRef? ContentRef { get; init; }
-    public KubernetesDigitalFortressWorkloadRef? WorkloadRef { get; init; }
+    public KubernetesDigitalFortressPodSelector? PodSelector { get; init; }
+
+    [JsonPropertyName("workloadRef")]
+    public JsonElement LegacyWorkloadRef { get; init; }
 }
 
-public sealed class KubernetesDigitalFortressWorkloadRef
+public sealed class KubernetesDigitalFortressPodSelector
 {
-    public string Kind { get; init; } = string.Empty;
-    public string Name { get; init; } = string.Empty;
+    public IReadOnlyDictionary<string, string>? MatchLabels { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalProperties { get; init; }

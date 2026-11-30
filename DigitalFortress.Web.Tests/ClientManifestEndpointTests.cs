@@ -137,6 +137,31 @@ public sealed class ClientManifestEndpointTests
         Assert.Equal(5, provider.Calls);
     }
 
+    // @spec SITE-030
+    [Fact]
+    public async Task Manifest_AvailabilityChangesEtagWithoutHidingOfflineSites()
+    {
+        using var provider = new MutableDigitalFortressProvider(DigitalFortressDetails());
+        using var factory = CreateFactory(provider);
+        using var client = factory.CreateClient();
+        using var firstRequest = AuthorizedRequest(CreateToken("media"));
+        var first = await client.SendAsync(firstRequest);
+
+        provider.Details = provider.Details with
+        {
+            Sites = [.. provider.Details.Sites.Select(site => site with { IsAvailable = false })]
+        };
+        using var changedRequest = AuthorizedRequest(CreateToken("media"));
+        changedRequest.Headers.IfNoneMatch.Add(first.Headers.ETag!);
+        var changed = await client.SendAsync(changedRequest);
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        Assert.NotEqual(first.Headers.ETag, changed.Headers.ETag);
+        using var body = JsonDocument.Parse(await changed.Content.ReadAsStringAsync());
+        var sites = body.RootElement.GetProperty("sites").EnumerateArray().ToArray();
+        Assert.Equal(["public", "media"], sites.Select(site => site.GetProperty("id").GetString()));
+        Assert.All(sites, site => Assert.False(site.GetProperty("isAvailable").GetBoolean()));
+    }
+
     // @spec SITE-027 SITE-029
     [Fact]
     public async Task Manifest_HomeNetworksChangeEtagWithoutChangingRoleFiltering()

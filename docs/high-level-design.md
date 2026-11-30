@@ -28,10 +28,15 @@ server and native-client artifacts.
 DigitalFortressSite resources across all namespaces. ConfigMap content stays in the
 referencing resource's namespace; Helm supplies cluster-wide read permissions.
 
-**Owner-approved workload-linked catalog:** A DigitalFortressSite can optionally
-reference a Deployment, StatefulSet, or ReplicaSet in its own namespace. The
-Kubernetes provider excludes the site when the workload is missing or its
-desired replica count is zero; Helm supplies the additional read permissions.
+**Owner-approved pod-linked catalog (2026-11-30):** A DigitalFortressSite can
+optionally select pods by labels in its own namespace. The Kubernetes provider
+marks the site available only when at least one matching pod is Running, Ready,
+and not terminating. Offline sites remain in the catalog and authorized content
+stays accessible. Web and native clients show muted offline cards, disable
+launches, and offer a locally remembered Hide offline apps toggle, off initially,
+in a theme-matched toolbar above the catalog.
+This replaces workload references and desired-replica checks; Helm supplies pod
+list permissions instead of workload reads.
 
 The standalone Tauri client confirms an untrusted Digital Fortress origin, authenticates
 through the system browser using a public OIDC client, and consumes the

@@ -36,6 +36,12 @@ mark. Shared webview contrast regressions and the Android frame's four
 Robolectric API 35 tests passed in an isolated library build after merging
 main, along with six embedded-activity tests. The full Tauri Android APK has
 not been rebuilt for this update; native-device validation remains pending.
+Owner-approved offline availability (CLIENT-075–077) is implemented with Rust
+DTO/cache and embedded-opening regressions, shared DOM tests, a frontend
+production build, and mocked-host browser previews. After merging the theme,
+the filter boundary has contrast regression coverage in both themes and the
+dark preview was checked at 520 CSS pixels. Native-device validation remains
+pending.
 
 The owner-approved Android return repair (CLIENT-070) replaces the second
 Tauri window with a dedicated, non-exported `EmbeddedSiteActivity` and a plain
@@ -46,8 +52,6 @@ origins and external-link handling remain enforced without a remote IPC bridge.
 Eight Android Robolectric tests, a release library build, the Android Rust host
 check, five desktop frame/policy tests, and 33 frontend regressions pass after rebasing onto the Digital Fortress
 rename. Full-APK and native-device reproduction and verification remain pending.
-
-## References
 
 Owner-approved one-action onboarding (2026-11-30, CLIENT-071–073) replaces
 the introduction and separate check/save/sign-in controls with a compact,
@@ -66,6 +70,8 @@ and handoff it preserves the address flow. Cross-module regressions cover late
 results, repeated Back, and save failure; Android-device validation remains
 pending.
 
+## References
+
 ### HLD
 - `docs/high-level-design.md` — Approach and System Design
 
@@ -73,7 +79,7 @@ pending.
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 74 specs
+- `docs/intent/native-client/native-client-specs.md` — 77 specs
 
 ### Tests
 - `DigitalFortress.Client/tests/client.test.js`
@@ -154,6 +160,7 @@ smoke scripts.
 | Visual identity | CLIENT-055 to CLIENT-058 | 4 | 0 | Shared theme and Android frame contrast regressions pass; mocked-host dark/light screenshots predate the merge, and native WebView rendering and the CI Android icon copy remain unverified |
 | Home-network presentation | CLIENT-059 to CLIENT-062 | 4 | 0 | Authenticated native UI and Windows/Android network detection remain unverified |
 | Startup bootstrap | CLIENT-067 to CLIENT-069 | 3 | 0 | DOM tests cover delayed restoration, network-independent cached display, destinations, and errors; Android-device startup remains unverified |
+| Offline availability and persisted filtering | CLIENT-075 to CLIENT-077 | 3 | 0 | Rust and shared DOM regressions plus mocked-host toolbar checks pass; native-device validation pending |
 | One-action connection | CLIENT-071 to CLIENT-073 | 3 | 0 | DOM regressions and browser geometry cover the compact form and automatic login handoff; real-provider and native-device validation remain pending |
 
 **Traceability:** Android signing, ABI, versioning, and release workflow tests
@@ -213,6 +220,20 @@ command, and UI tests. The pre-rebase Linux native WebDriver check invoked the
 real Tauri network command; it did not exercise an authenticated catalog. The
 network module was cross-compiled for Windows and Android before the rebase,
 but their network detection and native foreground behavior remain unverified.
+
+CLIENT-075–077 are cited by the manifest/cache, embedded-opening, shared UI,
+and filter tests and entry points. Absent availability defaults to true;
+offline cards retain details/guides but disable launches. Hide offline apps
+defaults off, persists in WebView-local storage, reports storage failures,
+combines with internal filtering, and reconciles removed destinations.
+The shared UI tests also cover the saved offline filter after the one-action
+Connect flow signs in and loads the catalog.
+The toolbar was checked in a mocked-host browser at 320 CSS pixels and a wider
+viewport before the theme update. After merging the theme, a 520 CSS pixel
+dark preview covered the toolbar and offline details, and a token regression
+checked switch boundaries in both themes. These checks do not establish
+native-device keyboard or theme rendering.
+These requirements remain `[ ]` pending native-target validation.
 
 ## Key Findings
 

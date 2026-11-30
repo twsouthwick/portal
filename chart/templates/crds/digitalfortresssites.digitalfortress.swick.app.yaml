@@ -27,6 +27,9 @@ spec:
               required:
                 - id
                 - name
+              not:
+                required:
+                  - workloadRef
               properties:
                 id:
                   type: string
@@ -86,21 +89,32 @@ spec:
                   required:
                     - name
                 workloadRef:
+                  description: Removed; migrate to podSelector.matchLabels.
+                  type: object
+                  nullable: true
+                  x-kubernetes-preserve-unknown-fields: true
+                podSelector:
                   type: object
                   required:
-                    - kind
-                    - name
+                    - matchLabels
                   properties:
-                    kind:
-                      type: string
-                      enum: [Deployment, StatefulSet, ReplicaSet]
-                    name:
-                      type: string
-                      minLength: 1
-                      maxLength: 253
-                      pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$'
+                    matchLabels:
+                      type: object
+                      minProperties: 1
+                      additionalProperties:
+                        type: string
+                        maxLength: 63
+                        pattern: '^([A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?)?$'
+                      # Separate rules keep validation within Kubernetes CEL cost limits.
+                      x-kubernetes-validations:
+                        - rule: "self.all(k, k.matches('^([a-z0-9]([-a-z0-9.]*[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$'))"
+                          message: matchLabels keys must be valid Kubernetes label keys
+                        - rule: "self.all(k, !k.matches('^[^/]*(\\\\.\\\\.|\\\\.-|-\\\\.)[^/]*/'))"
+                          message: matchLabels key prefixes must contain valid DNS segments
+                        - rule: "self.all(k, k.indexOf('/') <= 253)"
+                          message: matchLabels key prefixes must not exceed 253 characters
                     namespace:
                       type: string
                   x-kubernetes-validations:
                     - rule: '!has(self.__namespace__)'
-                      message: workloadRef must use the DigitalFortressSite namespace
+                      message: podSelector must use the DigitalFortressSite namespace

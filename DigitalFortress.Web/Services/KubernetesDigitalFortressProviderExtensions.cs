@@ -21,8 +21,7 @@ public static class KubernetesDigitalFortressProviderExtensions
             return new KubernetesDigitalFortressProvider(client,
                 logger: services.GetRequiredService<ILogger<KubernetesDigitalFortressProvider>>(),
                 siteStatusProvider: services.GetService<ISiteStatusProvider<KubernetesDigitalFortressSiteResource>>() ??
-                    new KubernetesSiteStatusProvider(client,
-                        services.GetRequiredService<ILogger<KubernetesSiteStatusProvider>>()));
+                    new KubernetesSiteStatusProvider(client));
         });
     }
 

@@ -1,0 +1,35 @@
+.site-search {
+    margin-bottom: 1.5rem;
+}
+
+/* @spec UX-016 */
+.catalog-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 0.75rem;
+}
+
+.offline-filter {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0.35rem 0.85rem;
+    color: var(--neutral-foreground-rest);
+    background: var(--neutral-layer-2);
+    border: 1px solid var(--neutral-stroke-rest);
+    border-radius: 999px;
+}
+
+.offline-filter:hover {
+    background: var(--neutral-fill-stealth-hover);
+}
+
+/* Fluent's percentage margin collapses inside the switch slot. */
+.offline-filter ::deep fluent-switch:state(checked)::part(checked-indicator) {
+    margin-inline-start: auto;
+}
+
+.offline-filter:focus-within {
+    outline: 2px solid var(--accent-fill-rest);
+    outline-offset: 2px;
+}

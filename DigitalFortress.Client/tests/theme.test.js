@@ -80,6 +80,24 @@ it('uses neutral system surfaces, a blue accent, and readable theme colors', asy
   }
 });
 
+// @spec CLIENT-055 CLIENT-077
+it('keeps the offline filter switch visible in both themes', async () => {
+  const { main, theme } = await themeStyles();
+  const unchecked = main.match(/\.offline-filter input\s*\{([^}]*)\}/)?.[1];
+  const checked = main.match(/\.offline-filter input:checked\s*\{([^}]*)\}/)?.[1];
+  assert.ok(unchecked && checked, 'the offline filter must define both switch states');
+  const uncheckedBorder = unchecked.match(/border:\s*[^;]*var\((--[\w-]+)\)/)?.[1];
+  const checkedBorder = checked.match(/border-color:\s*var\((--[\w-]+)\)/)?.[1];
+  assert.ok(uncheckedBorder && checkedBorder, 'both states must use theme colors for the boundary');
+
+  for (const [name, colors] of Object.entries(themes(theme))) {
+    for (const token of [uncheckedBorder, checkedBorder]) {
+      const ratio = contrast(rgb(colors[token]), rgb(colors['--surface']));
+      assert.ok(ratio >= 3, `${name} ${token} switch boundary: ${ratio.toFixed(2)} < 3`);
+    }
+  }
+});
+
 // @spec CLIENT-055 CLIENT-056
 it('keeps colored categories and their icons legible', async () => {
   const { main, theme } = await themeStyles();

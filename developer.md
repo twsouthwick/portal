@@ -171,13 +171,18 @@ the bundled JavaScript directly.
 
 `ISiteStatusProvider<TSite>.GetSiteStatusAsync` returns `SiteStatus.Available`
 or `SiteStatus.Unavailable`; errors propagate as exceptions.
-`KubernetesSiteStatusProvider` evaluates optional workload references.
-`KubernetesDigitalFortressProvider` uses this service for both catalog filtering and
-individual lookup, before loading content. It accepts an implementation through
+`KubernetesSiteStatusProvider` evaluates optional `podSelector.matchLabels`
+against same-namespace Running, Ready, non-terminating pods.
+`KubernetesDigitalFortressProvider` uses this service for catalog and individual
+lookup, setting `SiteInfo.IsAvailable` without removing offline sites or content.
+It accepts an implementation through
 its `siteStatusProvider` constructor parameter. `AddKubernetes()` also honors a
 registered `ISiteStatusProvider<KubernetesDigitalFortressSiteResource>`; otherwise it
-creates the default service using the provider's Kubernetes client and logging.
-The abstraction does not change `SiteInfo` or the client manifest contract.
+creates the default service using the provider's Kubernetes client.
+The client manifest includes additive boolean `isAvailable` (schema version 1);
+the Rust DTO/cache and older responses default it to true when absent.
+The web search controls and shared native UI remember `hideOfflineApps` in
+local storage; offline launches are disabled while guides remain available.
 
 ## Native client
 

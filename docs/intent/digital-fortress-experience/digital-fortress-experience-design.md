@@ -91,6 +91,26 @@ load on signed-out pages as well.
 
 ## Browser-Aware Presentation and Launch
 
+### Offline apps (owner-approved 2026-11-30)
+
+The web catalog retains offline apps. A muted/grayscale card and visible
+`Offline` label distinguish them without color alone. Card clicks and site/app
+launch buttons, including those in the usage guide, do nothing while offline;
+usage guides remain accessible.
+Existing private/internal behavior and role filtering still apply.
+
+Below search and above the catalog, a compact, right-aligned toolbar contains
+the labeled `Hide offline apps` Fluent switch, using the existing theme's
+surface and border. Its thumb position reflects the switch state. It fits
+narrow screens without horizontal overflow. The switch is off when no preference
+exists, and remembers the user's choice
+through the existing browser-local storage abstraction. Filtering happens before
+category counts, category membership, search, and Most Used; switching it off
+restores offline apps without a catalog reload. Empty filtered views leave the
+switch reachable. Storage errors follow the existing browser service's
+logged-error behavior. Availability reflects the current catalog load, not a
+background URL probe.
+
 `SiteProvider` obtains browser information after first render, filters private
 sites based on incognito detection, filters app-store options by platform, and
 provides site/browser state to descendants. `SiteCard` disables internal sites

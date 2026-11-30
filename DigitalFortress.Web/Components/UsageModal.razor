@@ -15,7 +15,8 @@
     </TitleTemplate>
     <ChildContent>
         <MarkdownSection HtmlContent="@GetMarkup()" />
-        <SiteLinks Site="@Content" IsDisabled="false" />
+        @* @spec UX-015 *@
+        <SiteLinks Site="@Content" IsDisabled="@(!Content.IsAvailable)" />
     </ChildContent>
 </FluentDialogBody>
 

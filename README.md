@@ -91,13 +91,17 @@ configured, the bundled `sites` directory is used.
 Kubernetes uses the in-cluster service account or the default kubeconfig. The
 service account needs permission to list DigitalFortressSites cluster-wide and get
 referenced ConfigMaps in their respective namespaces. The chart grants
-ConfigMap access cluster-wide. Optional `workloadRef: { kind, name }` links a
-DigitalFortressSite to an `apps/v1` Deployment, StatefulSet, or ReplicaSet in its own
-namespace. Linked sites are hidden when the workload is missing or its desired
-replica count is zero; ready replicas are not checked. Unlinked sites are
-unchanged. Workload reads require `get` permission, supplied by the chart.
-See [workload references](chart/README.md#workload-references) for an example.
-Site IDs must be unique across namespaces, even for hidden sites.
+ConfigMap access cluster-wide. Optional `podSelector.matchLabels` tracks pods
+in the DigitalFortressSite's namespace. A site is online when at least one
+matching pod is Running, Ready, and not terminating. Offline apps remain
+visible with muted styling and an Offline label in the web and native clients;
+launch actions are disabled, but usage guides and authorized static content
+stay available. The **Hide offline apps** switch starts off and remembers your
+choice on that browser/device. Sites without a selector are considered online.
+Pod reads require `list` permission, supplied by the chart.
+This replaces `workloadRef`; migrate existing resources and update CRD/RBAC
+together. See [pod selectors](chart/README.md#pod-selectors) for an example.
+Site IDs must be unique across namespaces, even for offline sites.
 Once configured, Kubernetes errors are surfaced rather than silently ignored.
 File manifests are loaded on first use and require a restart to refresh.
 

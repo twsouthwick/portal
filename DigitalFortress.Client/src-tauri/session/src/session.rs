@@ -436,7 +436,7 @@ impl SessionManager {
     }
 
     /// Resolves an HTTPS site from the current account's authorized manifest.
-    /// @spec CLIENT-050
+    /// @spec CLIENT-050 CLIENT-076
     pub async fn embedded_site(&self, origin: &DigitalFortressOrigin, site_id: &str) -> Option<EmbeddedSite> {
         let mut state = self.state.lock().await;
         self.load(&mut state);
@@ -446,6 +446,9 @@ impl SessionManager {
         }
         let manifest = self.read(active)?;
         let site = manifest.manifest.sites.iter().find(|site| site.id == site_id)?;
+        if !site.is_available {
+            return None;
+        }
         let site_url_string = site.url.as_deref()?.trim();
         if !site_url_string.get(..8).is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://")) {
             return None;
@@ -659,6 +662,25 @@ mod tests {
 
         let other_origin = DigitalFortressOrigin::parse("https://other.example.com", OriginPolicy::HttpsOnly).unwrap();
         assert!(manager.embedded_site(&other_origin, "media").await.is_none());
+    }
+
+    // @spec CLIENT-075 CLIENT-076
+    #[tokio::test]
+    async fn offline_sites_remain_cached_but_cannot_open_embedded() {
+        let idp = mock_idp().await;
+        let digital_fortress = digital_fortress(&idp, vec![]).await;
+        let mut manifest: serde_json::Value = serde_json::from_str(MANIFEST).unwrap();
+        manifest["sites"][0]["isAvailable"] = serde_json::json!(false);
+        *digital_fortress.manifest.lock().unwrap() = manifest.to_string();
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(MemoryCredentialStore::default());
+        let session = manager(dir.path(), store.clone());
+        let origin = digital_fortress.server.origin();
+        let view = sign_in(&session, &origin).await;
+        assert_eq!(view.manifest.unwrap().sites[0].id, "media");
+        assert!(session.embedded_site(&origin, "media").await.is_none());
+        let restored = manager(dir.path(), store);
+        assert!(restored.embedded_site(&origin, "media").await.is_none());
     }
 
     // @spec CLIENT-018 CLIENT-019
