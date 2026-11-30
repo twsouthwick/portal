@@ -37,6 +37,11 @@
 - Site visibility and static-content authorization are both role-sensitive; when changing manifest or provider behavior, verify both the rendered site list and mapped content endpoints.
 - Keep changes scoped to the owning project and do not edit generated `artifacts`, `obj`, `node_modules`, or `wwwroot/dist` content.
 
+## Pull Requests
+
+- Write PR descriptions around the user or operator scenario the change enables: who benefits, what they can now do, and how behavior differs from before. Avoid implementation lists and validation logs in the description.
+- When useful, post a follow-up PR comment covering what changed, review focus areas, migration or compatibility notes, and validation performed or still pending.
+
 ## LID
 - Mode: Full
 - Version: 1.4.7
