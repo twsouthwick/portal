@@ -73,6 +73,20 @@ describe('Portal native client', { timeout: 180000 }, () => {
     assert.equal(await adapter.isVisible({ text: 'Enter your Digital Fortress web address to get started.' }), true);
   });
 
+  // @spec CLIENT-060 CLIENT-062
+  it('evaluates and validates home-network ranges in the native host', {
+    skip: typeof adapter.homeNetworkStatus !== 'function',
+  }, async () => {
+    assert.equal(await adapter.homeNetworkStatus(['0.0.0.0/0', '::/0']), true);
+    if (process.platform === 'linux') {
+      assert.equal(await adapter.homeNetworkStatus(['127.0.0.1/32']), true);
+    }
+    await assert.rejects(
+      adapter.homeNetworkStatus(['1:2:3:4:5:6:7::8/64']),
+      /Invalid homeNetworkCidrs/,
+    );
+  });
+
   it('captures a screenshot of the running client', async () => {
     screenshotAttempted = true;
     try {

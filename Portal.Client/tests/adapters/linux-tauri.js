@@ -74,6 +74,15 @@ export async function createAdapter() {
       }
     },
 
+    async homeNetworkStatus(homeNetworkCidrs) {
+      const outcome = await driver.executeAsyncScript((ranges, done) => {
+        window.__TAURI__.core.invoke('home_network_status', { homeNetworkCidrs: ranges })
+          .then(value => done({ value }), error => done({ error: String(error) }));
+      }, homeNetworkCidrs);
+      if (outcome.error) throw new Error(outcome.error);
+      return outcome.value;
+    },
+
     async captureScreenshot(file) {
       if (!driver) throw new Error('Cannot capture a screenshot: the native WebView did not start.');
       const screenshot = await driver.takeScreenshot();

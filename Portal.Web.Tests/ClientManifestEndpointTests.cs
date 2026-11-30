@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -136,6 +137,45 @@ public sealed class ClientManifestEndpointTests
         Assert.Equal(5, provider.Calls);
     }
 
+    // @spec SITE-027 SITE-029
+    [Fact]
+    public async Task Manifest_HomeNetworksChangeEtagWithoutChangingRoleFiltering()
+    {
+        static PortalDetails WithRanges(string ranges)
+        {
+            var json = $$"""{"name":"Test Portal","description":"Manifest test","homeNetworkCidrs":{{ranges}}}""";
+            var details = JsonSerializer.Deserialize<PortalDetails>(json, JsonSerializerOptions.Web)!;
+            return details with { Sites = PortalDetails().Sites };
+        }
+
+        using var provider = new MutablePortalProvider(WithRanges("""["10.1.2.3/8","fd42::1/48"]"""));
+        using var factory = CreateFactory(provider);
+        using var client = factory.CreateClient();
+        using var firstRequest = AuthorizedRequest(CreateToken("media"));
+        var first = await client.SendAsync(firstRequest);
+        using var firstManifest = JsonDocument.Parse(await first.Content.ReadAsStringAsync());
+
+        Assert.Equal(
+            ["10.1.2.3/8", "fd42::1/48"],
+            firstManifest.RootElement.GetProperty("homeNetworkCidrs").EnumerateArray().Select(entry => entry.GetString()));
+        Assert.Equal(
+            ["public", "media"],
+            firstManifest.RootElement.GetProperty("sites").EnumerateArray().Select(site => site.GetProperty("id").GetString()));
+
+        provider.Details = WithRanges("""["192.0.2.0/24"]""");
+        using var nextRequest = AuthorizedRequest(CreateToken("media"));
+        nextRequest.Headers.IfNoneMatch.Add(first.Headers.ETag!);
+        var changed = await client.SendAsync(nextRequest);
+
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        Assert.NotEqual(first.Headers.ETag, changed.Headers.ETag);
+        using var changedManifest = JsonDocument.Parse(await changed.Content.ReadAsStringAsync());
+        Assert.Equal(["192.0.2.0/24"], changedManifest.RootElement.GetProperty("homeNetworkCidrs").EnumerateArray().Select(entry => entry.GetString()));
+        Assert.Equal(
+            ["public", "media"],
+            changedManifest.RootElement.GetProperty("sites").EnumerateArray().Select(site => site.GetProperty("id").GetString()));
+    }
+
     // @spec AUTH-015 SITE-017
     [Fact]
     public async Task Manifest_ReportsProviderFailureAsProblemDetails()
@@ -154,6 +194,37 @@ public sealed class ClientManifestEndpointTests
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(503, body.RootElement.GetProperty("status").GetInt32());
+    }
+
+    // @spec SITE-028
+    [Fact]
+    public async Task Manifest_InvalidFileHomeNetworksReturnProblemDetails()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"portal-provider-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "manifest.json"),
+                """{"name":"Portal","homeNetworkCidrs":["10.0.0.0/8","invalid"]}""");
+            var builder = Host.CreateApplicationBuilder();
+            builder.Configuration["SITE_PATH"] = directory;
+            builder.AddPortalProvider(portal => portal.AddFile());
+            using var host = builder.Build();
+            var provider = host.Services.GetRequiredService<IPortalProvider>();
+            using var factory = CreateFactory(provider);
+            using var client = factory.CreateClient();
+            using var request = AuthorizedRequest(CreateToken("media"));
+
+            var response = await client.SendAsync(request);
+
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     // @spec AUTH-023 UX-012
@@ -320,7 +391,7 @@ public sealed class ClientManifestEndpointTests
     }
 
     private static WebApplicationFactory<Program> CreateFactory(
-        MutablePortalProvider provider,
+        IPortalProvider provider,
         string environment = "Development",
         string? nativeClientId = null,
         string? nativeScopes = null)
@@ -369,7 +440,7 @@ public sealed class ClientManifestEndpointTests
     };
 
     private sealed class ManifestWebApplicationFactory(
-        MutablePortalProvider provider,
+        IPortalProvider provider,
         SymmetricSecurityKey signingKey,
         string environment,
         string? nativeClientId,

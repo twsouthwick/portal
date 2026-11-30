@@ -40,6 +40,13 @@ encrypted and displays its authorized sites. `Portal.Web` remains the source
 of the catalog and enforces authorization; the client does not read site files
 or Kubernetes resources directly.
 
+**[owner-approved; issue #53]** The client manifest can carry portal-level
+home-network CIDR ranges. The native client uses them to decide whether to
+show internal sites; an address match is a presentation hint, not proof of
+network identity or authorization. The site-catalog and native-client designs
+define configuration, defaults, validation, and client behavior. Real-provider
+and native-platform validation remain incomplete.
+
 The owner has selected **Digital Fortress** as the name displayed in native
 client onboarding. This presentation name does not introduce a separate
 runtime or change the existing Portal service interfaces.
@@ -53,7 +60,9 @@ tags using the corresponding MinVer version. The stable container channel owns
 **Implemented client API boundary:** issue #6 defined the client manifest DTO
 and schema metadata; issue #7 added the role-filtered `/api/manifest` endpoint
 with ETag support. The native client requests that endpoint with a bearer
-access token and does not access provider implementations directly.
+access token and does not access provider implementations directly. ASP.NET
+Core's built-in OpenAPI support is enabled in development without a Swagger or
+Scalar UI.
 
 **[owner-approved design; issue #16]** Manual native-client onboarding first
 checks for an optional externally supplied, non-sensitive well-known
@@ -96,6 +105,7 @@ approved as future product requirements.
 
 - The native client does not reimplement the Portal catalog or access its
   file-backed or Kubernetes-backed sources directly.
+- A home-network CIDR match does not establish trust or authorize access.
 - The Digital Fortress name does not establish a separate deployment or
   runtime.
 - The mapping does not assert that every current implementation detail is an

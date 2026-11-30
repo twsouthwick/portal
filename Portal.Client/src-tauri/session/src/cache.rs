@@ -130,22 +130,31 @@ mod tests {
                 schema_version: 1,
                 name: "Home".into(),
                 description: "Sites".into(),
+                home_network_cidrs: None,
                 sites: vec![],
             },
         }
     }
 
-    // @spec CLIENT-017 CLIENT-039
+    // @spec CLIENT-017 CLIENT-039 CLIENT-059
     #[test]
     fn round_trips_encrypted_cache_for_the_same_account() {
         let dir = tempfile::tempdir().unwrap();
         let key = CacheKey::generate().unwrap();
-        let entry = cached(account("alice"));
+        let mut entry = cached(account("alice"));
+        entry.manifest = Manifest::parse(
+            br#"{"schemaVersion":1,"name":"Home","description":"Sites","sites":[],"homeNetworkCidrs":["10.1.2.3/8","fd42::1/48"]}"#,
+        ).unwrap();
         write_cache(dir.path(), &key, &entry).unwrap();
 
         let raw = fs::read(cache_path(dir.path(), &entry.account)).unwrap();
         assert!(!String::from_utf8_lossy(&raw).contains("Home"));
-        assert_eq!(read_cache(dir.path(), &key, &entry.account), Some(entry));
+        let restored = read_cache(dir.path(), &key, &entry.account);
+        assert_eq!(restored, Some(entry));
+        assert_eq!(
+            serde_json::to_value(restored.unwrap().manifest).unwrap()["homeNetworkCidrs"],
+            serde_json::json!(["10.1.2.3/8", "fd42::1/48"])
+        );
         assert!(!dir.path().join(CACHE_DIR).read_dir().unwrap().any(|file| {
             file.unwrap().path().extension().is_some_and(|ext| ext == "tmp")
         }));

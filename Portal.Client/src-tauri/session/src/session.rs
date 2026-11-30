@@ -547,6 +547,7 @@ mod tests {
         server: TestServer,
         script: Arc<StdMutex<Script>>,
         issuer: Arc<StdMutex<String>>,
+        manifest: Arc<StdMutex<String>>,
     }
 
     async fn portal(idp: &MockIdp, script: Script) -> Portal {
@@ -557,6 +558,8 @@ mod tests {
         let script = Arc::new(StdMutex::new(script));
         let issuer = Arc::new(StdMutex::new(issuer));
         let metadata_issuer = issuer.clone();
+        let manifest = Arc::new(StdMutex::new(MANIFEST.to_owned()));
+        let response_manifest = manifest.clone();
         let s = script.clone();
         let server = TestServer::start(move |request| match request.path.as_str() {
             "/.well-known/portal-native-oidc" => json(
@@ -572,14 +575,14 @@ mod tests {
                 let (status, etag) = if script.is_empty() { (200, Some("\"v1\"")) } else { script.remove(0) };
                 let headers = etag.map(|e| vec![("ETag".to_string(), e.to_string())]).unwrap_or_default();
                 match status {
-                    200 => (200, headers, MANIFEST.into()),
+                    200 => (200, headers, response_manifest.lock().unwrap().clone()),
                     status => (status, headers, String::new()),
                 }
             }
             _ => (404, vec![], String::new()),
         })
         .await;
-        Portal { server, script, issuer }
+        Portal { server, script, issuer, manifest }
     }
 
     impl Portal {
@@ -757,6 +760,27 @@ mod tests {
         let offline_origin = PortalOrigin::parse("http://127.0.0.1:9", OriginPolicy::AllowHttpLoopback).unwrap();
         // A different origin never sees this account's cache.
         assert_eq!(manager.refresh(&offline_origin).await.status, SessionStatus::SignedOut);
+    }
+
+    // @spec CLIENT-059
+    #[tokio::test]
+    async fn invalid_home_network_refresh_keeps_the_valid_cached_manifest() {
+        let idp = mock_idp().await;
+        let portal = portal(&idp, vec![(200, Some("\"v1\"")), (200, Some("\"v2\""))]).await;
+        let dir = tempfile::tempdir().unwrap();
+        let store: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::default());
+        let manager = manager(dir.path(), store.clone());
+        let origin = portal.server.origin();
+        let original = sign_in(&manager, &origin).await;
+
+        *portal.manifest.lock().unwrap() =
+            r#"{"schemaVersion":1,"name":"Broken","description":"Family","sites":[],"homeNetworkCidrs":["bad"]}"#.into();
+        let failed = manager.refresh(&origin).await;
+
+        assert_eq!(failed.status, SessionStatus::Failed);
+        assert_eq!(failed.manifest, original.manifest);
+        let restarted = self::manager(dir.path(), store);
+        assert_eq!(restarted.startup(&origin).await.manifest, original.manifest);
     }
 
     // @spec CLIENT-021 CLIENT-039

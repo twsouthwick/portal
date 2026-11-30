@@ -23,10 +23,14 @@ public sealed record ClientManifest
     [Description("Portal description.")]
     public required string Description { get; init; }
 
+    [Description("Optional home-network IPv4 and IPv6 CIDRs. When absent or empty, clients use RFC 1918 IPv4 and RFC 4193 IPv6 defaults; a match does not authorize access.")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? HomeNetworkCidrs { get; init; }
+
     [Description("Sites the caller is authorized to see, in provider order.")]
     public required IReadOnlyList<ClientSite> Sites { get; init; }
 
-    // @spec SITE-010, SITE-011, SITE-012, SITE-013, SITE-014, SITE-015, SITE-016
+    // @spec SITE-010 SITE-011 SITE-012 SITE-013 SITE-014 SITE-015 SITE-016 SITE-027 SITE-029
     public static ClientManifest Create(PortalDetails details, ClaimsPrincipal user)
     {
         ArgumentNullException.ThrowIfNull(details);
@@ -36,6 +40,7 @@ public sealed record ClientManifest
         {
             Name = details.Name,
             Description = details.Description,
+            HomeNetworkCidrs = details.HomeNetworkCidrs,
             Sites = [.. details.Sites.Where(site => site.IsAuthorized(user)).Select(ToClientSite)],
         };
     }

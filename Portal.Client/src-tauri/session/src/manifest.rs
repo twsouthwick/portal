@@ -16,7 +16,18 @@ pub struct Manifest {
     pub schema_version: u32,
     pub name: String,
     pub description: String,
+    #[serde(default, deserialize_with = "deserialize_home_network_cidrs", skip_serializing_if = "Option::is_none")]
+    pub home_network_cidrs: Option<Vec<String>>,
     pub sites: Vec<Site>,
+}
+
+fn deserialize_home_network_cidrs<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let ranges = Vec::<String>::deserialize(deserializer)?;
+    crate::home_network::validate_ranges(&ranges).map_err(serde::de::Error::custom)?;
+    Ok(Some(ranges))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,7 +57,7 @@ pub struct SiteApp {
 }
 
 impl Manifest {
-    /// @spec CLIENT-019
+    /// @spec CLIENT-019 CLIENT-059
     pub fn parse(body: &[u8]) -> Result<Self, String> {
         let manifest: Manifest =
             serde_json::from_slice(body).map_err(|error| format!("Invalid manifest: {error}"))?;
@@ -171,5 +182,51 @@ mod tests {
                 .is_err()
         );
         assert!(Manifest::parse(b"not json").is_err());
+    }
+
+    // @spec CLIENT-059
+    #[test]
+    fn preserves_configured_and_empty_home_networks_and_accepts_older_manifests() {
+        let mut document: serde_json::Value = serde_json::from_str(SAMPLE).unwrap();
+        for ranges in [
+            serde_json::json!(["10.1.2.3/8", "fd42::1/48"]),
+            serde_json::json!(["0.0.0.0/0", "192.0.2.1/32", "::/0", "2001:db8::1/128", "::ffff:192.0.2.1/120"]),
+            serde_json::json!([]),
+        ] {
+            document["homeNetworkCidrs"] = ranges.clone();
+            let manifest = Manifest::parse(&serde_json::to_vec(&document).unwrap()).unwrap();
+            assert_eq!(serde_json::to_value(manifest).unwrap()["homeNetworkCidrs"], ranges);
+        }
+
+        let older = Manifest::parse(SAMPLE.as_bytes()).unwrap();
+        assert!(serde_json::to_value(older).unwrap().get("homeNetworkCidrs").is_none());
+    }
+
+    // @spec CLIENT-059
+    #[test]
+    fn rejects_invalid_home_network_fields_instead_of_dropping_them() {
+        let mut document: serde_json::Value = serde_json::from_str(SAMPLE).unwrap();
+        for ranges in [
+            serde_json::json!(null),
+            serde_json::json!("10.0.0.0/8"),
+            serde_json::json!([null]),
+            serde_json::json!(["10.0.0.0/8", "invalid"]),
+            serde_json::json!(["10.0.0.0/33"]),
+            serde_json::json!(["fd00::/129"]),
+            serde_json::json!(["10.0.0.1"]),
+            serde_json::json!(["192.168.001.001/24"]),
+            serde_json::json!(["::ffff:192.168.01.1/120"]),
+            serde_json::json!(["fe80::1%2/64"]),
+            serde_json::json!(["1:2:3:4:5:6:7::8/64"]),
+            serde_json::json!(["10.0.0.1/000"]),
+            serde_json::json!(["::1/0000"]),
+            serde_json::json!([" 10.0.0.0/8"]),
+        ] {
+            document["homeNetworkCidrs"] = ranges.clone();
+            assert!(
+                Manifest::parse(&serde_json::to_vec(&document).unwrap()).is_err(),
+                "accepted invalid ranges: {ranges}"
+            );
+        }
     }
 }

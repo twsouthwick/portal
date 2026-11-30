@@ -188,7 +188,8 @@ authenticated `GET /api/manifest` endpoint to display the authorized site list.
 client does not read site files or Kubernetes resources directly. The
 client's Tauri frontend output is `Portal.Client/dist`, separate from
 `Portal.Web/wwwroot/dist`. Its onboarding screen uses the Digital Fortress
-name; the native package identity remains Portal.
+name; the native package identity remains Portal. The checked-in icons are
+scaffold defaults.
 
 The UI follows the system light/dark setting, and its castle mark doubles as
 the app icon. To change the icon, edit `src-tauri/icon-source/*.svg` (keep the
@@ -239,9 +240,12 @@ the selected category's cards. Details return to that category; Back to
 categories returns to the chooser. The version footer stays outside the
 scrolling content on onboarding, sign-in, category lists, and details.
 The details view includes apps for the current platform and sanitized usage
-instructions. Session, token, and
-cache logic lives in the Tauri-free `portal-session` crate, and the UI
-helpers have Node unit tests:
+instructions. The client hides internal sites unless a local interface matches
+the manifest's configured or default home-network CIDRs. This is a presentation
+hint, not authorization; see [Portal manifest](README.md#portal-manifest).
+
+Session, token, and cache logic lives in the Tauri-free `portal-session` crate,
+and the UI helpers have Node unit tests:
 
 ```bash
 cd Portal.Client/src-tauri

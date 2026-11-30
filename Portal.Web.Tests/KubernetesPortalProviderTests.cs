@@ -53,7 +53,7 @@ public class KubernetesPortalProviderTests
         Assert.Equal("com.homeassistant", app.StoreId);
     }
 
-    // @spec SITE-005 SITE-007
+    // @spec SITE-005 SITE-007 SITE-027
     [Fact]
     public async Task GetSiteDetails_ReadsCamelCaseResourcesAndConfigMapContent()
     {
@@ -69,7 +69,9 @@ public class KubernetesPortalProviderTests
         using var client = CreateClient(handler);
         var provider = new KubernetesPortalProvider(client);
 
-        var site = Assert.Single((await provider.GetSiteDetailsAsync()).Sites);
+        var details = await provider.GetSiteDetailsAsync();
+        Assert.Null(details.HomeNetworkCidrs);
+        var site = Assert.Single(details.Sites);
 
         Assert.Equal("home", site.Id);
         Assert.Equal("Home", site.Name);
