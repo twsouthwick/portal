@@ -1001,24 +1001,42 @@ button:focus-visible {
     padding: 1.25rem 0;
   }
 
+  /* Title and buttons share one row; description and status run full width below. */
   .sites-header {
-    flex-direction: column;
-    flex-wrap: nowrap;
-    align-items: stretch;
-    gap: .75rem;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: .35rem .5rem;
   }
 
+  .sites-heading,
   .sites-actions {
-    justify-content: flex-end;
+    display: contents;
   }
 
-  .sites-actions > :not(.refresh-status) {
+  .sites-heading h1 {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+    font-size: 1.55rem;
+    overflow-wrap: break-word;
+  }
+
+  .sites-actions > button {
     flex: none;
+    order: 1;
+  }
+
+  .sites-heading p {
+    order: 2;
+    flex-basis: 100%;
+    margin: 0;
   }
 
   .refresh-status {
     display: block;
-    flex: 1;
+    order: 3;
+    flex-basis: 100%;
+    margin-right: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
