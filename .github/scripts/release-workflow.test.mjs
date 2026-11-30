@@ -65,6 +65,8 @@ test('Helm renders cross-namespace reads and chart runtime settings', () => {
   assert.match(first, /resources: \["digitalfortresssites"\]\n    verbs: \["list", "watch"\]/);
   assert.match(first, /resources: \["configmaps"\]\n    verbs: \["get", "list", "watch"\]/);
   assert.match(first, /apiGroups: \[""\]\n    resources: \["pods"\]\n    verbs: \["list", "watch"\]/);
+  const firstClusterRole = first.split('---').find((doc) => /kind: ClusterRole\n/.test(doc));
+  assert.doesNotMatch(firstClusterRole, /resources: \["secrets"\]/);
   assert.doesNotMatch(first, /apiGroups: \["apps"\]/);
   assert.match(first, /podSelector:\n\s+type: object\n\s+required:\n\s+- matchLabels/);
   assert.match(first, /matchLabels:\n\s+type: object\n\s+minProperties: 1/);
@@ -73,26 +75,29 @@ test('Helm renders cross-namespace reads and chart runtime settings', () => {
   assert.match(first, /targetPort: 8080/);
   assert.match(first, /containerPort: 8080/);
   assert.match(first, /name: ASPNETCORE_FORWARDEDHEADERS_ENABLED\s+value: "true"/);
-  assert.doesNotMatch(first, /kind: (Role|RoleBinding)\n|DIGITAL_FORTRESS_KUBERNETES_NAMESPACE/);
-  assert.doesNotMatch(first, /secrets|"(create|update|patch|delete|deletecollection)"/);
+  assert.match(first, /kind: Role\nmetadata:\n  name: digital-fortress-dp\n  namespace: first/);
+  assert.match(first, /resourceNames: \["digital-fortress-data-protection"\]\n    verbs: \["get", "update"\]/);
+  assert.doesNotMatch(first, /DIGITAL_FORTRESS_KUBERNETES_NAMESPACE/);
+  assert.doesNotMatch(first, /verbs: \["(create|patch|delete|deletecollection)"\]/);
   assert.doesNotMatch(render('first', ['--set', 'rbac.create=false']), /kind: ClusterRole(?:Binding)?\n/);
   assert.doesNotMatch(render('first', ['--set', 'forwardedHeaders.enabled=false']), /ASPNETCORE_FORWARDEDHEADERS_ENABLED/);
 });
 
-// @spec K8S-012 K8S-013 K8S-014 K8S-015 K8S-016 K8S-017 K8S-018
+// @spec K8S-012 K8S-013 K8S-014 K8S-015 K8S-016 K8S-017 K8S-018 K8S-019 K8S-021
 test('Helm exposes operator configuration without changing default workloads', async () => {
   const { writeFile, mkdtemp } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
-  const render = (values) => {
+  const render = (values, overrides = []) => {
     const args = ['template', 'digital-fortress', './chart', '--namespace', 'apps',
       '--set', 'oidc.authority=https://identity.example.com',
-      '--set', 'oidc.existingSecret=digital-fortress-oidc'];
+      '--set', 'oidc.existingSecret=digital-fortress-oidc', ...overrides];
     return values ? execFileSync('helm', [...args, '-f', values], { encoding: 'utf8' })
       : execFileSync('helm', args, { encoding: 'utf8' });
   };
   const defaults = render();
   assert.match(defaults, /kind: CustomResourceDefinition\nmetadata:\n  name: digitalfortresssites\.digitalfortress\.swick\.app\n  annotations:\n    helm\.sh\/resource-policy: keep/);
+  assert.doesNotMatch(defaults, /name: KUBERNETES_SERVICE_HOST/);
   assert.doesNotMatch(defaults, /Oidc__Native|Oidc__ApiAudience|imagePullSecrets|^\s+(resources|livenessProbe|readinessProbe|startupProbe|volumeMounts|volumes):\s*$/m);
   assert.match(defaults, /resources: \["configmaps"\]/);
   assert.match(defaults, /resources: \["pods"\]/);
@@ -109,6 +114,8 @@ oidc:
 extraEnv:
   - name: SITE_PATH
     value: /sites
+  - name: KUBERNETES_SERVICE_HOST
+    value: ""
 extraVolumes:
   - name: sites
     configMap:
@@ -145,6 +152,7 @@ rbac:
   assert.match(custom, /name: Oidc__NativeScopes\s+value: "openid groups offline_access"/);
   assert.match(custom, /name: Oidc__ApiAudience\s+value: "custom-api"/);
   assert.match(custom, /- name: SITE_PATH\n\s+value: \/sites/);
+  assert.match(custom, /- name: KUBERNETES_SERVICE_HOST\n\s+value: ""/);
   assert.match(custom, /volumeMounts:\n\s+- mountPath: \/sites\n\s+name: sites/);
   assert.match(custom, /volumes:\n\s+- configMap:\n\s+name: root-catalog\n\s+name: sites/);
   assert.match(custom, /labels:\n\s+app: digital-fortress-digital-fortress\n\s+team: platform/);
@@ -162,7 +170,70 @@ rbac:
     assert.match(custom, new RegExp(`kind: Role\\nmetadata:\\n  name: apps-digital-fortress-digital-fortress-reader\\n  namespace: ${namespace}\\nrules:\\n  - apiGroups: \\[""\\]\\n    resources: \\["configmaps"\\]\\n    verbs: \\["get", "list", "watch"\\]`));
     assert.match(custom, new RegExp(`kind: RoleBinding\\nmetadata:\\n  name: apps-digital-fortress-digital-fortress-reader\\n  namespace: ${namespace}\\nroleRef:\\n  apiGroup: rbac.authorization.k8s.io\\n  kind: Role`));
   }
-  assert.doesNotMatch(custom, /secrets|"(create|update|patch|delete|deletecollection)"/);
+  assert.match(custom, /resources: \["secrets"\]\n    resourceNames: \["digital-fortress-data-protection"\]\n    verbs: \["get", "update"\]/);
+  assert.doesNotMatch(custom, /verbs: \["(create|patch|delete|deletecollection)"\]/);
+
+  const fileOnly = render(values, ['--set', 'dataProtection.enabled=false']);
+  assert.match(fileOnly, /- name: SITE_PATH\n\s+value: \/sites/);
+  assert.match(fileOnly, /- name: KUBERNETES_SERVICE_HOST\n\s+value: ""/);
+  assert.match(fileOnly, /replicas: 1/);
+  assert.doesNotMatch(fileOnly, /kind: Secret\n|DataProtection__KeyRing__SecretName|DataProtection__KeyRing__Namespace|resources: \["secrets"\]/);
+});
+
+// @spec K8S-019 K8S-021 K8S-022
+test('Helm opts into retained Data Protection keys by default with opt-out and external Secret support', async () => {
+  const render = (overrides = []) => execFileSync('helm', [
+    'template', 'digital-fortress', './chart', '--namespace', 'apps',
+    '--set', 'oidc.authority=https://identity.example.com',
+    '--set', 'oidc.existingSecret=digital-fortress-oidc',
+    ...overrides,
+  ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+  const defaults = render();
+  assert.match(defaults, /replicas: 1/);
+  assert.match(defaults, /kind: Secret\nmetadata:\n  name: "digital-fortress-data-protection"\n  annotations:\n    helm\.sh\/resource-policy: keep\ntype: Opaque\ndata: \{\}/);
+  assert.match(defaults, /name: DataProtection__KeyRing__SecretName\s+value: "digital-fortress-data-protection"/);
+  assert.match(defaults, /resourceNames: \["digital-fortress-data-protection"\]\n    verbs: \["get", "update"\]/);
+
+  const scaled = render(['--set', 'replicaCount=2']);
+  assert.match(scaled, /replicas: 2/);
+
+  const externalSecret = render([
+    '--set', 'dataProtection.existingSecret=team-owned-keyring',
+  ]);
+  assert.doesNotMatch(externalSecret, /kind: Secret\n/);
+  assert.match(externalSecret, /name: DataProtection__KeyRing__SecretName\s+value: "team-owned-keyring"/);
+  assert.match(externalSecret, /resourceNames: \["team-owned-keyring"\]\n    verbs: \["get", "update"\]/);
+
+  const disabled = render(['--set', 'dataProtection.enabled=false']);
+  assert.doesNotMatch(disabled, /kind: Secret\n|DataProtection__KeyRing__SecretName|kind: Role\nmetadata:\n  name: digital-fortress-dp/);
+  assert.throws(
+    () => render(['--set', 'replicaCount=2', '--set', 'dataProtection.enabled=false']),
+    /replicaCount greater than one requires dataProtection\.enabled/,
+  );
+  assert.throws(
+    () => render(['--set', 'dataProtection.enabled=false', '--set', 'dataProtection.existingSecret=team-owned-keyring']),
+    /dataProtection\.existingSecret cannot be set when dataProtection\.enabled is false/,
+  );
+
+  const secretTemplate = await readFile(new URL('../../chart/templates/data-protection-secret.yaml', import.meta.url), 'utf8');
+  assert.match(secretTemplate, /lookup "v1" "Secret" \.Release\.Namespace/);
+});
+
+// @spec K8S-021
+test('release-derived Data Protection Secret names stay unique within Kubernetes limits', () => {
+  const render = (release) => execFileSync('helm', [
+    'template', release, './chart', '--namespace', 'apps',
+    '--set', 'oidc.authority=https://identity.example.com',
+    '--set', 'oidc.existingSecret=digital-fortress-oidc',
+  ], { encoding: 'utf8' });
+  const secretName = (manifest) => manifest.match(/kind: Secret\nmetadata:\n  name: "([^"]+)"/)[1];
+  const first = secretName(render(`${'a'.repeat(52)}b`));
+  const second = secretName(render(`${'a'.repeat(52)}c`));
+
+  assert.notEqual(first, second);
+  assert.ok(first.length <= 63);
+  assert.ok(second.length <= 63);
 });
 
 // @spec DELIVERY-029

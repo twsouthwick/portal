@@ -18,7 +18,7 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/kubernetes-deployment/kubernetes-deployment-design.md`
 
 ### EARS
-- `docs/intent/kubernetes-deployment/kubernetes-deployment-specs.md` — K8S-001–K8S-018
+- `docs/intent/kubernetes-deployment/kubernetes-deployment-specs.md` — K8S-001–K8S-023
 
 ### Tests
 - `DigitalFortress.Web.Tests/KubernetesDigitalFortressProviderTests.cs`
@@ -51,12 +51,14 @@ Operator guide: `docs/deployment.md`.
 | Pod selector schema and list/watch permissions | K8S-009, K8S-010 |
 | Watch permission boundaries and upgrade guidance | K8S-011 |
 | Operator configuration | K8S-012, K8S-013, K8S-014, K8S-015, K8S-016, K8S-017, K8S-018 |
+| Kubernetes provider activation and plain-manifest release policy | K8S-019, K8S-020 |
+| Scaling, Data Protection key storage, and image pulls | K8S-021, K8S-022, K8S-023 |
 
 ## Key Findings
 
 1. The chart deploys the application on container port 8080 (Service port
-   8081) and defaults to one replica. Before 2026-11-27 it targeted 8081,
-   where the image does not listen
+   8081), defaults to one replica, and enables a retained Secret-backed key
+   ring. Before 2026-11-27 it targeted 8081, where the image does not listen
    (`chart/templates/deployment.yaml:1-35`, `chart/values.yaml:1-19`).
 2. RBAC defaults to cluster-wide list/watch on DigitalFortressSites, pods, and
    ConfigMaps, bound to the release's service account; ConfigMap and pod reads

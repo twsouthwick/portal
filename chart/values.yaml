@@ -3,6 +3,8 @@ image:
   tag: ""
   pullPolicy: IfNotPresent
 
+replicaCount: 1
+
 service:
   type: ClusterIP
   port: 8081
@@ -27,6 +29,12 @@ crds:
   # Set false when the DigitalFortressSite CRD is managed outside this release.
   # The chart-managed CRD is kept on uninstall so site resources survive.
   install: true
+
+dataProtection:
+  # Shared key storage is enabled by default. Set false to use temporary storage.
+  enabled: true
+  # Optionally use an externally managed Secret instead of the release-named Secret.
+  existingSecret: ""
 
 # Appended verbatim to the container env, pod volumes, and container mounts.
 extraEnv: []

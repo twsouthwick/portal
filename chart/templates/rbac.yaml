@@ -1,4 +1,4 @@
-{{/* @spec K8S-003 K8S-010 K8S-011 K8S-018 */}}
+{{/* @spec K8S-003 K8S-010 K8S-011 K8S-018 K8S-022 */}}
 {{- if .Values.rbac.create }}
 {{- $name := printf "%s-%s-digital-fortress-reader" .Release.Namespace .Release.Name }}
 {{- $namespaced := gt (len (.Values.rbac.namespaces | default list)) 0 }}
@@ -26,6 +26,34 @@ subjects:
   - kind: ServiceAccount
     name: {{ .Release.Name }}-digital-fortress
     namespace: {{ .Release.Namespace }}
+{{- if .Values.dataProtection.enabled }}
+{{- $dataProtectionSecret := include "digital-fortress.dataProtectionSecretName" . }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ printf "%s-dp" $.Release.Name }}
+  namespace: {{ $.Release.Namespace }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: [{{ $dataProtectionSecret | quote }}]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ printf "%s-dp" $.Release.Name }}
+  namespace: {{ $.Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ printf "%s-dp" $.Release.Name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $.Release.Name }}-digital-fortress
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
 {{- if and $namespaced (or .Values.rbac.configMaps .Values.rbac.pods) }}
 {{- range .Values.rbac.namespaces }}
 ---
