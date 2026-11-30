@@ -3,7 +3,7 @@
 @inject IDialogService DialogService
 @inject ISiteClickTracker ClickTracker
 
-@* @spec UX-009 UX-011 UX-014 *@
+@* @spec UX-009 UX-011 UX-015 *@
 <div class="subsite-card-wrapper @(!Site.IsAvailable ? "offline" : null)" data-available="@Site.IsAvailable.ToString().ToLowerInvariant()">
     <FluentCard Class="subsite-card" Height="100%" Style="@CardStyle" @onclick="HandleCardClick">
         <FluentStack Orientation="Orientation.Vertical" Width="100%" VerticalGap="12" Style="flex: 1;">

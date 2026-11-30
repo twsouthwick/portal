@@ -49,7 +49,7 @@
     transform: scale(1.1);
 }
 
-/* @spec UX-014 */
+/* @spec UX-015 */
 .offline ::deep .subsite-card {
     background: var(--neutral-layer-2);
 }

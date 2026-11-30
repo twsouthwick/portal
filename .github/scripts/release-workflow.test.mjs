@@ -77,3 +77,15 @@ test('Helm renders cross-namespace reads and chart runtime settings', () => {
   assert.doesNotMatch(render('first', ['--set', 'rbac.create=false']), /kind: ClusterRole(?:Binding)?\n/);
   assert.doesNotMatch(render('first', ['--set', 'forwardedHeaders.enabled=false']), /ASPNETCORE_FORWARDEDHEADERS_ENABLED/);
 });
+
+// @spec DELIVERY-029
+test('Android emulator has headroom and each smoke stage waits for a ready device', async () => {
+  const workflow = await readFile(new URL('../workflows/android.yaml', import.meta.url), 'utf8');
+  const smoke = await readFile(new URL('../../DigitalFortress.Client/scripts/android-smoke.sh', import.meta.url), 'utf8');
+  assert.match(workflow, /ram-size: 4096M/);
+  assert.match(workflow, /heap-size: 576M/);
+  assert.match(smoke, /adb reconnect offline/);
+  assert.match(smoke, /sys\.boot_completed/);
+  assert.match(smoke, /second < 120/);
+  assert.match(smoke, /\nwait_for_device\ncase "\$stage" in\n  install\) install_apk/);
+});

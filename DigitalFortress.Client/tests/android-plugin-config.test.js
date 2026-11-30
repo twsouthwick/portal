@@ -14,3 +14,16 @@ it('keeps the Android cookie-clear library namespace distinct from the app ident
   assert.ok(pluginNamespace, 'Android plugin Gradle namespace must be configured');
   assert.notEqual(pluginNamespace, appIdentifier);
 });
+
+// @spec CLIENT-051 CLIENT-070
+it('hosts Android browsing in a non-exported native activity instead of replacing the Tauri window', async () => {
+  const [manifest, host] = await Promise.all([
+    readFile(new URL('../src-tauri/embedded-cookie-clear/android/src/main/AndroidManifest.xml', import.meta.url), 'utf8'),
+    readFile(new URL('../src-tauri/src/embedded.rs', import.meta.url), 'utf8'),
+  ]);
+  assert.match(manifest, /android:name="app\.swick\.digitalfortress\.client\.EmbeddedSiteActivity"/);
+  assert.match(manifest, /android:exported="false"/);
+  assert.match(host, /tauri_plugin_embedded_cookie_clear::open_site/);
+  assert.match(host, /tauri_plugin_embedded_cookie_clear::close_site/);
+  assert.doesNotMatch(host, /async fn attach_android_frame/);
+});

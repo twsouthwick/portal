@@ -14,7 +14,7 @@ namespace DigitalFortress.Web.Tests;
 
 public sealed class DigitalFortressExperienceTests
 {
-    // @spec UX-014
+    // @spec UX-015
     [Fact]
     public async Task OfflineCard_ShowsStatusAndDisabledLaunchesButKeepsGuide()
     {
@@ -48,7 +48,7 @@ public sealed class DigitalFortressExperienceTests
         Assert.DoesNotContain("cursor: pointer", html);
     }
 
-    // @spec UX-015
+    // @spec UX-016
     [Fact]
     public async Task OfflineFilter_DefaultsOffPersistsAndRestoresEmptyCategories()
     {
@@ -233,6 +233,23 @@ public sealed class DigitalFortressExperienceTests
         Assert.Matches("<footer[^>]*class=\"version-footer\"[^>]*>Version 1\\.4\\.1-alpha\\.0\\.3</footer>", html);
     }
 
+    // @spec UX-014
+    [Fact]
+    public async Task BrandMark_RendersDecorativeIcon()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>());
+
+        var html = await renderer.Dispatcher.InvokeAsync(async () =>
+            (await renderer.RenderComponentAsync<BrandMark>()).ToHtmlString());
+
+        Assert.Matches("<img[^>]*src=\"icon\\.svg\"[^>]*>", html);
+        Assert.Matches("<img[^>]*\\salt(=\"\")?[\\s/>]", html);
+        Assert.Contains("aria-hidden=\"true\"", html);
+    }
+
     private sealed class TestNavigationManager : NavigationManager
     {
         public TestNavigationManager() => Initialize("https://digital-fortress.test/", "https://digital-fortress.test/");
@@ -345,4 +362,76 @@ public sealed class DigitalFortressExperienceTests
         }
     }
 #pragma warning restore BL0006
+}
+
+public sealed class BrandIconTests : IClassFixture<DigitalFortressWebApplicationFactory>
+{
+    private readonly DigitalFortressWebApplicationFactory _factory;
+
+    public BrandIconTests(DigitalFortressWebApplicationFactory factory)
+    {
+        _factory = factory;
+    }
+
+    // @spec UX-014 CLIENT-057
+    [Fact]
+    public async Task Icons_AreLinkedAndServedAnonymously()
+    {
+        using var client = _factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        var page = await client.GetStringAsync("/auth/signed-out");
+        Assert.Matches("<link[^>]*rel=\"icon\"[^>]*type=\"image/svg\\+xml\"[^>]*href=\"icon\\.svg\"", page);
+        Assert.Matches("<link[^>]*rel=\"icon\"[^>]*type=\"image/png\"[^>]*href=\"favicon\\.png\"", page);
+        Assert.Matches("<link[^>]*rel=\"apple-touch-icon\"[^>]*href=\"apple-touch-icon\\.png\"", page);
+        Assert.Matches("<link[^>]*rel=\"manifest\"[^>]*href=\"manifest\\.webmanifest\"", page);
+
+        var svg = await client.GetByteArrayAsync("/icon.svg");
+        var source = await File.ReadAllBytesAsync(Path.Combine(RepositoryRoot(), "DigitalFortress.Client", "src-tauri", "icon-source", "app-icon.svg"));
+        Assert.Equal(source, svg);
+
+        Assert.Equal((32, 32), PngSize(await client.GetByteArrayAsync("/favicon.png")));
+        Assert.Equal((180, 180), PngSize(await client.GetByteArrayAsync("/apple-touch-icon.png")));
+
+        using var manifest = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync("/manifest.webmanifest"));
+        var root = manifest.RootElement;
+        Assert.Equal("Digital Fortress", root.GetProperty("name").GetString());
+        Assert.Equal("browser", root.GetProperty("display").GetString());
+        var icons = root.GetProperty("icons").EnumerateArray()
+            .Select(icon => (
+                Src: icon.GetProperty("src").GetString()!,
+                Sizes: icon.GetProperty("sizes").GetString(),
+                Purpose: icon.TryGetProperty("purpose", out var purpose) ? purpose.GetString() : "any"))
+            .ToArray();
+        Assert.Contains(icons, icon => icon is { Sizes: "192x192", Purpose: "any" });
+        Assert.Contains(icons, icon => icon is { Sizes: "512x512", Purpose: "any" });
+        Assert.Contains(icons, icon => icon is { Sizes: "512x512", Purpose: "maskable" });
+        foreach (var icon in icons)
+        {
+            var size = int.Parse(icon.Sizes!.Split('x')[0]);
+            Assert.Equal((size, size), PngSize(await client.GetByteArrayAsync("/" + icon.Src)));
+        }
+    }
+
+    private static (int Width, int Height) PngSize(byte[] png)
+    {
+        Assert.True(png.AsSpan(0, 8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }), "Not a PNG.");
+        return (System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16)),
+            System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20)));
+    }
+
+    private static string RepositoryRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "DigitalFortress.slnx")))
+            {
+                return dir.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("Repository root not found.");
+    }
 }

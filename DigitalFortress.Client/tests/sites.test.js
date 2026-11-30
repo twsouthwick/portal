@@ -150,7 +150,7 @@ async function catalogPage(manifest, {
   };
 }
 
-// @spec CLIENT-071 CLIENT-072
+// @spec CLIENT-072 CLIENT-073
 it('shows muted offline apps by default, keeps guides, and blocks launches', async () => {
   const page = await catalogPage({ sites: [site('offline', ['Tools'], {
     isAvailable: false, url: 'https://offline.example', usageInstructions: 'Offline guide',
@@ -179,7 +179,7 @@ it('shows muted offline apps by default, keeps guides, and blocks launches', asy
   assert.equal(page.calls.some(call => call.command === 'open_external' || call.command === 'open_site_in_app'), false);
 });
 
-// @spec CLIENT-070 CLIENT-072
+// @spec CLIENT-071 CLIENT-073
 it('persists hide-offline choice, updates categories, and restores an all-offline catalog', async () => {
   const manifest = { sites: [
     site('offline', ['Offline category'], { isAvailable: false }),
@@ -205,7 +205,7 @@ it('persists hide-offline choice, updates categories, and restores an all-offlin
   assert.match(groups.textContent, /Offline category/);
 });
 
-// @spec CLIENT-072
+// @spec CLIENT-073
 it('reports preference storage failures without breaking in-memory filtering', async () => {
   const page = await catalogPage({ sites: [site('offline', ['Tools'], { isAvailable: false })] }, {
     storageError: new Error('Storage unavailable'),

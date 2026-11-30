@@ -11,7 +11,7 @@
             <FluentIcon Value="@(new Icons.Regular.Size20.Search())" />
         </StartTemplate>
     </FluentTextInput>
-    @* @spec UX-015 *@
+    @* @spec UX-016 *@
     <FluentSwitch Value="@hideOffline" ValueChanged="@OnHideOfflineChanged">
         Hide offline apps
     </FluentSwitch>
@@ -25,7 +25,7 @@
     private bool hideOffline;
     private bool preferenceChanged;
 
-    // @spec UX-015
+    // @spec UX-016
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)

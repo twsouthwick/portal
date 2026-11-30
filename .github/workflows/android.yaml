@@ -90,12 +90,15 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # @spec DELIVERY-004 DELIVERY-029
       - name: Install, smoke test, and run shared UI tests on Android emulator
         uses: reactivecircus/android-emulator-runner@v2.34.0
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
+          ram-size: 4096M
+          heap-size: 576M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             bash DigitalFortress.Client/scripts/android-smoke.sh install

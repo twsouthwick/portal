@@ -138,7 +138,7 @@ function showBanner(message, { state = 'info', cancellable = false } = {}) {
   bannerCancel.hidden = !cancellable;
 }
 
-/** @spec CLIENT-046 CLIENT-071 */
+/** @spec CLIENT-046 CLIENT-072 */
 async function openExternal(url, kind, site) {
   if (site?.isAvailable === false) return;
   try {
@@ -148,7 +148,7 @@ async function openExternal(url, kind, site) {
   }
 }
 
-/** @spec CLIENT-050 CLIENT-071 */
+/** @spec CLIENT-050 CLIENT-072 */
 async function openSiteInApp(siteId) {
   if (!view.manifest?.sites.some(site => site.id === siteId && site.isAvailable !== false)) return;
   try {
@@ -177,7 +177,7 @@ function visibleSites() {
     (!site.isInternal || homeNetwork) && (!hideOffline || site.isAvailable !== false));
 }
 
-/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 CLIENT-071 CLIENT-072 */
+/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 CLIENT-072 CLIENT-073 */
 function renderGrid() {
   const manifest = view.manifest;
   const sites = visibleSites();
@@ -264,7 +264,7 @@ function instructions(markdown) {
   return container;
 }
 
-/** @spec CLIENT-043 CLIENT-044 CLIENT-045 CLIENT-058 CLIENT-061 CLIENT-071 CLIENT-072 */
+/** @spec CLIENT-043 CLIENT-044 CLIENT-045 CLIENT-058 CLIENT-061 CLIENT-072 CLIENT-073 */
 function renderDetails() {
   const site = visibleSites().find(candidate => candidate.id === openSiteId);
   if (!site) {
@@ -441,7 +441,7 @@ signinButton.addEventListener('click', signIn);
 headerSignin.addEventListener('click', signIn);
 bannerCancel.addEventListener('click', () => invoke('cancel_sign_in'));
 refreshButton.addEventListener('click', refresh);
-/** @spec CLIENT-072 */
+/** @spec CLIENT-073 */
 hideOfflineSwitch.addEventListener('change', () => {
   hideOffline = hideOfflineSwitch.checked;
   try {

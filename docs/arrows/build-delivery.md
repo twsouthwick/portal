@@ -18,7 +18,7 @@ remains pending.
 - `docs/intent/build-delivery/build-delivery-design.md`
 
 ### EARS
-- `docs/intent/build-delivery/build-delivery-specs.md` — 28 specs
+- `docs/intent/build-delivery/build-delivery-specs.md` — 31 specs
 
 ### Tests
 - Server tests invoked by `.github/workflows/build.yaml`
@@ -64,6 +64,8 @@ prereleases and stable releases; devcontainer toolchain.
 | Generated Android signing compatibility | DELIVERY-019 | 1 | 0 | Verified against the Tauri 2.12.6 template with Gradle 9.6.1 and AGP 9.3.1 locally; hosted APK build pending |
 | Release titles, filenames, and notes | DELIVERY-020, DELIVERY-021, DELIVERY-022 | 3 | 0 | Updated presentation and hosted publication remain unverified |
 | Change-aware PR checks and aggregate gates | DELIVERY-023, DELIVERY-024, DELIVERY-025, DELIVERY-026, DELIVERY-027, DELIVERY-028 | 6 | 0 | Locally tested; hosted partial-selection PRs and required-check rulesets unverified |
+| Android emulator resilience | DELIVERY-029, DELIVERY-030 | 2 | 0 | Configuration and retry logic locally tested; hosted emulator behavior unverified |
+| Native artifact discovery | DELIVERY-031 | 1 | 0 | Locally tested, including pre-rename artifact prefixes; hosted publication unverified |
 
 **Traceability:** Release policy, publisher, workflow, Android signing, and
 Helm default tests cite their EARS IDs. Hosted GHCR, GitHub Release, and

@@ -42,7 +42,6 @@ zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] 
 windows-native-keyring-store = "1"
 
 [target.'cfg(target_os = "android")'.dependencies]
-jni = "0.21"
 android-native-keyring-store = "1"
 tauri-plugin-deep-link = "2"
 tauri-plugin-embedded-cookie-clear = { path = "embedded-cookie-clear" }
