@@ -141,7 +141,7 @@ async function catalogPage(manifest, {
   };
 }
 
-// @spec CLIENT-063 CLIENT-064
+// @spec CLIENT-067 CLIENT-068
 it('shows only bootstrap until the saved origin and session resolve, then displays cached sites without a network wait', async () => {
   let resolveOrigin;
   let resolveSession;
@@ -187,7 +187,7 @@ it('shows only bootstrap until the saved origin and session resolve, then displa
   await settle();
 });
 
-// @spec CLIENT-064
+// @spec CLIENT-068
 it('dismisses bootstrap for a missing origin, a signed-out session, or a non-native preview', async () => {
   for (const options of [
     {},
@@ -208,7 +208,7 @@ it('dismisses bootstrap for a missing origin, a signed-out session, or a non-nat
   }
 });
 
-// @spec CLIENT-065
+// @spec CLIENT-069
 it('dismisses bootstrap and shows saved-origin or session restoration failures', async () => {
   for (const failure of ['saved_portal_url', 'session_startup']) {
     const page = await catalogPage(null, {

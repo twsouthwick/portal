@@ -294,7 +294,11 @@ pub fn run() {
             home_network_status,
             app_version,
             saved_portal_version,
-            embedded::open_site_in_app
+            embedded::open_site_in_app,
+            embedded::embedded_frame_info,
+            embedded::resize_embedded_site,
+            embedded::embedded_site_back,
+            embedded::close_embedded_site
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

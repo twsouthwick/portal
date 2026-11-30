@@ -407,7 +407,7 @@ async function signOut() {
   }
 }
 
-/** @spec CLIENT-018 CLIENT-063 CLIENT-064 CLIENT-065 */
+/** @spec CLIENT-018 CLIENT-067 CLIENT-068 CLIENT-069 */
 async function showPortal(origin) {
   if (!invoke) return;
   addressFromPortal = false;
@@ -483,7 +483,7 @@ if (tauriEvents?.listen) {
 
 window.portalApp = { showPortal };
 
-/** @spec CLIENT-064 CLIENT-065 */
+/** @spec CLIENT-068 CLIENT-069 */
 function showOnboarding(error) {
   bootstrapView.hidden = true;
   portalView.hidden = true;

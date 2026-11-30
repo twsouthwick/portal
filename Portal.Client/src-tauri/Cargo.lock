@@ -3508,6 +3508,7 @@ name = "portalclient"
 version = "0.1.0"
 dependencies = [
  "android-native-keyring-store",
+ "jni",
  "keyring-core",
  "portal-onboarding",
  "portal-session",
@@ -3520,6 +3521,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tokio",
  "url",
+ "webkit2gtk",
  "windows-native-keyring-store",
  "zbus-secret-service-keyring-store",
 ]

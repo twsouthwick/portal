@@ -150,7 +150,7 @@ button:focus-visible {
   flex: none;
 }
 
-/* @spec CLIENT-063 */
+/* @spec CLIENT-067 */
 .bootstrap {
   display: grid;
   place-items: center;
