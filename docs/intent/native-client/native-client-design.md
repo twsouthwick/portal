@@ -76,10 +76,10 @@ a verified connection. Sign-in is added once that validation is complete.
 ### Onboarding presentation
 
 **[owner-approved 2026-11-28]** Replace the placeholder page with a
-responsive, branded onboarding screen. A dark, high-contrast palette,
-blue-violet accents, and a decorative Digital Fortress motif give the page a distinct
-identity. On wider screens, the introduction and connection form sit beside
-one another; on narrow screens, they stack without horizontal scrolling.
+responsive, branded onboarding screen. Its original dark palette and
+blue-violet motif are superseded by the visual identity below. On wider
+screens, the introduction and connection form sit beside one another; on
+narrow screens, they stack without horizontal scrolling.
 
 **[owner-selected 2026-11-28]** The screen uses Digital Fortress as its
 user-facing name. This changes presentation copy, not the Digital Fortress service
@@ -95,17 +95,23 @@ provide readable status announcements. The screen uses local assets and system
 fonts and does not introduce authentication or change the URL-checking and
 storage behavior.
 
-### Visual identity (owner-selected 2026-11-29)
+### Visual identity (owner-selected 2026-11-29, updated 2026-11-30)
 
 **[owner-selected 2026-11-29]** A "playful fortress" identity supersedes the
 2026-11-28 palette and digital fortress motif. The layout, form behavior, and Digital
 Fortress naming above are unchanged.
 
+**[owner-selected 2026-11-30]** Align the native app with the web Digital
+Fortress's Fluent styling while keeping system light/dark selection and colored
+category tiles. Apply the theme to onboarding, sign-in, catalog, and the
+app-owned embedded navigation frame on desktop and Android, not to remote
+site content. Preserve the shared concentric-walls mark and navigation behavior.
+
 - **Theme.** The client follows the system light/dark preference
-  (`prefers-color-scheme`). Dark uses warm slate surfaces; light uses warm
-  off-white surfaces. One amber accent marks primary actions, focus, and the
-  brand. Body text and controls meet WCAG AA contrast in both themes. There
-  are no decorative gradients, glows, or blurred backdrops.
+  (`prefers-color-scheme`). Both themes use Fluent-style neutral surfaces,
+  blue primary actions, links, and focus indicators, and restrained control
+  and card corner radii. Body text and controls meet WCAG AA contrast in both
+  themes. There are no decorative gradients, glows, or blurred backdrops.
 - **Mark and app icon.** **[owner-selected 2026-11-30]** One abstract
   "concentric walls" mark replaces the 2026-11-29 castle mark. It is a
   rounded paper tile (`#f6f1e9`) containing a solid charcoal (`#25211c`)
@@ -465,8 +471,8 @@ in the account scope stops a different Digital Fortress that uses the same ident
 provider from displaying another Digital Fortress's sites.
 
 **Site list.** After sign-in, or when a cache is displayed, the manifest view
-replaces onboarding and reuses its Digital Fortress header, dark palette, and
-blue-violet accents. Onboarding's sign-in notice is replaced by a Sign in
+replaces onboarding and reuses its Digital Fortress header and system theme.
+Onboarding's sign-in notice is replaced by a Sign in
 action once an address is saved. The header shows the manifest name and description, a
 refresh status, and a Sign out action. The status is one of: refreshing; up
 to date with the refresh time; offline or failed, showing saved sites from
@@ -630,7 +636,7 @@ cookies. Linux and Windows retain their existing child-webview frame.
 | Embedded site session | Separate remote webview; its own Authelia login and cookie session; only the current site and configured issuer origins may navigate; no Digital Fortress tokens or Tauri IPC. **[owner-approved 2026-11-29]** | Copying the system-browser cookie; injecting the Digital Fortress API token; opening all sites without navigation controls. | Browser cookie stores are not shared; the API token is audience-bound to Digital Fortress; per-site origin limits and no IPC keep remote content outside the native command boundary. |
 | Home-network presentation | **[owner-approved; issue #53]** Hide internal sites unless an assigned local interface matches the configured or default CIDRs. | Disable internal sites; check only the Digital Fortress route. | Uses the digital fortress's visibility hint without treating a private address as proof of trust. |
 | Manual Digital Fortress URL check | Rust host optionally resolves an externally supplied well-known document, then probes `/api/manifest` without credentials or redirects; the confirmed origin is saved untrusted. **[issues #15 and #16]** | Probe from the WebView; follow redirects; save on entry. | Keeps the network policy out of the WebView CSP, avoids leaking requests to redirect targets, and preserves confirmation and no-trust criteria. |
-| Visual identity | System light/dark theme, a single amber accent, an abstract concentric-walls mark (paper tile, solid charcoal walls, red core) shared with the app icon and web service, and category colors assigned by display order. **[owner-selected 2026-11-29; mark 2026-11-30]** | Keep the dark blue-violet digital fortress motif; dark only; leave the default Tauri icon. | Gives the client a distinct, polished identity that matches the installed icon, and makes categories easy to tell apart. |
+| Visual identity | System light/dark Fluent-style neutrals and blue controls, the concentric-walls mark shared with the app icon and web service, and category colors assigned by display order. **[owner-selected 2026-11-30]** | Match the portal's dark scheme only; replace category colors with neutral cards. | Aligns the app with the web Digital Fortress while retaining the owner's preferred system themes and category distinctions. |
 | Website version source | `Digital-Fortress-Version` header on the existing manifest probe; startup re-probes the saved origin. **[owner-selected 2026-11-28]** | Anonymous `/api/version` endpoint; field in the well-known document. | No extra request during a check; works without a well-known document. |
 | UI verification | Shared Node E2E assertions use platform adapters. **[inferred]** | Separate assertions for each platform. | `DigitalFortress.Client/tests/client.test.js` shares assertions and adapters. |
 

@@ -188,7 +188,11 @@ authenticated `GET /api/manifest` endpoint to display the authorized site list.
 client does not read site files or Kubernetes resources directly. The
 client's Tauri frontend output is `DigitalFortress.Client/dist`, separate from
 `DigitalFortress.Web/wwwroot/dist`. The native app uses the Digital Fortress
-name and concentric-walls mark.
+name and concentric-walls mark. Its app-owned screens and embedded navigation frame
+follow the system light/dark setting with Fluent-style neutral surfaces and
+blue actions. Category tiles and site icons retain their colors; remote site
+content keeps its own styling. `DigitalFortress.Client/src/theme.css` defines
+the shared webview theme, and the Android frame mirrors it in `EmbeddedFrame.kt`.
 
 ### Embedded site navigation
 
@@ -213,13 +217,14 @@ the embedded WebView and activity, not Digital Fortress. The cookie-clear plugin
 packages this activity and chrome.
 
 Run the frontend regressions with
-`node --test DigitalFortress.Client/tests/embedded-frame.test.js DigitalFortress.Client/tests/sites.test.js`.
+`node --test DigitalFortress.Client/tests/embedded-frame.test.js DigitalFortress.Client/tests/sites.test.js DigitalFortress.Client/tests/theme.test.js`.
 After `npm run tauri -- android init --ci` and an Android build have generated
 the Gradle project and plugin wiring, run
 `cd DigitalFortress.Client/src-tauri/gen/android && ./gradlew :tauri-plugin-embedded-cookie-clear:testDebugUnitTest`.
-These Android unit tests exercise frame controls, Back dispatch, cookie
-retention, and narrow layout through Robolectric; they do not replace testing
-embedded browsing and gestures on a device.
+These Android unit tests exercise frame controls, system-theme changes,
+contrast, Back dispatch, cookie retention, and narrow layout through
+Robolectric; they do not replace testing embedded browsing and gestures on a
+device.
 
 The UI follows the system light/dark setting, and its concentric-walls mark
 doubles as the app icon and the web service icon. To change the icon, edit
