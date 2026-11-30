@@ -98,13 +98,17 @@ The web catalog retains offline apps. A muted/grayscale card and visible
 launch buttons do nothing while offline; usage guides remain accessible.
 Existing private/internal behavior and role filtering still apply.
 
-The search controls include a labeled `Hide offline apps` switch. It is off
-when no preference exists, and remembers the user's choice through the existing
-browser-local storage abstraction. Filtering happens before category counts,
-category membership, search, and Most Used; switching it off restores offline
-apps without a catalog reload. Empty filtered views leave the switch reachable.
-Storage errors follow the existing browser service's logged-error behavior.
-Availability reflects the current catalog load, not a background URL probe.
+Below search and above the catalog, a compact, right-aligned toolbar contains
+the labeled `Hide offline apps` Fluent switch, using the existing theme's
+surface and border. Its thumb position reflects the switch state. It fits
+narrow screens without horizontal overflow. The switch is off when no preference
+exists, and remembers the user's choice
+through the existing browser-local storage abstraction. Filtering happens before
+category counts, category membership, search, and Most Used; switching it off
+restores offline apps without a catalog reload. Empty filtered views leave the
+switch reachable. Storage errors follow the existing browser service's
+logged-error behavior. Availability reflects the current catalog load, not a
+background URL probe.
 
 `SiteProvider` obtains browser information after first render, filters private
 sites based on incognito detection, filters app-store options by platform, and

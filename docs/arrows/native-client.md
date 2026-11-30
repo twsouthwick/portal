@@ -132,7 +132,7 @@ smoke scripts.
 | Visual identity | CLIENT-055 to CLIENT-058 | 4 | 0 | Mocked-host screenshots checked in dark, light, 390 and 320 CSS pixels; WebView rendering, contrast audit, and the CI Android icon copy remain unverified |
 | Home-network presentation | CLIENT-059 to CLIENT-062 | 4 | 0 | Authenticated native UI and Windows/Android network detection remain unverified |
 | Startup bootstrap | CLIENT-067 to CLIENT-069 | 3 | 0 | DOM tests cover delayed restoration, network-independent cached display, destinations, and errors; Android-device startup remains unverified |
-| Offline availability and persisted filtering | CLIENT-071 to CLIENT-073 | 3 | 0 | Rust and shared DOM regressions plus mocked-host browser checks pass; native-device validation pending |
+| Offline availability and persisted filtering | CLIENT-071 to CLIENT-073 | 3 | 0 | Rust and shared DOM regressions plus mocked-host toolbar checks at 320 CSS pixels pass; native-device validation pending |
 
 **Traceability:** Android signing, ABI, versioning, and release workflow tests
 cite the approved EARS IDs. CLIENT-014 to CLIENT-022, CLIENT-034 to CLIENT-039,
@@ -191,6 +191,10 @@ and filter tests and entry points. Absent availability defaults to true;
 offline cards retain details/guides but disable launches. Hide offline apps
 defaults off, persists in WebView-local storage, reports storage failures,
 combines with internal filtering, and reconciles removed destinations.
+The toolbar was checked in a mocked-host browser at 320 CSS pixels and a wider
+viewport, including dark and manually applied light-theme tokens and visibility
+in site details. These checks do not establish native-device keyboard or theme
+rendering.
 These requirements remain `[ ]` pending native-target validation.
 
 ## Key Findings

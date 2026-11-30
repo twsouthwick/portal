@@ -128,10 +128,12 @@
             </div>
           </header>
           <!-- @spec CLIENT-073 -->
-          <label class="offline-filter">
-            <input id="hide-offline-apps" type="checkbox" role="switch" />
-            Hide offline apps
-          </label>
+          <div class="catalog-toolbar">
+            <label class="offline-filter">
+              <span>Hide offline apps</span>
+              <input id="hide-offline-apps" type="checkbox" role="switch" />
+            </label>
+          </div>
           <p id="offline-filter-status" class="digital-fortress-banner" data-state="warn" role="status" hidden></p>
           <p id="network-status" class="digital-fortress-banner" data-state="warn" role="status" aria-live="polite" hidden></p>
           <div id="site-groups"></div>

@@ -29,7 +29,8 @@ switch (UX-015–016) are implemented with rendering and event regressions.
   metadata stripping, the signed-out version footer (UX-012), and category
   rendering, selection/Back, and filtered membership events (UX-013), the brand
   mark and anonymously served icon/manifest assets (UX-014), and offline cards,
-  launch controls, and filter persistence and restoration (UX-015–016).
+  launch controls, toolbar placement, and filter persistence and restoration
+  (UX-015–016).
 - No browser automation tests cover viewport sizing or computed layout.
 - Related server test: `DigitalFortress.Web.Tests/AuthenticationTests.cs`
 
@@ -58,7 +59,7 @@ abstraction; TypeScript launch, detection, and storage modules.
 | Version footer | UX-012 | 1 | 0 | Browser geometry checked; main-layout rendering, automated viewport, and device safe-area coverage remain missing |
 | Brand mark and icons | UX-014 | 1 | 0 | Component render and HTTP asset tests (link tags, SVG identity with client source, PNG sizes, manifest); main-layout header mark and device home-screen rendering not verified |
 | Category-first navigation | UX-013 | 1 | 0 | Rendering and event regressions cover categories, counts, selection/Back, and filtered membership; actual browser focus verification remains pending |
-| Offline cards and persisted filtering | UX-015, UX-016 | 2 | 0 | Rendering and event regressions pass; actual browser keyboard and computed-style checks remain pending |
+| Offline cards and persisted filtering | UX-015, UX-016 | 2 | 0 | Rendering and event regressions and local browser layout checks pass; physical keyboard focus remains unverified |
 
 **Traceability:** Layout entry points cite UX-009–011; the component rendering
 test cites UX-009 and UX-011. `VersionFooter.razor` and
@@ -71,6 +72,12 @@ UX-001–008 still lack direct UI test citations.
 Site-card/search entry points and rendering/event regressions cite UX-015–016.
 Computed layout was checked using a temporary browser preview, not automated
 viewport tests; the segment has not been audited.
+
+For UX-016, a temporary local host using sample sites and test authentication
+showed the actual web component at desktop and 320 CSS-pixel widths without
+horizontal overflow. Browser checks exercised filtering, local storage, switch
+thumb positions, and simulated Space-key events. Physical keyboard focus remains
+unverified, so UX-016 remains `[ ]`.
 
 The always-visible footer was checked at 320×640 and 800×600 using the actual
 signed-out page and the main shell's scoped CSS with synthetic long content,

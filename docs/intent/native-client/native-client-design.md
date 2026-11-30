@@ -28,11 +28,14 @@ The existing global stale/offline refresh status is separate from individual
 app availability. No new health probes are added.
 
 A keyboard-operable `Hide offline apps` switch is off initially and remembers
-its choice in WebView-local storage. It filters category counts, membership,
-and cards alongside internal-network visibility. It stays accessible in empty
-states and details; filtering away the current site/category returns to a
-valid navigation destination using existing history/focus handling. Storage
-failures are shown explicitly and do not prevent using the in-memory toggle.
+its choice in WebView-local storage. It appears in a compact, right-aligned
+toolbar below the catalog header, with a switch, surface, border, and focus
+indicator matching the native light/dark theme. The toolbar fits narrow screens
+without horizontal overflow. It filters category counts, membership, and cards
+alongside internal-network visibility. It stays accessible in empty states and
+details; filtering away the current site/category returns to a valid navigation
+destination using existing history/focus handling. Storage failures are shown
+explicitly and do not prevent using the in-memory toggle.
 
 Tauri config defines the window, frontend build/dev commands, content security
 policy, bundle icons, and mobile entry point. Desktop and Android build/test

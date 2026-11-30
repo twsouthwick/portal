@@ -1,7 +1,7 @@
 @using DigitalFortress.Web.Services
 @inject ILocalStorageProvider Storage
 
-<div style="margin-bottom: 1.5rem;">
+<div class="site-search">
     <FluentTextInput @bind-Value="searchQuery"
                      Immediate="true"
                      Placeholder="@Placeholder"
@@ -12,9 +12,13 @@
         </StartTemplate>
     </FluentTextInput>
     @* @spec UX-016 *@
-    <FluentSwitch Value="@hideOffline" ValueChanged="@OnHideOfflineChanged">
-        Hide offline apps
-    </FluentSwitch>
+    <div class="catalog-toolbar">
+        <div class="offline-filter">
+            <FluentSwitch Value="@hideOffline" ValueChanged="@OnHideOfflineChanged">
+                Hide offline apps
+            </FluentSwitch>
+        </div>
+    </div>
 </div>
 
 @ChildContent?.Invoke(FilteredSites)

@@ -150,6 +150,18 @@ async function catalogPage(manifest, {
   };
 }
 
+// @spec CLIENT-073
+it('places the accessible offline switch in a toolbar before catalog content', async () => {
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const toolbar = html.match(/<div class="catalog-toolbar">([\s\S]*?)<\/div>/);
+  assert.ok(toolbar, 'catalog toolbar is present');
+  assert.match(toolbar[1], /<label\b[^>]*>[\s\S]*<input\b(?=[^>]*id="hide-offline-apps")(?=[^>]*type="checkbox")(?=[^>]*role="switch")/);
+  assert.match(toolbar[1], /Hide offline apps/);
+  const headerEnd = html.indexOf('</header>', html.indexOf('<section id="sites-panel"'));
+  assert.ok(headerEnd !== -1 && headerEnd < html.indexOf(toolbar[0]));
+  assert.ok(html.indexOf(toolbar[0]) < html.indexOf('<div id="site-groups">'));
+});
+
 // @spec CLIENT-072 CLIENT-073
 it('shows muted offline apps by default, keeps guides, and blocks launches', async () => {
   const page = await catalogPage({ sites: [site('offline', ['Tools'], {

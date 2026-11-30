@@ -57,10 +57,11 @@ arrows:
     detail: digital-fortress-experience.md
     next:
       - Verify category focus and footer safe areas on target browsers.
+      - Verify the offline filter's keyboard focus on target browsers.
       - Confirm intended filtering and launch behavior for private and internal sites.
     drift:
       - UX-012/UX-013 are implemented with rendering/event regression and manual footer geometry checks.
-      - UX-015–016 have offline-card, launch-control, filter-persistence, and restoration regressions.
+      - UX-015–016 have offline-card, launch-control, toolbar-placement, filter-persistence, and restoration regressions; UX-016 also has local browser layout and simulated keyboard checks.
       - UX-014 brand icons have component and HTTP tests; the main-layout header mark and device home-screen rendering are unverified.
       - Main-layout rendering, browser focus, automated viewport, and device safe-area coverage remain incomplete.
   native-client:
@@ -87,7 +88,7 @@ arrows:
       - CLIENT-054 has Android plugin namespace regression coverage.
       - CLIENT-055–058 (visual identity, concentric-walls app icon) have DOM tests and mocked-host screenshots.
       - CLIENT-059–062 have Rust and DOM coverage plus pre-rebase Linux Tauri IPC and Windows and Android network-module cross-compilation.
-      - CLIENT-071–073 have Rust cache and embedded-opening tests, DOM regressions, a production frontend build, and mocked-host browser checks; native-device validation remains pending.
+      - CLIENT-071–073 have Rust cache and embedded-opening tests, DOM regressions, a production frontend build, and mocked-host browser toolbar checks at 320 CSS pixels; native-device validation remains pending.
       - Embedded webview behavior, Android cookie clearing, WebView theme/contrast rendering, the Android icon copy step, Windows and Android network detection, authenticated native UI, provider, credential-store, viewport, and device safe-area coverage remain unverified.
   runtime-services:
     status: MAPPED

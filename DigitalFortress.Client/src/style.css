@@ -519,20 +519,85 @@ button:focus-visible {
 
 /* Signed-in experience */
 
-/* @spec CLIENT-072 CLIENT-073 */
-.offline-filter {
+/* @spec CLIENT-073 */
+.catalog-toolbar {
   display: flex;
+  justify-content: flex-end;
+  margin-top: .75rem;
+}
+
+.offline-filter {
+  display: inline-flex;
   align-items: center;
-  gap: .6rem;
-  margin-bottom: 1rem;
+  gap: .7rem;
+  min-height: 2.75rem;
+  padding: .45rem .85rem;
+  border: 1.5px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  background: var(--surface);
+  font-size: .84rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.offline-filter:hover {
+  border-color: var(--accent);
 }
 
 .offline-filter input {
-  accent-color: var(--accent);
-  width: 1.15rem;
-  height: 1.15rem;
+  position: relative;
+  flex: none;
+  appearance: none;
+  width: 2.25rem;
+  height: 1.25rem;
+  margin: 0;
+  border: 1px solid var(--muted);
+  border-radius: 999px;
+  background: var(--surface-2);
+  cursor: pointer;
 }
 
+.offline-filter input::before {
+  position: absolute;
+  top: 50%;
+  left: .17rem;
+  width: .8rem;
+  height: .8rem;
+  border-radius: 50%;
+  background: var(--muted);
+  content: "";
+  transform: translateY(-50%);
+}
+
+.offline-filter input:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.offline-filter input:checked::before {
+  background: var(--accent-ink);
+  transform: translate(1rem, -50%);
+}
+
+.offline-filter input:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+@media (forced-colors: active) {
+  .offline-filter input {
+    appearance: auto;
+    width: 1.15rem;
+    height: 1.15rem;
+  }
+
+  .offline-filter input::before {
+    content: none;
+  }
+}
+
+/* @spec CLIENT-072 */
 .site-card[data-available="false"] {
   background: var(--surface-2);
   color: var(--muted);

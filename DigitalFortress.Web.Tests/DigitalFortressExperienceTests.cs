@@ -68,6 +68,7 @@ public sealed class DigitalFortressExperienceTests
         {
             await renderer.ShowSearch(sites);
             Assert.Contains("Hide offline apps", renderer.Text());
+            Assert.True(renderer.HasOfflineFilterToolbarBetweenSearchAndCatalog());
             Assert.Contains("Tools", renderer.Text());
             await renderer.HideOffline(true);
             Assert.DoesNotContain("Tools", renderer.Text());
@@ -325,6 +326,27 @@ public sealed class DigitalFortressExperienceTests
             var control = Frames(rootId!.Value).Single(frame =>
                 frame.FrameType == RenderTreeFrameType.Component && frame.ComponentType == typeof(FluentSwitch));
             return ((FluentSwitch)control.Component).ValueChanged.InvokeAsync(value);
+        }
+
+        public bool HasOfflineFilterToolbarBetweenSearchAndCatalog()
+        {
+            var frames = GetCurrentRenderTreeFrames(rootId!.Value);
+            var searchIndex = Array.FindIndex(frames.Array, 0, frames.Count, frame =>
+                frame.FrameType == RenderTreeFrameType.Component && frame.ComponentType == typeof(FluentTextInput));
+            var catalogIndex = Array.FindIndex(frames.Array, 0, frames.Count, frame =>
+                frame.FrameType == RenderTreeFrameType.Component && frame.ComponentType == typeof(SiteCategoryView));
+            for (var i = 0; i < frames.Count; i++)
+            {
+                var frame = frames.Array[i];
+                if (frame.FrameType != RenderTreeFrameType.Element || frame.ElementName != "div")
+                    continue;
+                var descendants = frames.Array.Skip(i + 1).Take(frame.ElementSubtreeLength - 1).ToArray();
+                var attributes = descendants.TakeWhile(item => item.FrameType == RenderTreeFrameType.Attribute);
+                if (attributes.Any(item => item.AttributeName == "class" && Equals(item.AttributeValue, "catalog-toolbar")))
+                    return searchIndex >= 0 && searchIndex < i && catalogIndex >= i + frame.ElementSubtreeLength
+                        && descendants.Any(item => item.FrameType == RenderTreeFrameType.Component && item.ComponentType == typeof(FluentSwitch));
+            }
+            return false;
         }
 
         private IEnumerable<RenderTreeFrame> Frames(int componentId)
