@@ -674,7 +674,7 @@ it('describes each refresh status', () => {
   assert.deepEqual(statusLine({ status: 'signInRequired' }, now), { state: 'error', text: 'Sign-in required' });
 });
 
-// @spec CLIENT-072 CLIENT-074
+// @spec CLIENT-073 CLIENT-075
 it('describes server unavailability and live reconnection', () => {
   const now = 1_000_000;
   assert.deepEqual(statusLine({ status: 'unavailable' }, now), { state: 'error', text: 'Server unavailable' });
@@ -685,7 +685,7 @@ it('describes server unavailability and live reconnection', () => {
   assert.deepEqual(statusLine({ status: 'refreshing' }, now, 'reconnecting'), { state: 'refreshing', text: 'Refreshing…' });
 });
 
-// @spec CLIENT-071 CLIENT-072 CLIENT-074 CLIENT-075
+// @spec CLIENT-072 CLIENT-073 CLIENT-075 CLIENT-076
 it('applies live catalog views, hides an unavailable catalog, and keeps only valid navigation', async () => {
   const media = site('media', ['Entertainment']);
   const books = site('books', ['Entertainment']);
@@ -718,7 +718,7 @@ it('applies live catalog views, hides an unavailable catalog, and keeps only val
   assert.deepEqual(groups.querySelectorAll('.category-card').map(card => card.dataset.category), ['Entertainment']);
 });
 
-// @spec CLIENT-073
+// @spec CLIENT-074
 it('ignores live views after sign-out', async () => {
   const page = await catalogPage({ name: 'Home', sites: [site('media', ['Entertainment'])] });
   await page.elements['signout-button'].click();

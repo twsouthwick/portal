@@ -10,6 +10,7 @@ import {
   releaseDisposition,
   findRelease,
   validateArtifact,
+  selectArtifact,
   publish,
 } from './prerelease.mjs';
 
@@ -135,6 +136,7 @@ async function publicationFixture({ channel = 'dev', rerunOnRecheck = false } = 
   const state = {
     refs: new Map(), releases: new Map(), sourceSha: sha,
     nativeId: 12, nativeRunNumber: 12, nativeAttempt: 1, version, assetContents: new Map(),
+    artifactPrefix: 'digital-fortress', extraArtifacts: [], downloads: [],
     get tag() { return channel === 'dev' ? this.version : stableTag; },
     get ref() { return this.refs.get(this.tag) ?? null; },
     set ref(value) { if (value) this.refs.set(this.tag, value); else this.refs.delete(this.tag); },
@@ -163,6 +165,13 @@ async function publicationFixture({ channel = 'dev', rerunOnRecheck = false } = 
           run_attempt: workflow === 'native-release.yaml' ? state.nativeAttempt : 1,
           html_url: `https://github.com/o/r/actions/runs/${id}` };
       return result({ workflow_runs: [run] });
+    }
+    if (path === `/actions/runs/${state.nativeId}/artifacts` && method === 'GET') {
+      const targets = ['linux-x86_64', 'linux-arm64', 'windows-x86_64', 'windows-arm64', 'android-multiabi'];
+      return result({ artifacts: [
+        ...targets.map(target => ({ name: `${state.artifactPrefix}-client-${target}-${state.sourceSha}-attempt-${state.nativeAttempt}`, expired: false })),
+        ...state.extraArtifacts,
+      ] });
     }
     if (path.startsWith('/git/ref/tags/') && method === 'GET') {
       const ref = state.refs.get(decodeURIComponent(path.slice('/git/ref/tags/'.length)));
@@ -213,6 +222,7 @@ async function publicationFixture({ channel = 'dev', rerunOnRecheck = false } = 
   const download = async (_command, args) => {
     assert.equal(args[2], String(state.nativeId));
     const artifact = args[args.indexOf('--name') + 1];
+    state.downloads.push(artifact);
     const directory = args[args.indexOf('--dir') + 1];
     const windows = artifact.includes('-windows-');
     const android = artifact.includes('-android-');
@@ -424,4 +434,40 @@ test('invalid semantic versions are rejected before creating a release tag', asy
     assert.equal(state.release, null);
     assert.equal(state.refs.size, 0);
   }
+});
+
+// @spec DELIVERY-031
+test('native artifacts are selected by target suffix regardless of product prefix', () => {
+  const target = { os: 'linux', arch: 'x86_64' };
+  const name = prefix => `${prefix}-client-linux-x86_64-${sha}-attempt-1`;
+  assert.equal(selectArtifact([{ name: name('portal'), expired: false }], target, sha, '1'), name('portal'));
+  assert.equal(selectArtifact([{ name: name('digital-fortress'), expired: false }, { name: name('portal'), expired: true }], target, sha, '1'), name('digital-fortress'));
+  for (const artifacts of [
+    [],
+    [{ name: name('portal'), expired: true }],
+    [{ name: name('portal'), expired: false }, { name: name('digital-fortress'), expired: false }],
+    [{ name: name('Portal'), expired: false }],
+    [{ name: name('../portal'), expired: false }],
+    [{ name: `portal-client-linux-x86_64-${sha}-attempt-2`, expired: false }],
+  ]) assert.throws(() => selectArtifact(artifacts, target, sha, '1'), /Expected one native artifact/);
+});
+
+// @spec DELIVERY-021 DELIVERY-031
+test('artifacts built before a product rename publish under current asset names', async (t) => {
+  const { options, state, version, cleanup } = await publicationFixture();
+  t.after(cleanup);
+  state.artifactPrefix = 'portal';
+  await publish(options);
+  assert.ok(state.downloads.length === 5 && state.downloads.every(name => name.startsWith('portal-client-')));
+  assert.ok(state.release.assets.some(asset => asset.name === `digital-fortress-client-linux-x86_64-${version}-b12.1.AppImage`));
+});
+
+// @spec DELIVERY-031
+test('ambiguous native artifacts fail before tags or releases change', async (t) => {
+  const { options, state, mutations, cleanup } = await publicationFixture();
+  t.after(cleanup);
+  state.extraArtifacts = [{ name: `portal-client-windows-arm64-${sha}-attempt-1`, expired: false }];
+  await assert.rejects(publish(options), /Expected one native artifact/);
+  assert.deepEqual(mutations, []);
+  assert.equal(state.refs.size, 0);
 });

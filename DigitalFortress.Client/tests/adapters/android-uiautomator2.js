@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import { Builder, By, error } from 'selenium-webdriver';
@@ -15,6 +15,37 @@ async function unusedPort() {
   const port = server.address().port;
   await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   return port;
+}
+
+const deviceUnavailable = /\bdevice offline\b|\bdevice '[^']*' not found\b|\bno devices\/emulators found\b/i;
+
+function adb(args) {
+  return new Promise((resolve, reject) => {
+    execFile('adb', args, { timeout: 10000 }, (failure, stdout) => failure ? reject(failure) : resolve(stdout.trim()));
+  });
+}
+
+async function waitForDevice(timeout = 120000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const state = await adb(['get-state']).catch(() => '');
+    if (state === 'device' && await adb(['shell', 'getprop', 'sys.boot_completed']).catch(() => '') === '1') return;
+    if (state !== 'device') await adb(['reconnect', 'offline']).catch(() => {});
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  throw new Error('Timed out waiting for the Android device to become ready.');
+}
+
+// @spec DELIVERY-030
+export async function createSession(build, waitUntilReady = waitForDevice, record = () => {}) {
+  try {
+    return await build();
+  } catch (failure) {
+    if (!deviceUnavailable.test(String(failure?.message ?? failure))) throw failure;
+    record(`Retrying Android session creation after adb reported the device unavailable: ${failure.message}`);
+    await waitUntilReady();
+    return build();
+  }
 }
 
 export async function isVisible(driver, { role, text }, record = () => {}) {
@@ -73,7 +104,7 @@ export async function createAdapter() {
         await new Promise(resolve => setTimeout(resolve, 200));
       }
 
-      driver = await new Builder()
+      driver = await createSession(() => new Builder()
         .usingServer(`http://127.0.0.1:${port}`)
         .withCapabilities({
           browserName: '',
@@ -84,7 +115,7 @@ export async function createAdapter() {
           'appium:appActivity': '.MainActivity',
           'appium:noReset': true,
         })
-        .build();
+        .build(), waitForDevice, observation => observations.add(observation));
     },
 
     async isVisible(query) {

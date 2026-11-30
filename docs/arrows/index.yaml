@@ -60,6 +60,7 @@ arrows:
       - Confirm intended filtering and launch behavior for private and internal sites.
     drift:
       - UX-012/UX-013 are implemented with rendering/event regression and manual footer geometry checks.
+      - UX-014 brand icons have component and HTTP tests; the main-layout header mark and device home-screen rendering are unverified.
       - Main-layout rendering, browser focus, automated viewport, and device safe-area coverage remain incomplete.
   native-client:
     status: MAPPED
@@ -71,17 +72,19 @@ arrows:
     blockedBy: []
     detail: native-client.md
     next:
-      - Validate CLIENT-070–075 live updates on native targets.
+      - Validate CLIENT-071–076 live updates on native targets.
+      - Validate CLIENT-070 dedicated Android activity return on a device.
       - Validate startup bootstrap and CLIENT-063–066 embedded frame history, return navigation, and safe areas on native targets.
       - Retain pending provider, home-network, and visual-identity validation.
     drift:
+      - CLIENT-070's dedicated Android activity has Robolectric regression coverage, a release library build, an Android Rust host check, and shared frontend coverage; full-APK and device lifecycle validation remain pending.
       - CLIENT-063–066 have frontend, Rust, and Android Robolectric history/control/layout/safe-area coverage, Linux and Windows/Android Rust compilation, and an Android x86_64 APK build.
       - Native-device frame validation remains pending.
       - CLIENT-067–069 have DOM bootstrap regression coverage and a frontend production build, but Android-device startup remains unverified.
       - CLIENT-030/CLIENT-041/CLIENT-048/CLIENT-049 have DOM navigation and mocked-host browser geometry checks.
       - CLIENT-050–053 have host/UI tests.
       - CLIENT-054 has Android plugin namespace regression coverage.
-      - CLIENT-055–058 (visual identity, castle app icon) have DOM tests and mocked-host screenshots.
+      - CLIENT-055–058 (visual identity, concentric-walls app icon) have DOM tests and mocked-host screenshots.
       - CLIENT-059–062 have Rust and DOM coverage plus pre-rebase Linux Tauri IPC and Windows and Android network-module cross-compilation.
       - Embedded webview behavior, Android cookie clearing, WebView theme/contrast rendering, the Android icon copy step, Windows and Android network detection, authenticated native UI, provider, credential-store, viewport, and device safe-area coverage remain unverified.
   runtime-services:
@@ -131,3 +134,4 @@ arrows:
       - Change-aware selection and aggregate gates (DELIVERY-023–028) are locally tested only.
       - Local tests cover versioned prereleases, immutable reruns, collisions, release presentation, and Android signing imports.
       - Hosted versioned publication, GHCR, and signing details remain unverified.
+      - Android emulator resilience (DELIVERY-029–030) and native artifact discovery (DELIVERY-031) are locally tested only.

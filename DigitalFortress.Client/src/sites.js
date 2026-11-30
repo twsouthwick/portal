@@ -106,7 +106,7 @@ function baseStatus(view, now) {
   }
 }
 
-/** @spec CLIENT-040 CLIENT-072 CLIENT-074 */
+/** @spec CLIENT-040 CLIENT-073 CLIENT-075 */
 export function statusLine(view, now = Math.floor(Date.now() / 1000), connection = null) {
   const line = baseStatus(view, now);
   if (connection === 'reconnecting' && line.text && view.status !== 'refreshing') {

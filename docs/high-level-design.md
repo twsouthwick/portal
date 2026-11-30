@@ -55,8 +55,7 @@ The existing manifest remains the native client's role-filtered data contract.
 The Site Catalog, Digital Fortress Experience, Identity and Access, Native
 Client, and Kubernetes Deployment LLDs contain the approved details. Ordinary
 native network outages retain the existing visibly offline cache; confirmed
-server synchronization failures invalidate it. This section does not claim
-implementation.
+server synchronization failures invalidate it.
 
 **[owner-approved; issue #53]** The client manifest can carry digital fortress-level
 home-network CIDR ranges. The native client uses them to decide whether to

@@ -63,6 +63,32 @@ so the version remains visible even with a large catalog or long signed-out
 content. The footer can wrap and respects mobile safe-area insets without
 covering the content.
 
+### Brand mark and icons (owner-selected 2026-11-30)
+
+The web service uses the native client's concentric-walls mark (CLIENT-057)
+so the browser, home screen, and installed client look the same. The client's
+`DigitalFortress.Client/src-tauri/icon-source/app-icon.svg` is the single
+source. `DigitalFortress.Web/wwwroot` holds a byte-identical `icon.svg` and
+PNG renders generated from it, and a test keeps the copy in sync.
+
+- **Favicon.** The page head links `icon.svg` (SVG favicon) and
+  `favicon.png` (PNG fallback). `/favicon.png` keeps its path because the
+  Kubernetes readiness probe requests it.
+- **Header.** The main layout header shows the mark, without a background
+  change for dark mode, before the instance name and description. The mark
+  is decorative (`aria-hidden`), because the title text already names the
+  instance. The signed-out layout has no header and only gets the favicon.
+- **Home screen.** The head links a 180px `apple-touch-icon.png` and a
+  `manifest.webmanifest` naming `Digital Fortress`, with 192px and 512px
+  icons and a 512px maskable icon whose mark fits the maskable safe zone.
+  The manifest uses `display: browser`, so launching from the home screen
+  opens a normal browser tab and app-protocol launch, private-mode detection,
+  and sign-in behave as they do today. It adds no service worker or offline
+  support.
+
+All of these are static assets, which are already served anonymously, so they
+load on signed-out pages as well.
+
 ## Browser-Aware Presentation and Launch
 
 `SiteProvider` obtains browser information after first render, filters private
@@ -102,6 +128,7 @@ catalog. The owner approved this design, and it is implemented.
 | Rendering model | Interactive Server Blazor components. **[inferred]** | Static pages or client-side SPA. | Configured in `DigitalFortress.Web/Program.cs` and component routes. |
 | Browser boundary | Components consume `IClientBrowserSession`; TypeScript is bundled separately. **[inferred]** | Direct JS calls from each component. | Existing interface isolates JS interop (`DigitalFortress.Web/Browser/`). |
 | Version display | Footer in every layout with MinVer SemVer, build metadata removed. **[owner-selected 2026-11-28]** | Signed-in layout only; SemVer plus commit SHA. | Owner chose SemVer only, shown on both main and signed-out pages. |
+| Brand icons | Reuse the client's concentric-walls SVG for the favicon, header mark, apple-touch icon, and a `display: browser` web manifest. **[owner-selected 2026-11-30]** | Keep the existing favicon; a separate web mark; a standalone PWA. | The owner wants one abstract mark across the client and web service. `display: browser` adds home-screen icons without changing how launches behave. |
 | Private/internal visibility | Filter or disable in the UI based on browser state. **[inferred]** | Enforce only on the server or expose all sites. | Observed in `SiteProvider.razor` and `SiteCard.razor`; security implications remain open. |
 
 ## Open Questions & Future Decisions

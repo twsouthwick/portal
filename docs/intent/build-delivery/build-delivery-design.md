@@ -25,6 +25,22 @@ upload diagnostic artifacts. The native release workflow adds MinVer
 versioning, desktop release binaries, and a signed multi-ABI Android APK on
 pushes; desktop signing and full Digital Fortress integration are not covered.
 
+### Android emulator resilience
+
+**Owner-approved 2026-11-30.** Hosted emulators can briefly lose their adb
+connection under memory pressure. To reduce such failures without hiding
+product defects, the Android workflow does three things:
+
+- It gives the emulator 4 GB of RAM and a 576 MB VM heap.
+- `android-smoke.sh` waits for adb to report the emulator as `device` and
+  `sys.boot_completed=1` before each stage. It reconnects offline devices
+  while waiting and fails after 120 seconds.
+- The UiAutomator2 adapter retries WebDriver session creation once if the
+  first attempt fails because adb reports the device as offline or missing.
+  It waits for the same readiness before retrying. Other session errors,
+  Appium startup failures, and test assertions are not retried. A retry is
+  recorded in the adapter diagnostics.
+
 ## Change-Aware Verification
 
 **Owner-approved 2026-11-29 (#45).** Pull requests run only the verification
@@ -140,6 +156,15 @@ Release assets include four desktop binaries and one signed dual-ABI Android
 APK from a single successful native workflow run and attempt, with
 architecture-qualified names, checksums, and build/run provenance.
 
+**Owner-approved 2026-11-30.** The publisher runs from `main`, but it gates
+earlier source revisions whose native workflow may have used a different
+product prefix. It therefore lists the selected native run's artifacts and,
+for each target, selects the single unexpired artifact named
+`<prefix>-client-<os>-<architecture>-<sha>-attempt-<attempt>`. The prefix may
+be any lowercase slug. If no artifact or more than one artifact matches, the
+publisher fails without modifying releases. Published asset names are
+unaffected and still follow the current naming rule.
+
 **Owner-approved release presentation:** Asset filenames include the verified
 MinVer version and a compact `b<run-number>.<attempt>` suffix instead of the
 full commit and GitHub run ID. For example,
@@ -229,6 +254,8 @@ including the legacy rolling `dev` release, remain untouched.
 | Client verification | Platform-specific smoke and WebDriver/UI adapters share assertions. **[inferred]** | One platform or fully separate test suites. | CI and `DigitalFortress.Client/tests/` configure adapters across targets. |
 | Publishing trigger | Publish only on successful pushes to branch/tag triggers. **[inferred]** | Publish PR artifacts or manual-only releases. | Workflow conditions gate GHCR writes to pushes. |
 | Change-aware CI | **Owner-approved:** pull requests select jobs from changed paths in a tested script; pushes and manual dispatch run everything; each workflow reports one aggregate `required` check. | Workflow-level `paths` filters; merging Android into the build workflow; consolidating projects. | Path filters leave required checks pending, and merging workflows would change the native publisher's gate. Existing project boundaries already separate server, chart, and client inputs. |
+| Transient Android failures | **Owner-approved:** more emulator memory, a device-readiness wait before each stage, and one session-creation retry limited to adb device-offline errors. | Rerun whole jobs or test stages; workflow retry wrappers; manual reruns only. | Retries limited to infrastructure setup do not mask assertion failures and keep the publisher gate meaningful. |
+| Native artifact discovery | **Owner-approved:** discover each target's artifact from the native run by suffix and require exactly one match. | Check out the triggering revision; hard-code the current prefix; accept a list of historical prefixes. | Running the latest trusted publisher still works for revisions built before a product rename. |
 | Release channels | **Owner-approved:** main publishes an immutable native prerelease for each MinVer version and a rolling `dev` container image; stable SemVer tags publish immutable versioned artifacts and stable container aliases. | Point `latest` at main; retain one rolling native prerelease. | Separates deployable stable versions from CI output while making development releases individually discoverable. |
 
 ## Open Questions & Future Decisions

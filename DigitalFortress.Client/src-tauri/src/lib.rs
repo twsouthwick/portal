@@ -61,7 +61,7 @@ async fn check_digital_fortress_url(
 }
 
 /// The single live catalog subscription; replacing or stopping it rejects its late events.
-/// @spec CLIENT-070 CLIENT-073
+/// @spec CLIENT-071 CLIENT-074
 #[derive(Default)]
 struct LiveSubscription {
     current: Arc<AtomicU64>,
@@ -112,7 +112,7 @@ async fn start_live(app: &AppHandle, session: &SessionManager, live: &LiveSubscr
     }
 }
 
-/// @spec CLIENT-013 CLIENT-073
+/// @spec CLIENT-013 CLIENT-074
 #[tauri::command]
 fn save_digital_fortress_url(
     origin: String,
@@ -178,7 +178,7 @@ fn credential_store() -> Arc<dyn CredentialStore> {
         .unwrap_or_else(|| Arc::new(MemoryCredentialStore::unavailable()))
 }
 
-/// @spec CLIENT-018 CLIENT-039 CLIENT-070
+/// @spec CLIENT-018 CLIENT-039 CLIENT-071
 #[tauri::command]
 async fn session_startup(
     app: AppHandle,
@@ -261,7 +261,7 @@ async fn cancel_sign_in(session: State<'_, SessionManager>, slot: State<'_, Sign
     Ok(())
 }
 
-/// @spec CLIENT-021 CLIENT-073
+/// @spec CLIENT-021 CLIENT-074
 #[tauri::command]
 async fn sign_out(
     app: AppHandle,

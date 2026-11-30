@@ -171,7 +171,7 @@ function visibleSites() {
   return (view?.manifest?.sites ?? []).filter(site => !site.isInternal || homeNetwork);
 }
 
-/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 CLIENT-074 CLIENT-075 */
+/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 CLIENT-075 CLIENT-076 */
 function renderGrid() {
   const manifest = view.manifest;
   const sites = visibleSites();
@@ -481,7 +481,7 @@ document.addEventListener('keydown', event => {
 });
 
 /** Applies a host-pushed catalog view; navigation that is no longer valid is dropped by `render`.
- * @spec CLIENT-071 CLIENT-074 CLIENT-075 */
+ * @spec CLIENT-072 CLIENT-075 CLIENT-076 */
 function applyLiveView(next) {
   if (view === null || view.status === 'signedOut' || !next) return;
   setView(next);
@@ -491,7 +491,7 @@ function applyLiveView(next) {
   startNetworkChecks();
 }
 
-/** @spec CLIENT-072 */
+/** @spec CLIENT-073 */
 function applyLiveConnection(state) {
   liveConnection = state === 'stopped' ? null : state;
   if (view && !digitalFortressView.hidden && !sitesPanel.hidden) renderHeader();

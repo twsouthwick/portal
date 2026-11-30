@@ -1,17 +1,23 @@
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 
-use digital_fortress_session::{ExternalKind, SessionManager, SessionView, validate_external};
+use digital_fortress_session::{SessionManager, SessionView};
+#[cfg(not(target_os = "android"))]
+use digital_fortress_session::{ExternalKind, validate_external};
+use tauri::{AppHandle, Manager, State};
+#[cfg(not(target_os = "android"))]
 use tauri::{
-    AppHandle, Emitter, Manager, State, WebviewUrl,
+    Emitter, WebviewUrl,
     webview::{NewWindowResponse, WebviewWindow, WebviewWindowBuilder},
 };
+#[cfg(not(target_os = "android"))]
 use tauri_plugin_opener::OpenerExt;
 use url::{Host, Url};
 
 const WINDOW_LABEL: &str = "embedded-site";
 const FRAME_LABEL: &str = "embedded-frame";
 
+#[cfg(any(not(target_os = "android"), test))]
 #[derive(Clone, Debug)]
 pub struct NavigationPolicy {
     site_origin: String,
@@ -19,15 +25,13 @@ pub struct NavigationPolicy {
     allow_about_blank: bool,
 }
 
+#[cfg(any(not(target_os = "android"), test))]
 impl NavigationPolicy {
     pub fn new(site_url: &str, issuer_url: &str) -> Result<Self, String> {
-        let site = Url::parse(site_url).map_err(|_| "The embedded site URL is invalid.")?;
-        if site.scheme() != "https" {
-            return Err("The embedded site must use HTTPS.".to_owned());
-        }
+        let (site_origin, issuer_origin) = embedded_origins(site_url, issuer_url)?;
         Ok(Self {
-            site_origin: web_origin(site_url)?,
-            issuer_origin: web_origin(issuer_url)?,
+            site_origin,
+            issuer_origin,
             allow_about_blank: false,
         })
     }
@@ -48,6 +52,14 @@ impl NavigationPolicy {
         web_origin(url.as_str())
             .is_ok_and(|origin| origin == self.site_origin || origin == self.issuer_origin)
     }
+}
+
+fn embedded_origins(site_url: &str, issuer_url: &str) -> Result<(String, String), String> {
+    let site = Url::parse(site_url).map_err(|_| "The embedded site URL is invalid.")?;
+    if site.scheme() != "https" {
+        return Err("The embedded site must use HTTPS.".to_owned());
+    }
+    Ok((web_origin(site_url)?, web_origin(issuer_url)?))
 }
 
 fn web_origin(value: &str) -> Result<String, String> {
@@ -71,6 +83,7 @@ fn is_loopback(url: &Url) -> bool {
 
 #[derive(Clone, Default)]
 pub struct EmbeddedViewState {
+    #[cfg(not(target_os = "android"))]
     navigation: Arc<Mutex<Option<NavigationPolicy>>>,
     site_name: Arc<Mutex<Option<String>>>,
     lifecycle: Arc<tokio::sync::Mutex<()>>,
@@ -136,54 +149,15 @@ fn is_frame_url(frontend: &Url, candidate: &Url) -> bool {
         && candidate.path() == "/embedded-frame.html"
 }
 
-#[cfg(target_os = "android")]
-async fn attach_android_frame(window: &WebviewWindow, site_name: String) -> Result<(), String> {
-    let (send, receive) = tokio::sync::oneshot::channel();
-    window
-        .with_webview(move |view| {
-            view.jni_handle().exec(move |env, activity, webview| {
-                use jni::objects::{JClass, JObject, JValue};
-                let result = (|| -> jni::errors::Result<()> {
-                    let loader = env
-                        .call_method(activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
-                        .l()?;
-                    let class_name =
-                        JObject::from(env.new_string("app.swick.digitalfortress.client.EmbeddedFrame")?);
-                    let class = env
-                        .call_method(
-                            loader,
-                            "loadClass",
-                            "(Ljava/lang/String;)Ljava/lang/Class;",
-                            &[JValue::Object(&class_name)],
-                        )?
-                        .l()?;
-                    let name = JObject::from(env.new_string(site_name)?);
-                    env.call_static_method(
-                        JClass::from(class),
-                        "attach",
-                        "(Landroid/app/Activity;Landroid/webkit/WebView;Ljava/lang/String;)V",
-                        &[
-                            JValue::Object(activity),
-                            JValue::Object(webview),
-                            JValue::Object(&name),
-                        ],
-                    )?;
-                    Ok(())
-                })()
-                .map_err(|error| format!("Could not attach the Android Digital Fortress frame: {error}"));
-                if result.is_err() {
-                    if let Err(error) = env.exception_clear() {
-                        eprintln!("Could not clear the Android frame exception: {error}");
-                    }
-                }
-                let _ = send.send(result);
-            });
-        })
-        .map_err(|error| format!("Could not access the embedded Android view: {error}"))?;
-    tokio::time::timeout(std::time::Duration::from_secs(10), receive)
-        .await
-        .map_err(|_| "Timed out attaching the Android Digital Fortress frame.")?
-        .map_err(|_| "The Android Digital Fortress frame did not respond.")?
+async fn close_active_site(app: &AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        tauri_plugin_embedded_cookie_clear::close_site(app).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        close_active_view(app).map(|_| ())
+    }
 }
 
 fn close_active_view<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
@@ -418,12 +392,14 @@ fn profile_directory(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     Ok(directory)
 }
 
+#[cfg(not(target_os = "android"))]
 fn report_open_error(app: &AppHandle, message: &'static str) {
     if let Err(emit_error) = app.emit("embedded-site-error", message) {
         eprintln!("{message}; could not notify the Digital Fortress window: {emit_error}");
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn open_external(app: &AppHandle, url: &Url) {
     let Some(url) = validate_external(url.as_str(), ExternalKind::Web) else {
         return;
@@ -433,6 +409,7 @@ fn open_external(app: &AppHandle, url: &Url) {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn navigation_allowed(
     app: &AppHandle,
     navigation: &Mutex<Option<NavigationPolicy>>,
@@ -451,6 +428,7 @@ fn navigation_allowed(
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn build_window(
     app: &AppHandle,
     url: Url,
@@ -477,7 +455,7 @@ fn build_window(
         .map_err(|error| format!("Could not open the embedded site: {error}"))
 }
 
-/// @spec CLIENT-050 CLIENT-051 CLIENT-052 CLIENT-063 CLIENT-066
+/// @spec CLIENT-050 CLIENT-051 CLIENT-052 CLIENT-063 CLIENT-066 CLIENT-070
 #[tauri::command]
 pub async fn open_site_in_app(
     app: AppHandle,
@@ -491,27 +469,35 @@ pub async fn open_site_in_app(
         .embedded_site(&origin, &site_id)
         .await
         .ok_or("This site is not available for embedded browsing.")?;
+    #[cfg(not(target_os = "android"))]
     let policy = NavigationPolicy::new(site.site_url.as_str(), &site.issuer_origin)?;
-    close_active_view(&app)?;
+    #[cfg(target_os = "android")]
+    let (_, issuer_origin) = embedded_origins(site.site_url.as_str(), &site.issuer_origin)?;
+    close_active_site(&app).await?;
     *embedded
         .site_name
         .lock()
         .map_err(|_| "The embedded site name is unavailable.")? = Some(site.site_name.clone());
-    *embedded
-        .navigation
-        .lock()
-        .map_err(|_| "The embedded navigation policy is unavailable.")? = Some(policy);
+    #[cfg(not(target_os = "android"))]
+    {
+        *embedded
+            .navigation
+            .lock()
+            .map_err(|_| "The embedded navigation policy is unavailable.")? = Some(policy);
+    }
 
     #[cfg(not(target_os = "android"))]
     let result = build_frame(&app, &site, embedded.navigation.clone());
     #[cfg(target_os = "android")]
-    let result = async {
-        let window = build_window(&app, site.site_url, embedded.navigation.clone(), true)?;
-        attach_android_frame(&window, site.site_name).await
-    }
+    let result = tauri_plugin_embedded_cookie_clear::open_site(
+        &app,
+        site.site_url.as_str(),
+        &issuer_origin,
+        &site.site_name,
+    )
     .await;
     if let Err(error) = result {
-        if let Err(cleanup_error) = close_active_view(&app) {
+        if let Err(cleanup_error) = close_active_site(&app).await {
             return Err(format!("{error} {cleanup_error}"));
         }
         return Err(error);
@@ -535,7 +521,7 @@ async fn clear_session_unlocked(
     app: &AppHandle,
     embedded: &EmbeddedViewState,
 ) -> Result<(), String> {
-    close_active_view(app)?;
+    close_active_site(app).await?;
     #[cfg(target_os = "android")]
     tauri_plugin_embedded_cookie_clear::clear_all_cookies(app).await?;
 
@@ -561,10 +547,13 @@ async fn clear_session_unlocked(
             .map_err(|error| format!("Could not close the embedded site: {error}"))?;
     }
 
-    *embedded
-        .navigation
-        .lock()
-        .map_err(|_| "The embedded navigation policy is unavailable.")? = None;
+    #[cfg(not(target_os = "android"))]
+    {
+        *embedded
+            .navigation
+            .lock()
+            .map_err(|_| "The embedded navigation policy is unavailable.")? = None;
+    }
     *embedded
         .site_name
         .lock()
