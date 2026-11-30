@@ -29,8 +29,13 @@
       </header>
 
       <div class="app-content">
+      <!-- @spec CLIENT-067 -->
+      <main id="bootstrap-view" class="bootstrap" role="status" aria-live="polite" aria-busy="true">
+        <p>Opening your Digital Fortress...</p>
+      </main>
+
       <!-- @spec CLIENT-001 CLIENT-027 -->
-      <main id="onboarding-view" class="onboarding">
+      <main id="onboarding-view" class="onboarding" hidden>
         <section class="intro" aria-label="Welcome to Digital Fortress">
           <div class="intro-copy">
             <p class="intro-title">Your sites, all in one place.</p>

@@ -20,6 +20,10 @@ with Rust and DOM regression tests, a Linux Tauri IPC check, and Windows and
 Android cross-compiles of the network module performed before the rebase.
 Authenticated native presentation and Windows and Android network detection
 remain unverified.
+Owner-approved startup bootstrap (CLIENT-067–069) hides onboarding and portal
+controls until the saved origin and local session resolve, then displays a
+cached catalog without waiting for the network. DOM regressions and a frontend
+production build cover the shared UI; Android-device startup remains unverified.
 The owner approved an embedded navigation frame for Android, Windows, and
 Linux (CLIENT-063–066). Its design and requirements are approved, and the
 trusted frame and history-aware Back behavior are implemented. Frontend and
@@ -37,7 +41,7 @@ remains pending.
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 66 specs
+- `docs/intent/native-client/native-client-specs.md` — 69 specs
 
 ### Tests
 - `Portal.Client/tests/client.test.js`
@@ -109,6 +113,7 @@ smoke scripts.
 | Embedded navigation frame | CLIENT-063 to CLIENT-066 | 4 | 0 | Frontend, Rust, and Android history/control/layout/safe-area regressions and native compilation pass; native-device validation pending |
 | Visual identity | CLIENT-055 to CLIENT-058 | 4 | 0 | Mocked-host screenshots checked in dark, light, 390 and 320 CSS pixels; WebView rendering, contrast audit, and the CI Android icon copy remain unverified |
 | Home-network presentation | CLIENT-059 to CLIENT-062 | 4 | 0 | Authenticated native UI and Windows/Android network detection remain unverified |
+| Startup bootstrap | CLIENT-067 to CLIENT-069 | 3 | 0 | DOM tests cover delayed restoration, network-independent cached display, destinations, and errors; Android-device startup remains unverified |
 
 **Traceability:** Android signing, ABI, versioning, and release workflow tests
 cite the approved EARS IDs. CLIENT-014 to CLIENT-022, CLIENT-034 to CLIENT-039,
@@ -163,6 +168,11 @@ network module was cross-compiled for Windows and Android before the rebase,
 but their network detection and native foreground behavior remain unverified.
 
 ## Key Findings
+
+CLIENT-067–069 are cited by the bootstrap HTML, style, startup routing, and
+`sites.test.js`. The initial HTML hides onboarding and portal views; startup
+errors dismiss loading and remain visible. Frontend coverage does not establish
+Android launch-theme or device rendering behavior.
 
 1. The Rust host registers onboarding commands plus session startup, refresh,
    sign-in/cancel, sign-out, validated external opening, and app-version and

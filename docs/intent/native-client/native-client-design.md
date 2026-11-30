@@ -298,6 +298,24 @@ platform compatibility.
 
 ### Authenticated startup and manifest cache (issue #12)
 
+#### Bootstrap presentation (owner-approved 2026-11-29)
+
+The shared native frontend initially displays a centered
+`Opening your Digital Fortress...` status in the existing themed shell, with
+the brand and version footer unchanged. Onboarding and the portal view are
+hidden in the initial HTML, before JavaScript or host calls complete.
+The bootstrap stays visible while the saved origin and local session are
+loaded. A restored account's cached catalog replaces it immediately, without
+waiting for network checks or manifest refresh and without a minimum splash
+duration. A resolved signed-out session shows sign-in; no saved origin shows
+onboarding. Saved-origin and session-loading errors leave the bootstrap and
+remain visible on the appropriate address or sign-in screen.
+
+This is native UI presentation, including Android, not an Android launch-theme
+or plugin change. Authentication, encrypted storage, refresh, and category
+navigation behavior are unchanged. Onboarding is also the fallback when the
+frontend runs without a native host.
+
 **Design draft for owner review.** This extends the owner-selected public OIDC
 client flow above; it does not change Portal.Web authentication or the
 bearer-only manifest endpoint.

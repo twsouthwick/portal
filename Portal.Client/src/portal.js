@@ -7,6 +7,7 @@ import { appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWeb
 const invoke = window.__TAURI__?.core?.invoke;
 const $ = id => document.getElementById(id);
 
+const bootstrapView = $('bootstrap-view');
 const onboardingView = $('onboarding-view');
 const portalView = $('portal-view');
 const banner = $('portal-banner');
@@ -406,14 +407,15 @@ async function signOut() {
   }
 }
 
-/** @spec CLIENT-018 */
+/** @spec CLIENT-018 CLIENT-067 CLIENT-068 CLIENT-069 */
 async function showPortal(origin) {
   if (!invoke) return;
   addressFromPortal = false;
   discardSteps(0);
   stopNetworkChecks();
+  bootstrapView.hidden = false;
   onboardingView.hidden = true;
-  portalView.hidden = false;
+  portalView.hidden = true;
   signinOrigin.textContent = origin;
   platform = await invoke('platform').catch(() => 'unknown');
   try {
@@ -423,6 +425,8 @@ async function showPortal(origin) {
   }
   showBanner(view.warning, { state: 'warn' });
   render();
+  bootstrapView.hidden = true;
+  portalView.hidden = false;
   await startNetworkChecks();
   if (view.status !== 'signedOut') await refresh();
 }
@@ -479,6 +483,23 @@ if (tauriEvents?.listen) {
 
 window.portalApp = { showPortal };
 
+/** @spec CLIENT-068 CLIENT-069 */
+function showOnboarding(error) {
+  bootstrapView.hidden = true;
+  portalView.hidden = true;
+  onboardingView.hidden = false;
+  if (error !== undefined) {
+    const status = $('portal-status');
+    status.textContent = String(error);
+    status.dataset.state = 'error';
+  }
+}
+
 if (invoke) {
-  invoke('saved_portal_url').then(origin => origin && showPortal(origin), () => {});
+  invoke('saved_portal_url').then(origin => {
+    if (origin) return showPortal(origin);
+    showOnboarding();
+  }, showOnboarding);
+} else {
+  showOnboarding();
 }
