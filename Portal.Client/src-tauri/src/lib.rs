@@ -330,6 +330,25 @@ mod tests {
 
     // @spec CLIENT-051
     #[test]
+    fn embedded_navigation_rejects_insecure_identity_provider_origins() {
+        for issuer in [
+            "http://identity.example.com/issuer",
+            "https://user@identity.example.com/issuer",
+            "https://user:password@identity.example.com/issuer",
+            "file:///issuer",
+        ] {
+            let error = embedded::NavigationPolicy::new("https://media.example.com/watch", issuer)
+                .unwrap_err();
+
+            assert_eq!(
+                error,
+                "The embedded site and identity provider URL is not secure."
+            );
+        }
+    }
+
+    // @spec CLIENT-051
+    #[test]
     fn embedded_navigation_allows_only_a_configured_loopback_http_issuer() {
         let policy = embedded::NavigationPolicy::new(
             "https://media.example.com/watch",

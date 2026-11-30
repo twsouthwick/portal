@@ -39,6 +39,7 @@ coverage remains pending. The owner selected the public-client authentication de
 - `.github/scripts/android-signing.test.mjs`
 - `Portal.Client/src-tauri/onboarding/src/` — unit tests (`cargo test -p portal-onboarding`)
 - `Portal.Client/src-tauri/session/src/` — unit tests with a mock IdP (`cargo test -p portal-session`)
+- `Portal.Client/src-tauri/src/lib.rs` — embedded navigation policy and sign-out cancellation unit tests (`cargo test -p portalclient --lib`)
 
 ### Code
 - `Portal.Client/index.html`
@@ -106,9 +107,21 @@ the requirements remain `[ ]` pending native-target validation.
 CLIENT-050 to CLIENT-053 are implemented and cited at their owning UI, Rust
 session, embedded-window, and Android plugin entry points. UI tests cover
 HTTPS-only availability and site-ID-only host calls; Rust tests cover
-authorized-manifest lookup and exact-origin navigation. The separate webview,
+authorized-manifest lookup, exact-origin navigation, and rejection of insecure
+identity-provider origins. The separate webview,
 system-browser isolation, cookie clearing, and Android plugin still need
 platform-level validation; the segment remains `MAPPED`.
+
+The native-build repair fixed the insecure-origin `String`/`&str` compilation
+error that failed every Linux, Windows, and Android CI build after the embedded
+change merged, and scoped platform-only helpers so Android builds without
+warnings. In isolated containers, `cargo test --locked -p portalclient
+-p portal-onboarding -p portal-session` and debug and release `portalclient`
+builds passed on Linux with DBus, GTK, and WebKitGTK development libraries, and
+`cargo build --locked --package portalclient --target x86_64-linux-android
+--features tauri/custom-protocol --lib` passed with NDK 27.3.13750724. Windows
+compilation relies on CI. These checks do not validate embedded webview
+behavior or Android cookie clearing.
 
 ## Key Findings
 
