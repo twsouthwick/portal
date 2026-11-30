@@ -176,6 +176,12 @@ storage and is not compatible with multiple replicas. Upgrading an existing
 installation from temporary-directory keys creates a new key ring, so users
 may need to sign in again.
 
+For a file-only catalog, clearing `KUBERNETES_SERVICE_HOST` and removing
+kubeconfig sources also disables the Secret client's cluster configuration.
+Set `dataProtection.enabled: false` in that case; keys are temporary, only one
+replica is supported, and pod replacement can require users to sign in again.
+See the [file-backed deployment guide](../docs/deployment.md#file-backed-deployment-in-kubernetes).
+
 Multiple replicas also require session affinity at the external ingress or
 proxy for SignalR. The chart does not provide Ingress, HPA, or
 PodDisruptionBudget resources. Keep one replica unless the ingress is configured

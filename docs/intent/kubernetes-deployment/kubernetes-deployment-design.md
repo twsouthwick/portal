@@ -136,6 +136,11 @@ rest for the Secret. Multi-replica deployments also require session affinity at
 the external ingress or proxy. The chart does not add HPA, PodDisruptionBudget,
 or Ingress resources.
 
+For a file-only Helm deployment without a kubeconfig, clearing
+`KUBERNETES_SERVICE_HOST` also prevents the Secret client from finding the
+in-cluster API. Disable Data Protection Secret storage in that configuration;
+the application then uses temporary-directory keys and only one replica.
+
 **RBAC granularity.** `rbac.configMaps` and `rbac.pods` (default `true`)
 control the ConfigMap and pod rules; disable them only when no site uses
 `contentRef` or `podSelector`, because such sites then fail synchronization

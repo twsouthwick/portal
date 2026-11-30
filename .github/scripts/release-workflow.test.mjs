@@ -83,15 +83,15 @@ test('Helm renders cross-namespace reads and chart runtime settings', () => {
   assert.doesNotMatch(render('first', ['--set', 'forwardedHeaders.enabled=false']), /ASPNETCORE_FORWARDEDHEADERS_ENABLED/);
 });
 
-// @spec K8S-012 K8S-013 K8S-014 K8S-015 K8S-016 K8S-017 K8S-018
+// @spec K8S-012 K8S-013 K8S-014 K8S-015 K8S-016 K8S-017 K8S-018 K8S-019 K8S-021
 test('Helm exposes operator configuration without changing default workloads', async () => {
   const { writeFile, mkdtemp } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
-  const render = (values) => {
+  const render = (values, overrides = []) => {
     const args = ['template', 'digital-fortress', './chart', '--namespace', 'apps',
       '--set', 'oidc.authority=https://identity.example.com',
-      '--set', 'oidc.existingSecret=digital-fortress-oidc'];
+      '--set', 'oidc.existingSecret=digital-fortress-oidc', ...overrides];
     return values ? execFileSync('helm', [...args, '-f', values], { encoding: 'utf8' })
       : execFileSync('helm', args, { encoding: 'utf8' });
   };
@@ -172,6 +172,12 @@ rbac:
   }
   assert.match(custom, /resources: \["secrets"\]\n    resourceNames: \["digital-fortress-data-protection"\]\n    verbs: \["get", "update"\]/);
   assert.doesNotMatch(custom, /verbs: \["(create|patch|delete|deletecollection)"\]/);
+
+  const fileOnly = render(values, ['--set', 'dataProtection.enabled=false']);
+  assert.match(fileOnly, /- name: SITE_PATH\n\s+value: \/sites/);
+  assert.match(fileOnly, /- name: KUBERNETES_SERVICE_HOST\n\s+value: ""/);
+  assert.match(fileOnly, /replicas: 1/);
+  assert.doesNotMatch(fileOnly, /kind: Secret\n|DataProtection__KeyRing__SecretName|DataProtection__KeyRing__Namespace|resources: \["secrets"\]/);
 });
 
 // @spec K8S-019 K8S-021 K8S-022

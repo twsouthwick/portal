@@ -311,8 +311,24 @@ env:
     value: ""
 ```
 
+With Helm, use the following values along with the site mounts and `SITE_PATH`:
+
+```yaml
+dataProtection:
+  enabled: false
+extraEnv:
+  - name: KUBERNETES_SERVICE_HOST
+    value: ""
+```
+
+Clearing the host and kubeconfig sources prevents the default Secret-backed key
+store from connecting. Disabling it uses temporary-directory keys, which do not
+survive pod replacement, and requires a single replica. Users may need to sign
+in again after replacement.
+
 You can also set `automountServiceAccountToken: false`, but only together with
-the override. Otherwise the provider fails because the token is missing.
+the override and, for Helm, disabled Data Protection Secret storage. Otherwise
+the provider or key store fails because the token is missing.
 
 ### Failure behavior when `SITE_PATH` is set
 
@@ -474,7 +490,9 @@ spec:
 
 With the chart, mount the same files with `extraVolumes`,
 `extraVolumeMounts`, and `extraEnv` (for example `SITE_PATH`, or
-`KUBERNETES_SERVICE_HOST: ""` for file-only catalogs), and set probes with
+`KUBERNETES_SERVICE_HOST: ""` for file-only catalogs). For file-only catalogs
+without kubeconfig sources, also set `dataProtection.enabled: false` as
+described above. Set probes with
 `livenessProbe`, `readinessProbe`, and `startupProbe`. The chart sets no probes
 by default because production builds expose no health endpoint.
 
