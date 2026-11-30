@@ -19,6 +19,23 @@ async function unusedPort() {
   return port;
 }
 
+// @spec CLIENT-003
+export async function isVisible(driver, { role, text }) {
+  const selector = role === 'heading' ? 'main h1' : 'main p, main button';
+  try {
+    return await driver.wait(async () => {
+      const elements = await driver.findElements(By.css(selector));
+      for (const element of elements) {
+        if (await element.isDisplayed() && (await element.getText()).trim() === text) return true;
+      }
+      return false;
+    }, 10000);
+  } catch (failure) {
+    if (failure instanceof error.TimeoutError) return false;
+    throw failure;
+  }
+}
+
 export async function createAdapter() {
   let driver;
   let service;
@@ -58,20 +75,8 @@ export async function createAdapter() {
         .build();
     },
 
-    async isVisible({ role, text }) {
-      const selector = role === 'heading' ? 'main h1' : 'main p';
-      try {
-        return await driver.wait(async () => {
-          const elements = await driver.findElements(By.css(selector));
-          for (const element of elements) {
-            if (await element.isDisplayed() && (await element.getText()).trim() === text) return true;
-          }
-          return false;
-        }, 10000);
-      } catch (failure) {
-        if (failure instanceof error.TimeoutError) return false;
-        throw failure;
-      }
+    async isVisible(query) {
+      return isVisible(driver, query);
     },
 
     async evaluate(expression) {

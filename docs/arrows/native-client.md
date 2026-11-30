@@ -17,14 +17,16 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 70 specs
+- `docs/intent/native-client/native-client-specs.md` — 77 specs
 
 ### Tests
 - `DigitalFortress.Client/tests/client.test.js`
+- `DigitalFortress.Client/tests/desktop-tauri.test.js`
 - `DigitalFortress.Client/tests/footer-layout.js`
 - `DigitalFortress.Client/tests/onboarding.test.js`
 - `DigitalFortress.Client/tests/sites.test.js`
 - `DigitalFortress.Client/tests/embedded-frame.test.js`
+- `DigitalFortress.Client/tests/theme.test.js`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/test/java/app/swick/digitalfortress/client/EmbeddedFrameTest.kt`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/test/java/app/swick/digitalfortress/client/EmbeddedSiteActivityTest.kt`
 - `DigitalFortress.Client/tests/android-plugin-config.test.js`
@@ -45,6 +47,7 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Client/src/digital-fortress.js`
 - `DigitalFortress.Client/src/sites.js`
 - `DigitalFortress.Client/src/style.css`
+- `DigitalFortress.Client/src/theme.css`
 - `DigitalFortress.Client/src-tauri/onboarding/`
 - `DigitalFortress.Client/src-tauri/session/`
 - `DigitalFortress.Client/src-tauri/src/embedded.rs`
@@ -86,7 +89,7 @@ smoke scripts.
 | Authenticated startup and manifest cache | CLIENT-014 to CLIENT-022, CLIENT-047 |
 | Optional well-known discovery | CLIENT-023 to CLIENT-026 |
 | Onboarding presentation | CLIENT-027 to CLIENT-029 |
-| Version footer | CLIENT-030 to CLIENT-033, CLIENT-070 |
+| Version footer | CLIENT-030 to CLIENT-033, CLIENT-074 |
 | Sign-in, encrypted cache, and site list | CLIENT-034 to CLIENT-040, CLIENT-042 to CLIENT-046 |
 | Category navigation | CLIENT-041, CLIENT-048, CLIENT-049 |
 | Embedded site browsing | CLIENT-050 to CLIENT-054 |
@@ -95,20 +98,21 @@ smoke scripts.
 | Visual identity | CLIENT-055 to CLIENT-058 |
 | Home-network presentation | CLIENT-059 to CLIENT-062 |
 | Startup bootstrap | CLIENT-067 to CLIENT-069 |
+| Offline availability and persisted filtering | CLIENT-075 to CLIENT-077 |
+| One-action connection | CLIENT-071 to CLIENT-073 |
 
 ## Key Findings
 
 CLIENT-067–069 are cited by the bootstrap HTML, style, startup routing, and
 `sites.test.js`. The initial HTML hides onboarding and digital fortress views; startup
-errors dismiss loading and remain visible. Frontend coverage does not establish
-Android launch-theme or device rendering behavior.
+errors dismiss loading and remain visible.
 
 1. The Rust host registers onboarding commands plus session startup, refresh,
    sign-in/cancel, sign-out, validated external opening, and app-version and
    saved-Digital Fortress-version commands
    (`DigitalFortress.Client/src-tauri/src/lib.rs`).
-2. The Digital Fortress onboarding page presents the address check, its
-   outcome, and explicit save confirmation (`DigitalFortress.Client/index.html`,
+2. The Digital Fortress onboarding page presents a compact Connect form,
+   asynchronous checking, and automatic save and browser sign-in (`DigitalFortress.Client/index.html`,
    `DigitalFortress.Client/src/main.js`, `DigitalFortress.Client/src/style.css`).
 3. Without a usable OS credential store, the session falls back to memory
    only and the cache is not persisted (`credential_store()` in

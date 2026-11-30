@@ -92,12 +92,32 @@ public sealed class ClientManifestTests
             document.RootElement.EnumerateObject().Select(property => property.Name));
         var site = document.RootElement.GetProperty("sites")[0];
         Assert.Equal(
-            ["id", "name", "description", "url", "icon", "categories", "usageInstructions", "isInternal", "isPrivate", "apps"],
+            ["id", "name", "description", "url", "icon", "categories", "usageInstructions", "isInternal", "isPrivate", "isAvailable", "apps"],
             site.EnumerateObject().Select(property => property.Name));
         Assert.Equal(
             ["name", "scheme", "store", "storeId"],
             site.GetProperty("apps")[0].EnumerateObject().Select(property => property.Name));
         Assert.Equal("windows", site.GetProperty("apps")[0].GetProperty("store").GetString());
+    }
+
+    // @spec SITE-030
+    [Fact]
+    public void Create_RetainsOfflineAuthorizedSitesAndDefaultsUnconfiguredSitesToAvailable()
+    {
+        var details = new DigitalFortressDetails("Home")
+        {
+            Sites =
+            [
+                new SiteInfo { Id = "online" },
+                new SiteInfo { Id = "offline", IsAvailable = false },
+                new SiteInfo { Id = "restricted", IsAvailable = false, Roles = ["admin"] }
+            ]
+        };
+        var manifest = ClientManifest.Create(details, User());
+        Assert.Equal(1, manifest.SchemaVersion);
+        Assert.Equal(["online", "offline"], manifest.Sites.Select(site => site.Id));
+        Assert.True(manifest.Sites[0].IsAvailable);
+        Assert.False(manifest.Sites[1].IsAvailable);
     }
 
     // @spec SITE-014

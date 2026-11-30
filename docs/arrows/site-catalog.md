@@ -18,7 +18,7 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/site-catalog/site-catalog-design.md`
 
 ### EARS
-- `docs/intent/site-catalog/site-catalog-specs.md` — 29 specs
+- `docs/intent/site-catalog/site-catalog-specs.md` — 30 specs
 
 ### Tests
 - `DigitalFortress.Web.Tests/ClientManifestTests.cs`
@@ -43,7 +43,8 @@ model and supply resources to the UI and content endpoint.
 ConfigMap provider; `CompositeDigitalFortressProvider`; common `SiteInfo` model;
 authenticated static-content endpoint; versioned client manifest projection.
 `ISiteStatusProvider<TSite>` separates availability evaluation from catalog
-mapping; `KubernetesSiteStatusProvider` checks linked workload desired replicas.
+mapping; `KubernetesSiteStatusProvider` checks same-namespace labeled pods for
+Running, Ready=True, and a missing deletion timestamp.
 
 ## Spec Coverage
 
@@ -52,8 +53,9 @@ mapping; `KubernetesSiteStatusProvider` checks linked workload desired replicas.
 | File/ZIP loading, composition, Kubernetes mapping, content | SITE-001, SITE-002, SITE-003, SITE-004, SITE-005, SITE-006, SITE-007, SITE-008, SITE-009 |
 | Client manifest contract | SITE-010, SITE-011, SITE-012, SITE-013, SITE-014, SITE-015, SITE-016, SITE-017, SITE-018, SITE-019 |
 | Cross-namespace duplicate rejection | SITE-020 |
-| Workload availability and status abstraction | SITE-021, SITE-022, SITE-023, SITE-024, SITE-025, SITE-026 |
+| Pod availability and status abstraction | SITE-021, SITE-022, SITE-023, SITE-024, SITE-025, SITE-026 |
 | Home-network manifest configuration | SITE-027, SITE-028, SITE-029 |
+| Retained offline sites and additive availability | SITE-030 |
 
 ## Key Findings
 
@@ -68,7 +70,9 @@ mapping; `KubernetesSiteStatusProvider` checks linked workload desired replicas.
 4. Kubernetes catalog loading and individual lookup use the cluster-wide list
    endpoint. Content references resolve in each DigitalFortressSite's namespace, and
    duplicate IDs across namespaces are rejected.
-5. Optional workload references resolve in each DigitalFortressSite's namespace.
-   Desired replicas greater than zero keep a site available; zero or missing
-   workloads remove it from catalog and individual lookup before content reads.
-   The client manifest uses that same filtered catalog.
+5. Optional `podSelector.matchLabels` resolves in each DigitalFortressSite's
+   namespace. At least one Running, Ready, non-terminating pod makes the site
+   available; otherwise the catalog, manifest, lookup, and role-authorized
+   content retain it with availability false. Legacy `workloadRef` is rejected
+   with migration guidance. Pod API failures remain errors rather than an
+   offline result.

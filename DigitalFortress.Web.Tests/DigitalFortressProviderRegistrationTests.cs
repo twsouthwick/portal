@@ -53,7 +53,7 @@ public sealed class DigitalFortressProviderRegistrationTests
         }
     }
 
-    // @spec SITE-005 SITE-026
+    // @spec SITE-005 SITE-026 SITE-030
     [Fact]
     public async Task Registration_CombinesConfiguredFilesAndKubeconfig()
     {
@@ -123,7 +123,9 @@ public sealed class DigitalFortressProviderRegistrationTests
             customBuilder.AddDigitalFortressProvider(digitalFortress => digitalFortress.AddFile().AddKubernetes());
             using var customHost = customBuilder.Build();
             var customDetails = await customHost.Services.GetRequiredService<IDigitalFortressProvider>().GetSiteDetailsAsync();
-            Assert.Equal("File shared", Assert.Single(customDetails.Sites).Name);
+            Assert.Collection(customDetails.Sites,
+                site => { Assert.Equal("File shared", site.Name); Assert.True(site.IsAvailable); },
+                site => { Assert.Equal("Cluster", site.Name); Assert.False(site.IsAvailable); });
             Assert.Equal(2, statusProvider.Calls);
         }
         finally

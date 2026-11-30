@@ -18,7 +18,7 @@ namespace DigitalFortress.Web.Tests;
 
 public sealed class SiteContentTests
 {
-    // @spec AUTH-004 AUTH-005 AUTH-016 SITE-029
+    // @spec AUTH-004 AUTH-005 AUTH-016 SITE-023 SITE-029
     [Theory]
     [InlineData(null)]
     [InlineData("192.0.2.0/24")]
@@ -56,9 +56,9 @@ public sealed class SiteContentTests
         Assert.Equal("content", await response.Content.ReadAsStringAsync());
         Assert.False(response.Content.Headers.Contains("Last-Modified"));
 
-        provider.Sites = [new SiteInfo { Id = "home", Name = "Home", Roles = ["media"], Content = new TestFileProvider() }];
+        provider.Sites = [new SiteInfo { Id = "home", Name = "Home", IsAvailable = false, Roles = ["media"], Content = new TestFileProvider() }];
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/home/content/file.txt")).StatusCode);
-        provider.Sites = [new SiteInfo { Id = "home", Name = "Home", Roles = ["admin"], Content = new TestFileProvider() }];
+        provider.Sites = [new SiteInfo { Id = "home", Name = "Home", IsAvailable = false, Roles = ["admin"], Content = new TestFileProvider() }];
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/home/content/file.txt")).StatusCode);
         provider.Sites = [];
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/home/content/file.txt")).StatusCode);

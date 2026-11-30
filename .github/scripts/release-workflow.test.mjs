@@ -64,10 +64,11 @@ test('Helm renders cross-namespace reads and chart runtime settings', () => {
   assert.match(first, /subjects:\n  - kind: ServiceAccount\n    name: digital-fortress-digital-fortress\n    namespace: first/);
   assert.match(first, /resources: \["digitalfortresssites"\]\n    verbs: \["list"\]/);
   assert.match(first, /resources: \["configmaps"\]\n    verbs: \["get"\]/);
-  assert.match(first, /apiGroups: \["apps"\]\n    resources: \["deployments", "statefulsets", "replicasets"\]\n    verbs: \["get"\]/);
-  assert.match(first, /workloadRef:\n\s+type: object\n\s+required:\n\s+- kind\n\s+- name/);
-  assert.match(first, /enum: \[Deployment, StatefulSet, ReplicaSet\]/);
-  assert.match(first, /maxLength: 253/);
+  assert.match(first, /apiGroups: \[""\]\n    resources: \["pods"\]\n    verbs: \["list"\]/);
+  assert.doesNotMatch(first, /apiGroups: \["apps"\]/);
+  assert.match(first, /podSelector:\n\s+type: object\n\s+required:\n\s+- matchLabels/);
+  assert.match(first, /matchLabels:\n\s+type: object\n\s+minProperties: 1/);
+  assert.match(first, /not:\n\s+required:\n\s+- workloadRef/);
   assert.match(first, /rule: '!has\(self.__namespace__\)'/);
   assert.match(first, /targetPort: 8080/);
   assert.match(first, /containerPort: 8080/);

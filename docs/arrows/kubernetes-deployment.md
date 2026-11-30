@@ -48,7 +48,7 @@ Operator guide: `docs/deployment.md`.
 | Chart, runtime values, RBAC, CRD, examples | K8S-001, K8S-002, K8S-003, K8S-004, K8S-005, K8S-006 |
 | Approved release image pinning | K8S-007 |
 | Reverse-proxy forwarded headers | K8S-008 |
-| Workload reference schema and read permissions | K8S-009, K8S-010 |
+| Pod selector schema and list permissions | K8S-009, K8S-010 |
 
 ## Key Findings
 
@@ -60,6 +60,7 @@ Operator guide: `docs/deployment.md`.
    bound to the release's service account (`chart/templates/rbac.yaml`).
 3. The CRD constrains site metadata and app/content references
    (`chart/templates/crds/digitalfortresssites.digitalfortress.swick.app.yaml:1-86`).
-4. Workload references support same-namespace apps/v1 Deployment, StatefulSet,
-   and ReplicaSet. The chart grants only `get` on these workloads; the CRD
-   rejects namespace overrides.
+4. Pod selectors require valid nonempty `matchLabels` in the resource's own
+   namespace. The chart grants core `pods` `list` instead of apps workload
+   permissions; the CRD rejects namespace overrides and removed `workloadRef`,
+   including explicit null.

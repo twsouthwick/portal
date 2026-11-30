@@ -43,23 +43,28 @@ namespace and name so identically named releases in different namespaces do
 not collide. The deployment no longer sets `DIGITAL_FORTRESS_KUBERNETES_NAMESPACE`.
 Operators disabling chart RBAC must supply equivalent permissions themselves.
 
-## Workload References (Owner-approved)
+## Pod Selectors (Owner-approved 2026-11-30)
 
-The optional DigitalFortressSite `spec.workloadRef` object contains required `kind` and
-`name` fields. `kind` is one of `Deployment`, `StatefulSet`, or `ReplicaSet`
-(`apps/v1`); `name` is a Kubernetes DNS-subdomain name. No namespace override is
-supported: the Site Catalog segment resolves workloads in the DigitalFortressSite's
-namespace and filters sites using desired replicas.
-The CRD declares an optional but forbidden `namespace` field with a CEL
-validation rejecting its presence; ordinary undeclared fields follow Kubernetes
-schema pruning. The runtime rejects all unexpected reference fields.
+Optional `spec.podSelector` contains required `matchLabels`, a nonempty map of
+valid Kubernetes label keys and values. The Site Catalog segment lists matching
+pods only in the DigitalFortressSite's namespace and marks the site available
+when at least one Running, Ready, non-terminating pod exists. Offline sites
+remain visible unless the user hides them. Namespace overrides are rejected by CEL
+and runtime validation. Other undeclared fields follow Kubernetes schema
+pruning; the runtime rejects unexpected selector fields.
 
-Chart RBAC adds cluster-wide `get` on `apps` resources `deployments`,
-`statefulsets`, and `replicasets`. It adds no list, watch, or write permissions
-for workloads. With RBAC disabled, operators must supply these reads
+This replaces `workloadRef`, not an additional availability mode. The CRD
+explicitly rejects legacy references to prevent schema pruning from silently
+removing availability filtering; the runtime likewise reports migration errors.
+Operators must replace references with labels already present on their pods.
+
+Chart RBAC adds cluster-wide core `pods` `list` permission and removes
+`apps` deployment, statefulset, and replicaset reads. It adds no pod get,
+watch, or write permissions. With RBAC disabled, operators must supply pod lists
 externally. Existing DigitalFortressSite list and ConfigMap get permissions remain
-unchanged. Upgrading existing installations requires updating both CRD and
-RBAC before adding references.
+unchanged. Upgrading existing installations requires updating CRD, RBAC, and
+site resources together; existing stored legacy resources fail loading until
+migrated.
 
 ## Decisions & Alternatives
 

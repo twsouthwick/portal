@@ -7,12 +7,35 @@ prefix: CLIENT
 ## Context and Design Philosophy
 
 `DigitalFortress.Client` is a Tauri v2 desktop/mobile shell with a Vite-served static
-frontend. The UI provides a Digital Fortress-branded address check and explicit
-save confirmation. The Rust layer registers only the check, save, and load
-commands for that onboarding flow, backed by the Tauri-free `digital-fortress-onboarding`
-crate; it has no manifest client or authentication flow.
+frontend. The UI provides Digital Fortress-branded onboarding, browser sign-in,
+and an authenticated catalog. URL checking and origin storage are backed by the
+Tauri-free `digital-fortress-onboarding` crate; authentication and manifest
+caching are backed by `digital-fortress-session`.
 
 ## Shell and Build Configuration
+
+### Offline apps (owner-approved 2026-11-30)
+
+The shared Android, Windows, and Linux UI retains offline apps with muted/grayscale
+cards and visible `Offline` badges. Cards still open details and usage guides;
+Open site, embedded Open in app, and app-protocol launches are disabled while
+offline. Usage-guide links and store destinations remain accessible. The host
+also rejects embedded opening for an offline site in its active manifest.
+
+The DTO/cache preserves additive boolean `isAvailable`, defaulting to true for
+older responses and caches; invalid non-boolean values reject the manifest.
+The existing global stale/offline refresh status is separate from individual
+app availability. No new health probes are added.
+
+A keyboard-operable `Hide offline apps` switch is off initially and remembers
+its choice in WebView-local storage. It appears in a compact, right-aligned
+toolbar below the catalog header, with a switch, surface, border, and focus
+indicator matching the native light/dark theme. The toolbar fits narrow screens
+without horizontal overflow. It filters category counts, membership, and cards
+alongside internal-network visibility. It stays accessible in empty states and
+details; filtering away the current site/category returns to a valid navigation
+destination using existing history/focus handling. Storage failures are shown
+explicitly and do not prevent using the in-memory toggle.
 
 Tauri config defines the window, frontend build/dev commands, content security
 policy, bundle icons, and mobile entry point. Desktop and Android build/test
@@ -21,16 +44,61 @@ platform adapters for desktop WebDriver and Android UI/WebView inspection.
 
 ## Current Boundary
 
-The client does not yet authenticate, load the Digital Fortress catalog, or change
-server provider registration. LAN discovery, sign-in, site launch integration,
-synchronization, and other server interaction are not implemented, apart from
-the manual Digital Fortress URL onboarding and optional well-known discovery described
-below, which do not authenticate. The owner-selected authentication design
-below is not evidence of working integration.
+The client uses the existing public-client authentication and manifest APIs;
+it does not change server provider registration. LAN discovery remains separate
+work. The implemented authentication flow is not evidence of validated
+Authelia or native-platform interoperability.
 
 ## Manual Digital Fortress URL Onboarding (issue #15)
 
-**[issue #15 acceptance criteria; authentication deferred]** When Digital Fortress
+### One-action connection (owner-approved 2026-11-30)
+
+This design supersedes the separate check, save confirmation, and sign-in
+steps described in the historical onboarding and presentation sections below.
+The owner approved checking after Connect, rather than while typing, and
+automatically continuing even when discovery resolves to a different origin.
+
+The initial screen is one compact, centered form with the existing header
+brand and version footer. It keeps `Add your Digital Fortress`, the labeled
+address field, one `Connect` primary action, and one helper line:
+`Connect to open sign-in in your browser.` The separate marketing introduction,
+large illustration, save-confirmation panel, saved-address summary, and
+password notice are removed. Existing light/dark themes, keyboard focus,
+320 CSS pixel layout support, scrolling, and footer safe areas remain.
+
+Connect explicitly authorizes checking and saving the resulting origin and
+starting browser sign-in. It runs the existing asynchronous Rust discovery
+and manifest probe without blocking the UI or starting a persistent background
+process. Progress and actionable failures appear in the existing live status
+region only when needed. The resolved origin is displayed before the
+automatic handoff to browser sign-in, including when it differs from the
+entered alias; no additional confirmation is required. Reachability is not
+described as verified identity or authentication.
+
+Only the current successful check can proceed to storage and login. Editing
+the address while checking invalidates that attempt; repeated submissions do
+not start overlapping connect operations. During saving and handoff, the
+address and Connect action are disabled so that a saved origin cannot be
+mistaken for a newer edit. A check or save failure stays on onboarding with
+an error and allows retry, without starting login.
+
+When returning from Change address during a check, platform Back invalidates
+that attempt before restoring the previous screen. A late check result must
+not save or start sign-in. During saving and handoff, platform Back keeps the
+address flow active until the existing sign-in view takes over; it cannot
+restore the prior screen while the selected origin is being changed.
+
+After saving, the existing signed-in UI starts the existing system-browser
+OIDC flow automatically, with no second Sign in click. Its cancellation,
+timeout, error presentation, and retry controls remain available. This
+automatic sign-in applies only to Connect, not ordinary startup, which keeps
+the saved-session restoration and cached-catalog behavior in CLIENT-067–069.
+Authentication and server-side authorization policies do not change.
+
+The following issue #15 sections record the original multi-step flow. The
+one-action design above supersedes their separate save and sign-in actions.
+
+**[issue #15 acceptance criteria; authentication originally deferred]** When Digital Fortress
 discovery is unavailable or the user is remote, the user enters the existing
 Digital Fortress's address manually. The client treats that address as untrusted input
 from the first keystroke to the saved configuration.
@@ -76,10 +144,10 @@ a verified connection. Sign-in is added once that validation is complete.
 ### Onboarding presentation
 
 **[owner-approved 2026-11-28]** Replace the placeholder page with a
-responsive, branded onboarding screen. A dark, high-contrast palette,
-blue-violet accents, and a decorative Digital Fortress motif give the page a distinct
-identity. On wider screens, the introduction and connection form sit beside
-one another; on narrow screens, they stack without horizontal scrolling.
+responsive, branded onboarding screen. Its original dark palette and
+blue-violet motif are superseded by the visual identity below. On wider
+screens, the introduction and connection form sit beside one another; on
+narrow screens, they stack without horizontal scrolling.
 
 **[owner-selected 2026-11-28]** The screen uses Digital Fortress as its
 user-facing name. This changes presentation copy, not the Digital Fortress service
@@ -95,17 +163,25 @@ provide readable status announcements. The screen uses local assets and system
 fonts and does not introduce authentication or change the URL-checking and
 storage behavior.
 
-### Visual identity (owner-selected 2026-11-29)
+### Visual identity (owner-selected 2026-11-29, updated 2026-11-30)
 
 **[owner-selected 2026-11-29]** A "playful fortress" identity supersedes the
-2026-11-28 palette and digital fortress motif. The layout, form behavior, and Digital
-Fortress naming above are unchanged.
+2026-11-28 palette and digital fortress motif. The 2026-11-30 one-action
+connection design supersedes the onboarding layout, illustration, and copy
+below; the header mark, packaged icon, and catalog styling remain, with the
+theme updated as described below.
+
+**[owner-selected 2026-11-30]** Align the native app with the web Digital
+Fortress's Fluent styling while keeping system light/dark selection and colored
+category tiles. Apply the theme to onboarding, sign-in, catalog, and the
+app-owned embedded navigation frame on desktop and Android, not to remote
+site content. Preserve the shared concentric-walls mark and navigation behavior.
 
 - **Theme.** The client follows the system light/dark preference
-  (`prefers-color-scheme`). Dark uses warm slate surfaces; light uses warm
-  off-white surfaces. One amber accent marks primary actions, focus, and the
-  brand. Body text and controls meet WCAG AA contrast in both themes. There
-  are no decorative gradients, glows, or blurred backdrops.
+  (`prefers-color-scheme`). Both themes use Fluent-style neutral surfaces,
+  blue primary actions, links, and focus indicators, and restrained control
+  and card corner radii. Body text and controls meet WCAG AA contrast in both
+  themes. There are no decorative gradients, glows, or blurred backdrops.
 - **Mark and app icon.** **[owner-selected 2026-11-30]** One abstract
   "concentric walls" mark replaces the 2026-11-29 castle mark. It is a
   rounded paper tile (`#f6f1e9`) containing a solid charcoal (`#25211c`)
@@ -465,8 +541,8 @@ in the account scope stops a different Digital Fortress that uses the same ident
 provider from displaying another Digital Fortress's sites.
 
 **Site list.** After sign-in, or when a cache is displayed, the manifest view
-replaces onboarding and reuses its Digital Fortress header, dark palette, and
-blue-violet accents. Onboarding's sign-in notice is replaced by a Sign in
+replaces onboarding and reuses its Digital Fortress header and system theme.
+Onboarding's sign-in notice is replaced by a Sign in
 action once an address is saved. The header shows the manifest name and description, a
 refresh status, and a Sign out action. The status is one of: refreshing; up
 to date with the refresh time; offline or failed, showing saved sites from
@@ -630,7 +706,7 @@ cookies. Linux and Windows retain their existing child-webview frame.
 | Embedded site session | Separate remote webview; its own Authelia login and cookie session; only the current site and configured issuer origins may navigate; no Digital Fortress tokens or Tauri IPC. **[owner-approved 2026-11-29]** | Copying the system-browser cookie; injecting the Digital Fortress API token; opening all sites without navigation controls. | Browser cookie stores are not shared; the API token is audience-bound to Digital Fortress; per-site origin limits and no IPC keep remote content outside the native command boundary. |
 | Home-network presentation | **[owner-approved; issue #53]** Hide internal sites unless an assigned local interface matches the configured or default CIDRs. | Disable internal sites; check only the Digital Fortress route. | Uses the digital fortress's visibility hint without treating a private address as proof of trust. |
 | Manual Digital Fortress URL check | Rust host optionally resolves an externally supplied well-known document, then probes `/api/manifest` without credentials or redirects; the confirmed origin is saved untrusted. **[issues #15 and #16]** | Probe from the WebView; follow redirects; save on entry. | Keeps the network policy out of the WebView CSP, avoids leaking requests to redirect targets, and preserves confirmation and no-trust criteria. |
-| Visual identity | System light/dark theme, a single amber accent, an abstract concentric-walls mark (paper tile, solid charcoal walls, red core) shared with the app icon and web service, and category colors assigned by display order. **[owner-selected 2026-11-29; mark 2026-11-30]** | Keep the dark blue-violet digital fortress motif; dark only; leave the default Tauri icon. | Gives the client a distinct, polished identity that matches the installed icon, and makes categories easy to tell apart. |
+| Visual identity | System light/dark Fluent-style neutrals and blue controls, the concentric-walls mark shared with the app icon and web service, and category colors assigned by display order. **[owner-selected 2026-11-30]** | Match the portal's dark scheme only; replace category colors with neutral cards. | Aligns the app with the web Digital Fortress while retaining the owner's preferred system themes and category distinctions. |
 | Website version source | `Digital-Fortress-Version` header on the existing manifest probe; startup re-probes the saved origin. **[owner-selected 2026-11-28]** | Anonymous `/api/version` endpoint; field in the well-known document. | No extra request during a check; works without a well-known document. |
 | UI verification | Shared Node E2E assertions use platform adapters. **[inferred]** | Separate assertions for each platform. | `DigitalFortress.Client/tests/client.test.js` shares assertions and adapters. |
 

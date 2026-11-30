@@ -83,40 +83,43 @@ permission to manage these cluster-scoped resources. Set `rbac.create=false`
 only when equivalent permissions are provided externally.
 `DIGITAL_FORTRESS_KUBERNETES_NAMESPACE` no longer limits discovery.
 
-### Workload references
+### Pod selectors
 
-Optionally link a DigitalFortressSite to a workload in the same namespace:
+Optionally track pods by labels in the DigitalFortressSite's namespace:
 
 ```yaml
 spec:
   id: home
   name: Home
   url: https://home.example.com
-  workloadRef:
-    kind: Deployment
-    name: home
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: home
 ```
 
-`kind` must be `Deployment`, `StatefulSet`, or `ReplicaSet` from `apps/v1`;
-`name` is the workload's Kubernetes name. Namespace overrides are rejected.
-The site appears only when the workload's desired `spec.replicas` is greater
-than zero (omitted means one). This is a scaling check, not a readiness or
-health check: a starting workload with desired replicas still appears.
-Sites without `workloadRef` retain their existing behavior.
+`matchLabels` must be a nonempty map of valid Kubernetes labels; all entries
+must match a pod. Namespace overrides are rejected; selector expressions are
+not supported. A site is available only when at least one matching pod has
+phase `Running`, condition `Ready=True`, and no deletion timestamp. Desired
+replicas do not determine availability, and pod readiness is not an end-to-end
+URL health check. Sites without a selector remain available.
 
-A zero replica count or missing workload hides the site from the web catalog
-and client manifest; individual lookup returns no site and static-content
-requests return 404. A missing workload also logs a warning. Other API errors
-still fail the request. Availability is
-checked on subsequent loads or requests, before reading ConfigMap content;
-an already-open page does not refresh automatically. Hidden sites still
-participate in duplicate-ID validation.
+Offline sites remain in the catalog and client manifest (`isAvailable: false`).
+Web and native clients show muted cards and an Offline label, disable launches,
+and keep guides accessible. **Hide offline apps** defaults off and remembers
+the user's browser/device choice. Authorized static content stays accessible.
+API errors still fail requests rather than marking every app offline.
+Availability is reevaluated on subsequent loads/requests; an already-open web
+page does not refresh automatically. Offline sites still participate in
+duplicate-ID validation.
 
-Chart RBAC additionally grants cluster-wide `get` on `apps` deployments,
-statefulsets, and replicasets, with no workload list, watch, or write access.
-With `rbac.create=false`, supply these permissions for referenced workloads
-externally. Upgrade the CRD and RBAC before adding references to an existing
-installation. Undeclared reference fields follow Kubernetes schema pruning.
+Chart RBAC adds cluster-wide core `pods` `list`, with no pod get, watch, or
+write access, and removes the former `apps` workload reads.
+With `rbac.create=false`, supply pod list permission externally.
+**Breaking migration:** replace every `workloadRef` with `podSelector.matchLabels`
+and upgrade CRD, RBAC, and app together. Legacy references fail explicitly,
+including on stored resources, until migrated. Other undeclared selector fields
+follow Kubernetes schema pruning; runtime validation rejects unsupported fields.
 
 ## CRD lifecycle
 

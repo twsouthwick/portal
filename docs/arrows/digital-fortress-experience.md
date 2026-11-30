@@ -18,14 +18,16 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/digital-fortress-experience/digital-fortress-experience-design.md`
 
 ### EARS
-- `docs/intent/digital-fortress-experience/digital-fortress-experience-specs.md` — 14 specs
+- `docs/intent/digital-fortress-experience/digital-fortress-experience-specs.md` — 16 specs
 
 ### Tests
 - `DigitalFortress.Web.Tests/DigitalFortressExperienceTests.cs` — static component rendering
   regression for card height and heading markup (UX-009, UX-011), version
   metadata stripping, the signed-out version footer (UX-012), and category
-  rendering, selection/Back, and filtered membership events (UX-013), the brand mark
-  component and anonymously served icon/manifest assets (UX-014).
+  rendering, selection/Back, and filtered membership events (UX-013), the brand
+  mark and anonymously served icon/manifest assets (UX-014), and offline cards,
+  card and usage-modal launch controls, toolbar placement, and filter
+  persistence and restoration (UX-015–016).
 - No browser automation tests cover viewport sizing or computed layout.
 - Related server test: `DigitalFortress.Web.Tests/AuthenticationTests.cs`
 
@@ -54,6 +56,7 @@ abstraction; TypeScript launch, detection, and storage modules.
 | Version footer | UX-012 |
 | Brand mark and icons | UX-014 |
 | Category-first navigation | UX-013 |
+| Offline cards and persisted filtering | UX-015, UX-016 |
 
 ## Key Findings
 
@@ -66,3 +69,6 @@ abstraction; TypeScript launch, detection, and storage modules.
 4. Fluent UI v5 cards require explicit row filling; header height is automatic,
    and category/site headings use the supported text component. The repair
    preserves grid breakpoints and its 24px gap.
+5. Offline cards stay visible with muted styling and an Offline label. Launch
+   actions are disabled while guides remain available. Hide offline apps is
+   applied with search before category/frequency views and remembered locally.

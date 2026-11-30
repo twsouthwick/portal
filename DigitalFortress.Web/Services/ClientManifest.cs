@@ -30,7 +30,7 @@ public sealed record ClientManifest
     [Description("Sites the caller is authorized to see, in provider order.")]
     public required IReadOnlyList<ClientSite> Sites { get; init; }
 
-    // @spec SITE-010 SITE-011 SITE-012 SITE-013 SITE-014 SITE-015 SITE-016 SITE-027 SITE-029
+    // @spec SITE-010 SITE-011 SITE-012 SITE-013 SITE-014 SITE-015 SITE-016 SITE-027 SITE-029 SITE-030
     public static ClientManifest Create(DigitalFortressDetails details, ClaimsPrincipal user)
     {
         ArgumentNullException.ThrowIfNull(details);
@@ -56,6 +56,7 @@ public sealed record ClientManifest
         UsageInstructions = site.UsageInstructions,
         IsInternal = site.IsInternal,
         IsPrivate = site.IsPrivate,
+        IsAvailable = site.IsAvailable,
         Apps = [.. site.Apps.Where(app => IsAllowedAppScheme(app.Scheme)).Select(ToClientApp)],
     };
 
@@ -117,6 +118,9 @@ public sealed record ClientSite
 
     [Description("Whether the site is private; the client decides how to present it.")]
     public bool IsPrivate { get; init; }
+
+    [Description("Whether the site is currently available. Absent in older manifests; clients should default to true.")]
+    public bool IsAvailable { get; init; } = true;
 
     [Description("Launchable apps for the site, for every platform; the client selects apps for its own OS.")]
     public required IReadOnlyList<ClientSiteApp> Apps { get; init; }

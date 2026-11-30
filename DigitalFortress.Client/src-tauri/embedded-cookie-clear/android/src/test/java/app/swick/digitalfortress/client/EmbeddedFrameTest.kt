@@ -1,12 +1,21 @@
 package app.swick.digitalfortress.client
 
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Looper
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -17,6 +26,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE)
@@ -71,6 +81,60 @@ class EmbeddedFrameTest {
         assertEquals("https://media.example.com/third", view.url)
         assertTrue(embedded.isFinishing)
         assertEquals("session=retained", cookies.getCookie("https://media.example.com"))
+    }
+
+    // @spec CLIENT-055 CLIENT-063
+    @Suppress("DEPRECATION")
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun frameKeepsNeutralReadableControlsWhenTheSystemThemeChanges() {
+        val embedded = activity()
+        val original = Configuration(embedded.resources.configuration)
+        val view = WebView(embedded)
+        embedded.setContentView(view)
+        EmbeddedFrame.attach(embedded, view, "Media")
+        val frame = view.parent.parent as LinearLayout
+        val title = (frame.getChildAt(0) as LinearLayout).getChildAt(0) as TextView
+        val back = button(view, "Back")
+        val backgrounds = mutableListOf<Int>()
+
+        try {
+            for (mode in listOf(Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES)) {
+                val config = Configuration(original)
+                config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
+                embedded.resources.updateConfiguration(config, embedded.resources.displayMetrics)
+                frame.dispatchConfigurationChanged(config)
+
+                val background = (frame.background as ColorDrawable).color
+                backgrounds.add(background)
+                assertEquals(Color.red(background), Color.green(background))
+                assertEquals(Color.green(background), Color.blue(background))
+                assertTrue(ColorUtils.calculateContrast(title.currentTextColor, background) >= 4.5)
+
+                val buttonBackground = back.background as RippleDrawable
+                val shape = buttonBackground.getDrawable(0) as GradientDrawable
+                val buttonFill = shape.color!!.defaultColor
+                fun strokeColor(state: IntArray): Int {
+                    val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+                    shape.setBounds(0, 0, 64, 64)
+                    shape.state = state
+                    shape.draw(Canvas(bitmap))
+                    return bitmap.getPixel(32, 1)
+                }
+                val border = strokeColor(intArrayOf())
+                val focusedBorder = strokeColor(intArrayOf(android.R.attr.state_focused))
+                assertNull(back.backgroundTintList)
+                assertTrue(ColorUtils.calculateContrast(back.currentTextColor, buttonFill) >= 4.5)
+                assertNotEquals(border, focusedBorder)
+                for (adjacent in listOf(background, buttonFill)) {
+                    assertTrue(ColorUtils.calculateContrast(border, adjacent) >= 3.0)
+                    assertTrue(ColorUtils.calculateContrast(focusedBorder, adjacent) >= 3.0)
+                }
+            }
+            assertTrue(ColorUtils.calculateLuminance(backgrounds[0]) > ColorUtils.calculateLuminance(backgrounds[1]))
+        } finally {
+            embedded.resources.updateConfiguration(original, embedded.resources.displayMetrics)
+        }
     }
 
     // @spec CLIENT-063
