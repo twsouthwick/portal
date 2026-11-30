@@ -1,3 +1,5 @@
+mod embedded;
+
 use portal_onboarding::{OriginPolicy, PROBE_TIMEOUT, PendingOrigin, PortalOrigin, ProbeOutcome};
 use portal_session::{
     CredentialStore, ExternalKind, KeyringCredentialStore, MemoryCredentialStore, SIGN_IN_TIMEOUT,
@@ -192,11 +194,13 @@ async fn cancel_sign_in(session: State<'_, SessionManager>, slot: State<'_, Sign
 /// @spec CLIENT-021
 #[tauri::command]
 async fn sign_out(
+    app: AppHandle,
     session: State<'_, SessionManager>,
     slot: State<'_, SignInSlot>,
+    embedded: State<'_, embedded::EmbeddedViewState>,
 ) -> Result<SessionView, String> {
     slot.cancel_in_flight();
-    session.sign_out().await.map_err(|error| error.to_string())
+    embedded::sign_out(&app, &session, &embedded).await
 }
 
 /// @spec CLIENT-044 CLIENT-045 CLIENT-046
@@ -237,10 +241,13 @@ async fn saved_portal_version(app: AppHandle) -> Result<Option<String>, String> 
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(tauri_plugin_deep_link::init());
+    let builder = builder
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_embedded_cookie_clear::init());
     builder
         .manage(PendingOrigin::default())
         .manage(SignInSlot::default())
+        .manage(embedded::EmbeddedViewState::default())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let http = portal_session::http_client()?;
@@ -279,7 +286,8 @@ pub fn run() {
             open_external,
             platform,
             app_version,
-            saved_portal_version
+            saved_portal_version,
+            embedded::open_site_in_app
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -288,6 +296,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use url::Url;
 
     // @spec CLIENT-021 CLIENT-036
     #[test]
@@ -299,5 +308,42 @@ mod tests {
         slot.cancel_in_flight();
 
         assert_eq!(cancelled.try_recv(), Ok(()));
+    }
+
+    // @spec CLIENT-051
+    #[test]
+    fn embedded_navigation_allows_only_site_and_identity_provider_origins() {
+        let policy = embedded::NavigationPolicy::new(
+            "https://media.example.com/watch",
+            "https://identity.example.com/issuer",
+        )
+        .unwrap();
+
+        assert!(policy.allows(&Url::parse("https://media.example.com/library").unwrap()));
+        assert!(policy.allows(&Url::parse("https://identity.example.com/login").unwrap()));
+        assert!(!policy.allows(&Url::parse("http://media.example.com/").unwrap()));
+        assert!(!policy.allows(&Url::parse("https://media.example.com.evil.test/").unwrap()));
+        assert!(!policy.allows(&Url::parse("https://other.example.com/").unwrap()));
+        assert!(!policy.allows(&Url::parse("https://user@media.example.com/").unwrap()));
+        assert!(!policy.allows(&Url::parse("data:text/html,hi").unwrap()));
+    }
+
+    // @spec CLIENT-051
+    #[test]
+    fn embedded_navigation_allows_only_a_configured_loopback_http_issuer() {
+        let policy = embedded::NavigationPolicy::new(
+            "https://media.example.com/watch",
+            "http://127.0.0.1:8080/issuer",
+        )
+        .unwrap();
+
+        assert!(policy.allows(&Url::parse("http://127.0.0.1:8080/login").unwrap()));
+        assert!(!policy.allows(&Url::parse("http://127.0.0.1:8081/login").unwrap()));
+        assert!(!policy.allows(&Url::parse("http://identity.example.com/login").unwrap()));
+        assert!(embedded::NavigationPolicy::new(
+            "http://media.example.com/watch",
+            "https://identity.example.com",
+        )
+        .is_err());
     }
 }

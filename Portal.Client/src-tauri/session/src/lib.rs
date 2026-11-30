@@ -20,7 +20,7 @@ pub use credentials::{
 pub use loopback::CallbackListener;
 pub use manifest::{Manifest, Site, SiteApp};
 pub use oidc::{ANDROID_REDIRECT_URI, DESKTOP_REDIRECT_URI, SIGN_IN_TIMEOUT, SignInError};
-pub use session::{SessionManager, SessionStatus, SessionView};
+pub use session::{EmbeddedSite, SessionManager, SessionStatus, SessionView};
 
 /// HTTP client for Portal and identity-provider requests: no redirects and a
 /// bounded timeout.

@@ -1,0 +1,12 @@
+[package]
+name = "tauri-plugin-embedded-cookie-clear"
+version = "0.1.0"
+edition = "2024"
+links = "tauri-plugin-embedded-cookie-clear"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
+
+[dependencies]
+tauri = { version = "2", default-features = false }
+tokio = { version = "1", features = ["time"] }

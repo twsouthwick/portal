@@ -3502,6 +3502,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-deep-link",
+ "tauri-plugin-embedded-cookie-clear",
  "tauri-plugin-opener",
  "tokio",
  "url",
@@ -4977,6 +4978,15 @@ dependencies = [
  "url",
  "windows-registry",
  "windows-result",
+]
+
+[[package]]
+name = "tauri-plugin-embedded-cookie-clear"
+version = "0.1.0"
+dependencies = [
+ "tauri",
+ "tauri-plugin",
+ "tokio",
 ]
 
 [[package]]

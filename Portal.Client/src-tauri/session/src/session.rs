@@ -75,6 +75,12 @@ pub struct SessionManager {
     state: Mutex<State>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EmbeddedSite {
+    pub site_url: Url,
+    pub issuer_origin: String,
+}
+
 fn now_seconds() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or_default()
 }
@@ -428,6 +434,42 @@ impl SessionManager {
         Ok(view)
     }
 
+    /// Resolves an HTTPS site from the current account's authorized manifest.
+    /// @spec CLIENT-050
+    pub async fn embedded_site(&self, origin: &PortalOrigin, site_id: &str) -> Option<EmbeddedSite> {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        let active = state.active.as_ref()?;
+        if active.stored.account.origin != origin.as_str() {
+            return None;
+        }
+        let manifest = self.read(active)?;
+        let site = manifest.manifest.sites.iter().find(|site| site.id == site_id)?;
+        let site_url_string = site.url.as_deref()?.trim();
+        if !site_url_string.get(..8).is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://")) {
+            return None;
+        }
+        let site_url = Url::parse(site_url_string).ok()?;
+        if site_url.scheme() != "https"
+            || site_url.host().is_none()
+            || !site_url.username().is_empty()
+            || site_url.password().is_some()
+        {
+            return None;
+        }
+        let issuer = Url::parse(&active.stored.account.issuer).ok()?;
+        if !crate::metadata::is_secure_url(&issuer, self.policy)
+            || !issuer.username().is_empty()
+            || issuer.password().is_some()
+        {
+            return None;
+        }
+        Some(EmbeddedSite {
+            site_url,
+            issuer_origin: issuer.origin().ascii_serialization(),
+        })
+    }
+
     /// Clears the account's cache and credentials.
     /// @spec CLIENT-021
     pub async fn sign_out(&self) -> Result<SessionView, SignInError> {
@@ -461,7 +503,7 @@ mod tests {
     use crate::test_server::{TestServer, json};
     use std::sync::Mutex as StdMutex;
 
-    const MANIFEST: &str = r#"{"schemaVersion":1,"name":"Home","description":"Family","sites":[]}"#;
+    const MANIFEST: &str = r#"{"schemaVersion":1,"name":"Home","description":"Family","sites":[{"id":"media","name":"Media","description":"","url":"https://media.example.com/watch","icon":"bi bi-film","categories":[],"usageInstructions":"","apps":[]},{"id":"legacy","name":"Legacy","description":"","url":"http://legacy.example.com","icon":"bi bi-globe","categories":[],"usageInstructions":"","apps":[]},{"id":"malformed","name":"Malformed","description":"","url":"https:media.example.com","icon":"bi bi-globe","categories":[],"usageInstructions":"","apps":[]},{"id":"credentialed","name":"Credentialed","description":"","url":"https://user@media.example.com","icon":"bi bi-globe","categories":[],"usageInstructions":"","apps":[]}]}"#;
 
     /// (status, etag) per manifest request.
     type Script = Vec<(u16, Option<&'static str>)>;
@@ -589,6 +631,28 @@ mod tests {
         assert_eq!(stored.account.issuer, idp.issuer());
         assert_eq!(stored.account.origin, portal.server.origin().as_str());
         assert_eq!(stored.refresh_token.as_deref(), Some("refresh-1"));
+    }
+
+    // @spec CLIENT-050
+    #[tokio::test]
+    async fn embedded_site_is_resolved_only_from_the_active_manifest_and_requires_https() {
+        let idp = mock_idp().await;
+        let portal = portal(&idp, vec![]).await;
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = portal.server.origin();
+        sign_in(&manager, &origin).await;
+
+        let embedded = manager.embedded_site(&origin, "media").await.unwrap();
+        assert_eq!(embedded.site_url.as_str(), "https://media.example.com/watch");
+        assert_eq!(embedded.issuer_origin, idp.issuer());
+        assert!(manager.embedded_site(&origin, "unknown").await.is_none());
+        assert!(manager.embedded_site(&origin, "legacy").await.is_none());
+        assert!(manager.embedded_site(&origin, "malformed").await.is_none());
+        assert!(manager.embedded_site(&origin, "credentialed").await.is_none());
+
+        let other_origin = PortalOrigin::parse("https://other.example.com", OriginPolicy::HttpsOnly).unwrap();
+        assert!(manager.embedded_site(&other_origin, "media").await.is_none());
     }
 
     // @spec CLIENT-018 CLIENT-019

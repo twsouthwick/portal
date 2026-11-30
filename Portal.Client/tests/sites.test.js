@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { appsFor, badges, groupSites, iconClass, isWebUrl, statusLine } from '../src/sites.js';
+import { appsFor, badges, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine } from '../src/sites.js';
 
 const settle = () => new Promise(resolve => setTimeout(resolve));
 const site = (id, categories = [], extra = {}) => ({ id, name: id, categories, apps: [], ...extra });
@@ -51,6 +51,7 @@ async function catalogPage(manifest, { windowsLineEndings = false } = {}) {
     'signout-button', 'site-groups', 'site-details',
   ];
   const elements = Object.fromEntries(ids.map(id => [id, element()]));
+  const calls = [];
   let currentManifest = manifest;
   const entries = [null];
   let entryIndex = 0;
@@ -67,10 +68,12 @@ async function catalogPage(manifest, { windowsLineEndings = false } = {}) {
     },
     back() { this.go(-1); },
   };
-  const window = { history, addEventListener(name, handler) { windowListeners[name] = handler; }, __TAURI__: { core: { invoke: async command => {
+  const window = { history, addEventListener(name, handler) { windowListeners[name] = handler; }, __TAURI__: { core: { invoke: async (command, args) => {
+    calls.push({ command, args });
     if (command === 'saved_portal_url') return null;
     if (command === 'platform') return 'android';
     if (command === 'sign_out') return { status: 'signedOut', manifest: null };
+    if (command === 'open_site_in_app') return undefined;
     if (command === 'session_startup' || command === 'refresh_manifest') {
       return { status: 'upToDate', manifest: currentManifest };
     }
@@ -79,7 +82,8 @@ async function catalogPage(manifest, { windowsLineEndings = false } = {}) {
   const source = await readFile(new URL('../src/portal.js', import.meta.url), 'utf8');
   const script = (windowsLineEndings ? source.replace(/\r?\n/g, '\r\n') : source).replace(/^import .*;\r?\n/gm, '');
   runInNewContext(script, {
-    appsFor, badges, groupSites, iconClass, isWebUrl, statusLine,
+    appsFor, badges, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine,
+    URL,
     CSS: { escape: value => value },
     document: {
       getElementById: id => elements[id] ?? nodes.find(node => node.attributes.id === id),
@@ -90,7 +94,7 @@ async function catalogPage(manifest, { windowsLineEndings = false } = {}) {
   });
   await window.portalApp.showPortal('https://portal.example');
   return {
-    elements, nodes, showPortal: window.portalApp.showPortal,
+    elements, nodes, calls, showPortal: window.portalApp.showPortal,
     get activeElement() { return activeElement; },
     setManifest(value) { currentManifest = value; },
     /** Mirrors the Android host: pops WebView history when possible, otherwise reports an app exit. */
@@ -103,6 +107,34 @@ async function catalogPage(manifest, { windowsLineEndings = false } = {}) {
     },
   };
 }
+
+// @spec CLIENT-050
+it('offers Open in app only for HTTPS sites and sends the site ID to the host', async () => {
+  const page = await catalogPage({ name: 'Portal', sites: [
+    site('media', ['Entertainment'], { url: 'https://media.example.com/watch' }),
+    site('legacy', ['Entertainment'], { url: 'http://legacy.example.com' }),
+    site('malformed', ['Entertainment'], { url: 'https:media.example.com' }),
+    site('credentialed', ['Entertainment'], { url: 'https://user@media.example.com' }),
+  ] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  groups.querySelectorAll('.site-card').find(card => card.dataset.siteId === 'media').click();
+
+  const details = page.elements['site-details'];
+  const embeddedAction = details.querySelectorAll('.details-open-in-app')[0];
+  assert.ok(embeddedAction);
+  assert.ok(details.querySelectorAll('.details-open').length);
+  await embeddedAction.click();
+  const args = page.calls.find(call => call.command === 'open_site_in_app')?.args;
+  assert.equal(args?.siteId, 'media');
+  assert.equal(Object.keys(args ?? {}).join(','), 'siteId');
+
+  for (const siteId of ['legacy', 'malformed', 'credentialed']) {
+    page.nodes.find(node => node.attributes.id === 'details-back').click();
+    groups.querySelectorAll('.site-card').find(card => card.dataset.siteId === siteId).click();
+    assert.equal(page.elements['site-details'].querySelectorAll('.details-open-in-app').length, 0);
+  }
+});
 
 // @spec CLIENT-041 CLIENT-048
 it('runs category navigation with Windows line endings in the client script', async () => {
@@ -245,6 +277,17 @@ it('treats only http and https as web links', () => {
   assert.equal(isWebUrl('http://media.example/x'), true);
   for (const url of [undefined, '', 'javascript:alert(1)', 'mailto:a@b', 'relative/path', 'plex://x']) {
     assert.equal(isWebUrl(url), false, String(url));
+  }
+});
+
+// @spec CLIENT-049
+it('treats only absolute HTTPS URLs without user information as embedded sites', () => {
+  assert.equal(isHttpsUrl('https://media.example/watch'), true);
+  for (const url of [
+    'http://media.example', 'https:media.example', 'https://user@media.example',
+    'javascript:alert(1)', 'relative/path', undefined,
+  ]) {
+    assert.equal(isHttpsUrl(url), false, String(url));
   }
 });
 

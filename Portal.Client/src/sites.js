@@ -41,6 +41,19 @@ export function isWebUrl(url) {
   return (value === 'http' || value === 'https') && /^https?:\/\/[^/]/i.test(String(url).trim());
 }
 
+/** @spec CLIENT-050 */
+export function isHttpsUrl(url) {
+  const value = String(url ?? '').trim();
+  if (!/^https:\/\//i.test(value)) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' && parsed.hostname !== ''
+      && parsed.username === '' && parsed.password === '';
+  } catch {
+    return false;
+  }
+}
+
 const PLATFORM_STORES = {
   linux: ['linux'],
   windows: ['windows', 'microsoft'],
