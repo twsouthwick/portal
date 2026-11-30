@@ -28,10 +28,10 @@ The existing global stale/offline refresh status is separate from individual
 app availability. No new health probes are added.
 
 A keyboard-operable `Hide offline apps` switch is off initially and remembers
-its choice in WebView-local storage. It appears in a compact, right-aligned
-toolbar below the catalog header, with a switch, surface, border, and focus
-indicator matching the native light/dark theme. The toolbar fits narrow screens
-without horizontal overflow. It filters category counts, membership, and cards
+its choice in WebView-local storage. It appears in the shared catalog header,
+with a switch, surface, border, and focus indicator matching the native
+light/dark theme. The header fits narrow screens without horizontal overflow.
+It filters category counts, membership, and cards
 alongside internal-network visibility. It stays accessible in empty states and
 details; filtering away the current site/category returns to a valid navigation
 destination using existing history/focus handling. Storage failures are shown
@@ -204,14 +204,15 @@ site content. Preserve the shared concentric-walls mark and navigation behavior.
 - **Actions.** Each view has one primary action. In details, Open site is
   primary and Open in app is secondary. Back actions are compact text buttons
   with rounded focus rings.
-- **Small screens.** At narrow widths, header actions stay on one row and the
-  footer stays compact. CLIENT-027 and CLIENT-030 still apply.
+- **Small screens.** At narrow widths, header content and actions wrap as
+  needed and the footer stays compact. CLIENT-027 and CLIENT-030 still apply.
 
 ### Version footer (owner-approved 2026-11-28)
 
 The onboarding footer shows the native app version, read from the Tauri
 package version through a host command (MinVer in release builds per
-CLIENT-007; `0.1.0` in local builds). It also shows the website version.
+CLIENT-007; `0.1.0` in local builds), labeled `App:`, and the website version,
+labeled `Website:`.
 The app version is aligned to the footer's left edge and the website version
 to its right edge, without a separator. Each stays aligned to its edge when
 the other version is unavailable or either version wraps.
@@ -584,10 +585,15 @@ in the account scope stops a different Digital Fortress that uses the same ident
 provider from displaying another Digital Fortress's sites.
 
 **Site list.** After sign-in, or when a cache is displayed, the manifest view
-replaces onboarding and reuses its Digital Fortress header and system theme.
-Onboarding's sign-in notice is replaced by a Sign in
-action once an address is saved. The header shows the manifest name and description, a
-refresh status, and a Sign out action. The status is one of: refreshing; up
+replaces onboarding and uses the existing brand mark and system theme. Its
+shared top header shows the manifest name instead of the default Digital
+Fortress title, without repeating that name in the catalog below. It retains
+the manifest description, refresh action and status, Sign in or Sign out
+actions, and the Hide offline apps switch. Sign in is offered when required
+alongside the existing Sign out action. The header content wraps on narrow
+screens without horizontal overflow, with space below it before the scrolling
+content. When no catalog is shown, the default Digital Fortress title remains
+and catalog controls are hidden. The refresh status is one of: refreshing; up
 to date with the refresh time; offline or failed, showing saved sites from
 the refresh time; or sign-in required.
 

@@ -54,15 +54,15 @@ export function verifyFooterAlignment() {
   }
 
   try {
-    verify('full width', 'App 1.2.3', 'Website 1.4.0');
+    verify('full width', 'App: 1.2.3', 'Website: 1.4.0');
     footer.style.maxWidth = '284px';
-    verify('narrow width', 'App 1.2.3', 'Website 1.4.0');
-    verify('app only', 'App 1.2.3', '');
-    verify('website only', '', 'Website 1.4.0');
-    const longApp = `App 1.2.3-${'W'.repeat(58)}`;
-    const longWebsite = `Website 1.4.0-${'W'.repeat(58)}`;
-    verify('long app', longApp, 'Website 1.4.0', ['app']);
-    verify('long website', 'App 1.2.3', longWebsite, ['website']);
+    verify('narrow width', 'App: 1.2.3', 'Website: 1.4.0');
+    verify('app only', 'App: 1.2.3', '');
+    verify('website only', '', 'Website: 1.4.0');
+    const longApp = `App: 1.2.3-${'W'.repeat(58)}`;
+    const longWebsite = `Website: 1.4.0-${'W'.repeat(58)}`;
+    verify('long app', longApp, 'Website: 1.4.0', ['app']);
+    verify('long website', 'App: 1.2.3', longWebsite, ['website']);
     verify('both long', longApp, longWebsite, ['app', 'website']);
   } finally {
     app.textContent = original.app;

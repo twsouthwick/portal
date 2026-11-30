@@ -21,6 +21,7 @@ const changeAddress = $('change-address');
 const sitesPanel = $('sites-panel');
 const manifestName = $('manifest-name');
 const manifestDescription = $('manifest-description');
+const catalogHeaderControls = $('catalog-header-controls');
 const refreshStatus = $('refresh-status');
 const refreshButton = $('refresh-button');
 const networkStatus = $('network-status');
@@ -170,12 +171,24 @@ async function openSiteInApp(siteId) {
   }
 }
 
-/** @spec CLIENT-040 */
+function resetHeader() {
+  manifestName.textContent = 'Digital Fortress';
+  manifestDescription.textContent = '';
+  manifestDescription.hidden = true;
+  catalogHeaderControls.hidden = true;
+}
+
+/** @spec CLIENT-040 CLIENT-085 */
 function renderHeader() {
+  if (addressFromDigitalFortress) {
+    resetHeader();
+    return;
+  }
   const manifest = view.manifest;
   manifestName.textContent = manifest?.name || 'Your Digital Fortress';
   manifestDescription.textContent = manifest?.description ?? '';
   manifestDescription.hidden = !manifest?.description;
+  catalogHeaderControls.hidden = false;
   const line = statusLine(view, undefined, liveConnection);
   refreshStatus.textContent = line.text;
   refreshStatus.dataset.state = line.state;
@@ -360,6 +373,7 @@ function render() {
   signinButton.disabled = signingIn;
   changeAddress.disabled = signingIn;
   if (showSignin) {
+    resetHeader();
     selectedCategory = null;
     openSiteId = null;
     discardSteps(addressFromDigitalFortress ? 1 : 0);
@@ -435,6 +449,7 @@ async function signOut() {
 async function showDigitalFortress(origin, { autoSignIn = false } = {}) {
   if (!invoke) return;
   stopNetworkChecks();
+  resetHeader();
   bootstrapView.hidden = false;
   onboardingView.hidden = true;
   digitalFortressView.hidden = true;
@@ -489,6 +504,7 @@ signoutButton.addEventListener('click', signOut);
 changeAddress.addEventListener('click', () => {
   if (signingIn) return;
   stopNetworkChecks();
+  resetHeader();
   digitalFortressView.hidden = true;
   onboardingView.hidden = false;
   addressFromDigitalFortress = true;
@@ -560,6 +576,7 @@ window.digitalFortressApp = { showDigitalFortress };
 
 /** @spec CLIENT-068 CLIENT-069 */
 function showOnboarding(error) {
+  resetHeader();
   bootstrapView.hidden = true;
   digitalFortressView.hidden = true;
   onboardingView.hidden = false;

@@ -219,9 +219,9 @@ it('presents one Connect form without the redundant introduction and save steps'
 // @spec CLIENT-030 CLIENT-033
 it('shows the app version and the saved Digital Fortress website version at startup', async () => {
   const elements = await page({ check: async () => null, savedVersion: async () => '1.4.0' });
-  assert.equal(elements['app-version'].textContent, 'App 1.2.3');
+  assert.equal(elements['app-version'].textContent, 'App: 1.2.3');
   assert.equal(elements['website-version'].hidden, false);
-  assert.equal(elements['website-version'].textContent, 'Website 1.4.0');
+  assert.equal(elements['website-version'].textContent, 'Website: 1.4.0');
 });
 
 // @spec CLIENT-033
@@ -244,14 +244,14 @@ it('shows the checked website version and clears it on edit or a failed check', 
 
   await elements['digital-fortress-url-form'].dispatch('submit');
   assert.equal(website.hidden, false);
-  assert.equal(website.textContent, 'Website 1.5.0');
+  assert.equal(website.textContent, 'Website: 1.5.0');
 
   elements['digital-fortress-url'].dispatch('input');
   assert.equal(website.hidden, true);
   assert.equal(website.textContent, '');
 
   await elements['digital-fortress-url-form'].dispatch('submit');
-  assert.equal(website.textContent, 'Website 1.5.0');
+  assert.equal(website.textContent, 'Website: 1.5.0');
   outcome = { kind: 'network' };
   await elements['digital-fortress-url-form'].dispatch('submit');
   assert.equal(website.hidden, true);

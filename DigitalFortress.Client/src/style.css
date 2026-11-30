@@ -46,10 +46,11 @@ button:focus-visible {
   padding-right: max(clamp(1.5rem, 5vw, 4rem), env(safe-area-inset-right, 0px));
 }
 
-/* @spec CLIENT-030 */
+/* @spec CLIENT-030 CLIENT-085 */
 .app-content {
   flex: 1;
   min-height: 0;
+  margin-top: 1rem;
   overflow-y: auto;
   scrollbar-gutter: stable;
 }
@@ -57,18 +58,37 @@ button:focus-visible {
 .app-header {
   flex-shrink: 0;
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 1rem;
+  gap: .75rem 1rem;
+  max-height: 45%;
+  overflow-y: auto;
 }
 
 .brand {
   display: flex;
-  align-items: center;
+  flex: 1 1 16rem;
+  align-items: flex-start;
   gap: .65rem;
+  min-width: 0;
+}
+
+.brand-text {
+  min-width: 0;
+}
+
+.brand h1 {
+  margin: 0;
   font-size: 1.15rem;
   font-weight: 750;
   letter-spacing: -.02em;
+  line-height: 2.25rem;
+  overflow-wrap: anywhere;
+}
+
+.brand p {
+  overflow-wrap: anywhere;
 }
 
 .brand-mark {
@@ -286,6 +306,8 @@ button:focus-visible {
   padding-top: .75rem;
   color: var(--muted);
   font-size: .75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
@@ -319,11 +341,15 @@ button:focus-visible {
 
 /* Signed-in experience */
 
-/* @spec CLIENT-077 */
-.catalog-toolbar {
+/* @spec CLIENT-077 CLIENT-085 */
+.catalog-header-controls {
   display: flex;
+  flex: 1 1 30rem;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
-  margin-top: .75rem;
+  gap: .5rem;
+  min-width: 0;
 }
 
 .offline-filter {
@@ -423,7 +449,7 @@ button:focus-visible {
 
 .digital-fortress {
   flex: 1;
-  padding: 1.75rem 0;
+  padding: 0 0 1.75rem;
 }
 
 .text-button {
@@ -527,34 +553,6 @@ button:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.sites-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1rem 2rem;
-}
-
-.sites-heading {
-  min-width: 0;
-}
-
-.sites-heading h1 {
-  margin: 0 0 .25rem;
-  font-size: clamp(1.7rem, 3.4vw, 2.3rem);
-  font-weight: 800;
-  letter-spacing: -.035em;
-  line-height: 1.15;
-  overflow-wrap: anywhere;
-}
-
-.sites-actions {
-  display: flex;
-  align-items: center;
-  gap: .5rem;
-  min-width: 0;
-}
-
 .refresh-status {
   display: inline-flex;
   align-items: center;
@@ -563,7 +561,7 @@ button:focus-visible {
   margin-right: .25rem;
   color: var(--muted);
   font-size: .82rem;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .refresh-status:empty {
@@ -901,53 +899,7 @@ button:focus-visible {
 
 @media (max-width: 720px) {
   .digital-fortress {
-    padding: 1.25rem 0;
-  }
-
-  /* Title and buttons share one row; description and status run full width below. */
-  .sites-header {
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: .35rem .5rem;
-  }
-
-  .sites-heading,
-  .sites-actions {
-    display: contents;
-  }
-
-  .sites-heading h1 {
-    flex: 1 1 0;
-    min-width: 0;
-    margin: 0;
-    font-size: 1.55rem;
-    overflow-wrap: break-word;
-  }
-
-  .sites-actions > button {
-    flex: none;
-    order: 1;
-  }
-
-  .sites-heading p {
-    order: 2;
-    flex-basis: 100%;
-    margin: 0;
-  }
-
-  .refresh-status {
-    display: block;
-    order: 3;
-    flex-basis: 100%;
-    margin-right: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .refresh-status::before {
-    display: inline-block;
-    margin-right: .45rem;
-    vertical-align: middle;
+    padding: 0 0 1.25rem;
   }
 
   .chip-button {
