@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { appsFor, badges, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine } from '../src/sites.js';
+import { appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine } from '../src/sites.js';
 
 const settle = () => new Promise(resolve => setTimeout(resolve));
 const site = (id, categories = [], extra = {}) => ({ id, name: id, categories, apps: [], ...extra });
@@ -101,7 +101,7 @@ async function catalogPage(manifest, { windowsLineEndings = false, homeNetwork =
     addEventListener(name, handler) { listeners[`document:${name}`] = handler; },
   };
   runInNewContext(script, {
-    appsFor, badges, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine,
+    appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine,
     URL,
     CSS: { escape: value => value },
     document,
@@ -158,7 +158,7 @@ it('offers Open in app only for HTTPS sites and sends the site ID to the host', 
   }
 });
 
-// @spec CLIENT-057 CLIENT-058
+// @spec CLIENT-061 CLIENT-062
 it('keeps internal sites hidden until the initial interface check succeeds', async () => {
   let resolveCheck;
   let notifyCheckStarted;
@@ -183,7 +183,7 @@ it('keeps internal sites hidden until the initial interface check succeeds', asy
   assert.match(groups.querySelectorAll('.category-card')[0].textContent, /2 sites/);
 });
 
-// @spec CLIENT-057 CLIENT-058
+// @spec CLIENT-061 CLIENT-062
 it('hides internal sites and category counts off network, then updates on network changes', async () => {
   const page = await catalogPage({ name: 'Portal', sites: [
     site('public', ['shared']), site('private', ['shared'], { isPrivate: true }),
@@ -211,7 +211,7 @@ it('hides internal sites and category counts off network, then updates on networ
   assert.equal(page.timers.size, 0);
 });
 
-// @spec CLIENT-057 CLIENT-058
+// @spec CLIENT-061 CLIENT-062
 it('reports interface inspection errors without showing internal sites and recovers', async () => {
   const page = await catalogPage({ name: 'Portal', sites: [
     site('public', ['shared']), site('internal', ['shared'], { isInternal: true }),
@@ -232,7 +232,7 @@ it('reports interface inspection errors without showing internal sites and recov
   assert.match(groups.querySelectorAll('.category-card')[0].textContent, /1 site/);
 });
 
-// @spec CLIENT-057 CLIENT-058
+// @spec CLIENT-061 CLIENT-062
 it('returns from a hidden internal-only category when the app returns to the foreground', async () => {
   const page = await catalogPage({ name: 'Portal', sites: [
     site('public', ['shared']), site('internal', ['local'], { isInternal: true }),
@@ -250,7 +250,7 @@ it('returns from a hidden internal-only category when the app returns to the for
   assert.equal(await page.platformBack(), false);
 });
 
-// @spec CLIENT-049 CLIENT-057 CLIENT-058
+// @spec CLIENT-049 CLIENT-061 CLIENT-062
 it('restarts network checks after platform back from Change address', async () => {
   const page = await catalogPage({ name: 'Portal', sites: [
     site('public', ['shared']), site('internal', ['shared'], { isInternal: true }),
@@ -270,7 +270,7 @@ it('restarts network checks after platform back from Change address', async () =
   assert.match(groups.querySelectorAll('.category-card')[0].textContent, /2 sites/);
 });
 
-// @spec CLIENT-057 CLIENT-058
+// @spec CLIENT-061 CLIENT-062
 it('preserves the focused details control when the network status is unchanged', async () => {
   const page = await catalogPage({ name: 'Portal', sites: [
     site('internal', ['local'], { isInternal: true }),
@@ -288,7 +288,7 @@ it('preserves the focused details control when the network status is unchanged',
   assert.equal(page.activeElement, back);
 });
 
-// @spec CLIENT-057 CLIENT-058
+// @spec CLIENT-061 CLIENT-062
 it('drops obsolete checks after a refreshed manifest changes the ranges', async () => {
   const page = await catalogPage({
     name: 'Portal', homeNetworkCidrs: ['10.0.0.0/8'],
@@ -311,7 +311,7 @@ it('drops obsolete checks after a refreshed manifest changes the ranges', async 
   assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 1);
 });
 
-// @spec CLIENT-058
+// @spec CLIENT-062
 it('does not let an older interface check override a newer result', async () => {
   const page = await catalogPage({ name: 'Portal', sites: [
     site('internal', ['local'], { isInternal: true }),
@@ -327,6 +327,69 @@ it('does not let an older interface check override a newer result', async () => 
   resolvers[0](false);
   await older;
   assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 1);
+});
+
+// @spec CLIENT-056
+it('assigns category tones by display order and repeats after the palette ends', () => {
+  assert.deepEqual([0, 1, 5, 6, 7].map(categoryTone), ['1', '2', '6', '1', '2']);
+});
+
+// @spec CLIENT-056
+it('colors category tiles and their site cards and previews up to three site icons', async () => {
+  const page = await catalogPage({ name: 'Portal', sites: [
+    site('a', ['media'], { icon: 'bi-film' }), site('b', ['media'], { icon: 'bi-music-note' }),
+    site('c', ['media'], { icon: 'bi-camera' }), site('d', ['media'], { icon: 'bi-book' }), site('e', ['family']),
+  ] });
+  const groups = page.elements['site-groups'];
+  const categories = groups.querySelectorAll('.category-card');
+  assert.deepEqual(categories.map(card => card.dataset.tone), ['1', '2']);
+  const preview = categories[0].querySelectorAll('.category-preview')[0];
+  assert.deepEqual(preview.children.map(child => child.className), ['bi bi-film', 'bi bi-music-note', 'bi bi-camera']);
+  categories[1].click();
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.tone), ['2']);
+});
+
+// @spec CLIENT-058
+it('presents Open site as the primary action and Open in app as secondary', async () => {
+  const page = await catalogPage({ name: 'Portal', sites: [site('media', ['media'], { url: 'https://media.example.com' })] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  groups.querySelectorAll('.site-card')[0].click();
+  const details = page.elements['site-details'];
+  assert.match(details.querySelectorAll('.details-open')[0].className, /\bprimary-button\b/);
+  const inApp = details.querySelectorAll('.details-open-in-app')[0].className;
+  assert.match(inApp, /\bsecondary-button\b/);
+  assert.doesNotMatch(inApp, /\bprimary-button\b/);
+});
+
+// @spec CLIENT-056 CLIENT-061 CLIENT-062
+it('keeps visible category colors and previews consistent as the network changes', async () => {
+  const page = await catalogPage({ name: 'Portal', sites: [
+    site('internal', ['local'], { isInternal: true, icon: 'bi-lock' }),
+    site('public', ['shared'], { icon: 'bi-star' }),
+    site('internal-shared', ['shared'], { isInternal: true, icon: 'bi-key' }),
+  ] }, { homeNetwork: false });
+  const groups = page.elements['site-groups'];
+  const categories = groups.querySelectorAll('.category-card');
+  assert.deepEqual(categories.map(card => [card.dataset.category, card.dataset.tone]), [['shared', '1']]);
+  const preview = categories[0].querySelectorAll('.category-preview')[0];
+  assert.deepEqual(preview.children.map(child => child.className), ['bi bi-star']);
+  categories[0].click();
+  const card = groups.querySelectorAll('.site-card')[0];
+  assert.equal(card.dataset.tone, '1');
+  card.click();
+  const details = page.elements['site-details'];
+  assert.equal(details.querySelectorAll('.details-card')[0].dataset.tone, '1');
+
+  page.setHomeNetwork(true);
+  await page.tickNetwork();
+  assert.equal(groups.querySelectorAll('.site-card')[0].dataset.tone, '2');
+  assert.equal(details.querySelectorAll('.details-card')[0].dataset.tone, '2');
+
+  page.setHomeNetwork(false);
+  await page.tickNetwork();
+  assert.equal(groups.querySelectorAll('.site-card')[0].dataset.tone, '1');
+  assert.equal(details.querySelectorAll('.details-card')[0].dataset.tone, '1');
 });
 
 // @spec CLIENT-041 CLIENT-048

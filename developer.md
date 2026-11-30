@@ -191,6 +191,13 @@ client's Tauri frontend output is `Portal.Client/dist`, separate from
 name; the native package identity remains Portal. The checked-in icons are
 scaffold defaults.
 
+The UI follows the system light/dark setting, and its castle mark doubles as
+the app icon. To change the icon, edit `src-tauri/icon-source/*.svg` (keep the
+inline brand SVG in `index.html` in sync) and regenerate with
+`cd Portal.Client/src-tauri && npx tauri icon icon-source/icon.json`, then
+delete the generated `icons/ios` and `icons/64x64.png`. The Android workflows
+copy `icons/android` into the generated project after `tauri android init`.
+
 ### Manual Portal URL onboarding
 
 The user enters the Portal's HTTPS address; the client normalizes it to an

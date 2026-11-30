@@ -216,7 +216,7 @@ fn platform() -> &'static str {
     std::env::consts::OS
 }
 
-/// @spec CLIENT-056 CLIENT-058
+/// @spec CLIENT-060 CLIENT-062
 #[tauri::command]
 fn home_network_status(home_network_cidrs: Option<Vec<String>>) -> Result<bool, String> {
     portal_session::home_network_status(home_network_cidrs.as_deref())

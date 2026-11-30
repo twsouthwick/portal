@@ -15,7 +15,7 @@ implemented; hosted-run verification remains pending. Optional well-known
 discovery (issue #16) is implemented in the Rust host; native UI end-to-end
 coverage remains pending. The owner selected the public-client authentication design on
 2026-11-27; real-provider and platform validation remain.
-Owner-approved home-network presentation (CLIENT-055–058) is implemented
+Owner-approved home-network presentation (CLIENT-059–062) is implemented
 with Rust and DOM regression tests, a Linux Tauri IPC check, and Windows and
 Android cross-compiles of the network module performed before the rebase.
 Authenticated native presentation and Windows and Android network detection
@@ -30,7 +30,7 @@ remain unverified.
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 58 specs
+- `docs/intent/native-client/native-client-specs.md` — 62 specs
 
 ### Tests
 - `Portal.Client/tests/client.test.js`
@@ -61,6 +61,8 @@ remain unverified.
 - `Portal.AppHost/Authelia/configuration.yml` — `portal-native` redirect URIs
 - `Portal.Client/vite.config.ts`
 - `Portal.Client/src-tauri/`
+- `Portal.Client/src-tauri/icon-source/` — castle mark SVG sources for `tauri icon`
+- `Portal.Client/src-tauri/icons/` — generated desktop and Android launcher icons
 - `Portal.Client/tests/adapters/`
 - `.github/workflows/build.yaml`
 - `.github/workflows/android.yaml`
@@ -91,7 +93,8 @@ smoke scripts.
 | Sign-in, encrypted cache, and site list | CLIENT-034 to CLIENT-040, CLIENT-042 to CLIENT-046 | 12 | 0 | Real Authelia, Android deep link/keystore, and native UI E2E remain unverified |
 | Category navigation | CLIENT-041, CLIENT-048, CLIENT-049 | 3 | 0 | DOM regression covers drill-down, Back/focus, refresh membership, sign-out reset, and a mocked WebView history for platform back; Android device validation remains pending |
 | Embedded site browsing | CLIENT-050 to CLIENT-054 | 5 | 0 | Host-side resolution, navigation policy, sign-out cleanup, and Android cookie bridge are implemented; Android build rerun, target webview, and device behavior remain unverified |
-| Home-network presentation | CLIENT-055 to CLIENT-058 | 4 | 0 | Authenticated native UI and Windows/Android network detection remain unverified |
+| Visual identity | CLIENT-055 to CLIENT-058 | 4 | 0 | Mocked-host screenshots checked in dark, light, 390 and 320 CSS pixels; WebView rendering, contrast audit, and the CI Android icon copy remain unverified |
+| Home-network presentation | CLIENT-059 to CLIENT-062 | 4 | 0 | Authenticated native UI and Windows/Android network detection remain unverified |
 
 **Traceability:** Android signing, ABI, versioning, and release workflow tests
 cite the approved EARS IDs. CLIENT-014 to CLIENT-022, CLIENT-034 to CLIENT-039,
@@ -132,7 +135,14 @@ builds passed on Linux with DBus, GTK, and WebKitGTK development libraries, and
 compilation relies on CI. These checks do not validate embedded webview
 behavior or Android cookie clearing.
 
-CLIENT-055–058 are cited by the manifest/cache tests, CIDR matcher, Tauri
+CLIENT-056 and CLIENT-058 are cited by `sites.test.js`, `sites.js`, and
+`portal.js`; CLIENT-055 and CLIENT-057 are cited in `style.css`, `index.html`,
+and `native-release.yaml`. App icons are regenerated with
+`npx tauri icon icon-source/icon.json` from `Portal.Client/src-tauri`, and the
+Android workflows copy `icons/android` into the generated project after
+`tauri android init`. All four remain `[ ]` pending native-target checks.
+
+CLIENT-059–062 are cited by the manifest/cache tests, CIDR matcher, Tauri
 command, and UI tests. The pre-rebase Linux native WebDriver check invoked the
 real Tauri network command; it did not exercise an authenticated catalog. The
 network module was cross-compiled for Windows and Android before the rebase,
@@ -169,7 +179,7 @@ but their network detection and native foreground behavior remain unverified.
 3. Verify the refreshed onboarding layout and keyboard/screen-reader behavior
    on native targets (CLIENT-027 and CLIENT-028).
 4. Verify home-network detection on Windows and Android and authenticated
-   presentation and foreground checks on native targets (CLIENT-055–058).
+   presentation and foreground checks on native targets (CLIENT-059–062).
 
 ### Nice to Have
 1. Review release packaging behavior on additional physical devices after the

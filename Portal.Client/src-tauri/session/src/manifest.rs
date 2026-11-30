@@ -57,7 +57,7 @@ pub struct SiteApp {
 }
 
 impl Manifest {
-    /// @spec CLIENT-019 CLIENT-055
+    /// @spec CLIENT-019 CLIENT-059
     pub fn parse(body: &[u8]) -> Result<Self, String> {
         let manifest: Manifest =
             serde_json::from_slice(body).map_err(|error| format!("Invalid manifest: {error}"))?;
@@ -184,7 +184,7 @@ mod tests {
         assert!(Manifest::parse(b"not json").is_err());
     }
 
-    // @spec CLIENT-055
+    // @spec CLIENT-059
     #[test]
     fn preserves_configured_and_empty_home_networks_and_accepts_older_manifests() {
         let mut document: serde_json::Value = serde_json::from_str(SAMPLE).unwrap();
@@ -202,7 +202,7 @@ mod tests {
         assert!(serde_json::to_value(older).unwrap().get("homeNetworkCidrs").is_none());
     }
 
-    // @spec CLIENT-055
+    // @spec CLIENT-059
     #[test]
     fn rejects_invalid_home_network_fields_instead_of_dropping_them() {
         let mut document: serde_json::Value = serde_json::from_str(SAMPLE).unwrap();

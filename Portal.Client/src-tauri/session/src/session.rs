@@ -762,7 +762,7 @@ mod tests {
         assert_eq!(manager.refresh(&offline_origin).await.status, SessionStatus::SignedOut);
     }
 
-    // @spec CLIENT-055
+    // @spec CLIENT-059
     #[tokio::test]
     async fn invalid_home_network_refresh_keeps_the_valid_cached_manifest() {
         let idp = mock_idp().await;

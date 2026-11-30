@@ -26,7 +26,7 @@ pub(crate) fn validate_ranges(ranges: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// @spec CLIENT-055 CLIENT-056
+/// @spec CLIENT-059 CLIENT-060
 pub fn matches_home_network(
     ranges: Option<&[String]>,
     addresses: &[IpAddr],
@@ -46,7 +46,7 @@ pub fn matches_home_network(
         .any(|address| networks.iter().any(|network| network.contains(address))))
 }
 
-/// @spec CLIENT-056 CLIENT-058
+/// @spec CLIENT-060 CLIENT-062
 pub fn home_network_status(ranges: Option<&[String]>) -> Result<bool, String> {
     let interfaces = NetworkInterface::show()
         .map_err(|error| format!("Could not inspect local network interfaces: {error}"))?;

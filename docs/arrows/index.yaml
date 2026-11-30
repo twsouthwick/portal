@@ -56,8 +56,8 @@ arrows:
     blocks: []
     blockedBy: []
     detail: native-client.md
-    next: Validate embedded-site behavior, platform back navigation, and home-network detection on desktop and Android; retain pending provider validation.
-    drift: CLIENT-030/CLIENT-041/CLIENT-048/CLIENT-049 have DOM navigation and mocked-host browser geometry checks; CLIENT-050–054 have host/UI and Android namespace tests, including insecure-issuer rejection and upstream Linux and Android x86_64 compilation before the namespace fix; CLIENT-055–058 have Rust and DOM coverage plus pre-rebase Linux Tauri IPC and Windows and Android network-module cross-compilation. Android builds after the namespace fix and Windows compilation rely on CI; embedded webview behavior, Android cookie clearing, Windows and Android network detection, authenticated native UI, provider, credential-store, viewport, and device safe-area coverage remain unverified.
+    next: Validate embedded-site behavior, platform back navigation, home-network detection, and the refreshed visual identity on native targets; retain pending provider validation.
+    drift: CLIENT-030/CLIENT-041/CLIENT-048/CLIENT-049 have DOM navigation and mocked-host browser geometry checks; CLIENT-050–053 have host/UI tests and Linux and Android x86_64 compilation before the namespace fix; CLIENT-054 has Android plugin namespace regression coverage; CLIENT-055–058 (visual identity, castle app icon) have DOM tests and mocked-host screenshots; CLIENT-059–062 have Rust and DOM coverage plus pre-rebase Linux Tauri IPC and Windows and Android network-module cross-compilation. Android builds after the namespace fix and Windows compilation rely on CI; embedded webview behavior, Android cookie clearing, WebView theme/contrast rendering, the Android icon copy step, Windows and Android network detection, authenticated native UI, provider, credential-store, viewport, and device safe-area coverage remain unverified.
   runtime-services:
     status: MAPPED
     parent: null

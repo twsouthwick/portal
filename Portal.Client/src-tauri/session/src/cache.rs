@@ -136,7 +136,7 @@ mod tests {
         }
     }
 
-    // @spec CLIENT-017 CLIENT-039 CLIENT-055
+    // @spec CLIENT-017 CLIENT-039 CLIENT-059
     #[test]
     fn round_trips_encrypted_cache_for_the_same_account() {
         let dir = tempfile::tempdir().unwrap();
