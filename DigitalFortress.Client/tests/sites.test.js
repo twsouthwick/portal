@@ -69,6 +69,15 @@ async function catalogPage(manifest, {
     elements[id].hidden = /\bhidden\b/.test(tag ?? '');
   }
   const calls = [];
+  let nextRevision = 0;
+  const withRevision = result => {
+    if (!result || typeof result !== 'object') return result;
+    if (Number.isSafeInteger(result.revision)) {
+      nextRevision = Math.max(nextRevision, result.revision);
+      return result;
+    }
+    return { ...result, revision: ++nextRevision };
+  };
   let currentManifest = manifest;
   const entries = [null];
   let entryIndex = 0;
@@ -96,12 +105,12 @@ async function catalogPage(manifest, {
     clearInterval(id) { timers.delete(id); },
     __TAURI__: { core: { invoke: async (command, args) => {
     calls.push({ command, args });
-    if (Object.hasOwn(commands, command)) return commands[command](args);
+    if (Object.hasOwn(commands, command)) return withRevision(await commands[command](args));
     if (command === 'saved_digital_fortress_url') return null;
     if (command === 'saved_digital_fortress_version') return null;
     if (command === 'app_version') return '1.2.3';
     if (command === 'platform') return 'android';
-    if (command === 'sign_out') return { status: 'signedOut', manifest: null };
+    if (command === 'sign_out') return withRevision({ status: 'signedOut', manifest: null });
     if (command === 'open_site_in_app') return undefined;
     if (command === 'home_network_status') {
       networkRequests.push(args);
@@ -109,7 +118,7 @@ async function catalogPage(manifest, {
       return typeof homeNetwork === 'function' ? homeNetwork(args) : homeNetwork;
     }
     if (command === 'session_startup' || command === 'refresh_manifest') {
-      return { status: 'upToDate', manifest: currentManifest };
+      return withRevision({ status: 'upToDate', manifest: currentManifest });
     }
     throw new Error(`Unexpected command: ${command}`);
   } }, event: { listen: async (name, handler) => { hostListeners[name] = handler; return () => {}; } } } };
@@ -142,6 +151,7 @@ async function catalogPage(manifest, {
     elements, nodes, calls, startup, storage, showDigitalFortress: window.digitalFortressApp.showDigitalFortress,
     get activeElement() { return activeElement; },
     setManifest(value) { currentManifest = value; },
+    setCommand(name, handler) { commands[name] = handler; },
     setHomeNetwork(value) { homeNetwork = value; },
     async emit(name, payload) { hostListeners[name]?.({ payload }); await settle(); },
     get networkRequests() { return networkRequests; },
@@ -1000,7 +1010,7 @@ it('describes server unavailability and live reconnection', () => {
 });
 
 // @spec CLIENT-079 CLIENT-080 CLIENT-082 CLIENT-083
-it('applies live catalog views, hides an unavailable catalog, and keeps only valid navigation', async () => {
+it('applies newer live catalog views, hides unavailable catalogs, and keeps only valid navigation', async () => {
   const media = site('media', ['Entertainment']);
   const books = site('books', ['Entertainment']);
   const page = await catalogPage({ name: 'Home', sites: [media, books] });
@@ -1014,21 +1024,21 @@ it('applies live catalog views, hides an unavailable catalog, and keeps only val
   await page.emit('session-connection', 'connected');
   assert.doesNotMatch(page.elements['refresh-status'].textContent, /Reconnecting/);
 
-  await page.emit('session-view', { status: 'upToDate', manifest: { name: 'Home', sites: [media, books, site('new', ['Tools'])] } });
+  await page.emit('session-view', { revision: 100, status: 'upToDate', manifest: { name: 'Home', sites: [media, books, site('new', ['Tools'])] } });
   assert.equal(page.elements['site-details'].hidden, false, 'open details survive an unrelated addition');
 
-  await page.emit('session-view', { status: 'upToDate', manifest: { name: 'Home', sites: [books] } });
+  await page.emit('session-view', { revision: 101, status: 'upToDate', manifest: { name: 'Home', sites: [books] } });
   assert.equal(page.elements['site-details'].hidden, true, 'details close when the site is removed');
   assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['books']);
 
-  await page.emit('session-view', { status: 'unavailable', manifest: null });
+  await page.emit('session-view', { revision: 102, status: 'unavailable', manifest: null });
   assert.equal(page.elements['refresh-status'].textContent, 'Server unavailable');
   assert.deepEqual(groups.querySelectorAll('.site-card'), []);
   assert.deepEqual(groups.querySelectorAll('.category-card'), []);
   assert.match(groups.textContent, /temporarily unavailable/);
   assert.equal(page.elements['refresh-button'].disabled, false, 'manual refresh stays available');
 
-  await page.emit('session-view', { status: 'upToDate', manifest: { name: 'Home', sites: [media] } });
+  await page.emit('session-view', { revision: 103, status: 'upToDate', manifest: { name: 'Home', sites: [media] } });
   assert.deepEqual(groups.querySelectorAll('.category-card').map(card => card.dataset.category), ['Entertainment']);
 });
 
@@ -1037,7 +1047,24 @@ it('ignores live views after sign-out', async () => {
   const page = await catalogPage({ name: 'Home', sites: [site('media', ['Entertainment'])] });
   await page.elements['signout-button'].click();
   await settle();
-  await page.emit('session-view', { status: 'upToDate', manifest: { name: 'Home', sites: [site('media', ['Entertainment'])] } });
+  await page.emit('session-view', { revision: 100, status: 'upToDate', manifest: { name: 'Home', sites: [site('media', ['Entertainment'])] } });
   assert.equal(page.elements['signin-panel'].hidden, false);
   assert.equal(page.elements['sites-panel'].hidden, true);
+});
+
+// @spec CLIENT-084
+it('ignores a delayed refresh response older than a pushed unavailable view', async () => {
+  const page = await catalogPage({ name: 'Home', sites: [site('media', ['Entertainment'])] });
+  let resolveRefresh;
+  page.setCommand('refresh_manifest', () => new Promise(resolve => { resolveRefresh = resolve; }));
+  const refresh = page.elements['refresh-button'].click();
+  await settle();
+
+  await page.emit('session-view', { revision: 100, status: 'unavailable', manifest: null });
+  resolveRefresh({ revision: 99, status: 'upToDate', manifest: { name: 'Stale', sites: [site('stale')] } });
+  await refresh;
+
+  assert.equal(page.elements['refresh-status'].textContent, 'Server unavailable');
+  assert.match(page.elements['site-groups'].textContent, /temporarily unavailable/);
+  assert.deepEqual(page.elements['site-groups'].querySelectorAll('.site-card'), []);
 });

@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use reqwest::Client;
@@ -42,9 +43,12 @@ pub(crate) enum LiveToken {
 }
 
 /// What the UI shows for the saved Digital Fortress.
+/// @spec CLIENT-084
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionView {
+    /// Host-issued ordering guard shared by command responses and live events.
+    pub revision: u64,
     pub status: SessionStatus,
     pub manifest: Option<Manifest>,
     /// Unix seconds of the last successful refresh.
@@ -88,6 +92,7 @@ pub struct SessionManager {
     data_dir: PathBuf,
     store: Arc<dyn CredentialStore>,
     state: Mutex<State>,
+    view_revision: AtomicU64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,15 +113,33 @@ impl SessionManager {
         data_dir: PathBuf,
         store: Arc<dyn CredentialStore>,
     ) -> Self {
-        Self { http, policy, data_dir, store, state: Mutex::new(State::default()) }
+        Self {
+            http,
+            policy,
+            data_dir,
+            store,
+            state: Mutex::new(State::default()),
+            view_revision: AtomicU64::new(0),
+        }
     }
 
-    fn signed_out(warning: Option<String>) -> SessionView {
-        SessionView { status: SessionStatus::SignedOut, manifest: None, refreshed_at: None, warning }
+    fn signed_out(&self, warning: Option<String>) -> SessionView {
+        SessionView {
+            revision: self.next_view_revision(),
+            status: SessionStatus::SignedOut,
+            manifest: None,
+            refreshed_at: None,
+            warning,
+        }
+    }
+
+    fn next_view_revision(&self) -> u64 {
+        self.view_revision.fetch_add(1, Ordering::Relaxed) + 1
     }
 
     fn view(&self, active: &Active, status: SessionStatus, cache: Option<CachedManifest>) -> SessionView {
         SessionView {
+            revision: self.next_view_revision(),
             status,
             refreshed_at: cache.as_ref().map(|c| c.refreshed_at),
             manifest: cache.map(|c| c.manifest),
@@ -195,6 +218,24 @@ impl SessionManager {
         Some(self.invalidate_active(active))
     }
 
+    /// Requires a new sign-in after the stream rejects its one refreshed token.
+    /// @spec CLIENT-080
+    pub async fn require_sign_in_if_current(
+        &self,
+        origin: &DigitalFortressOrigin,
+        generation: u64,
+    ) -> Option<SessionView> {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        if !Self::is_current(&state, origin, generation) {
+            return None;
+        }
+        let active = state.active.as_mut().expect("active session");
+        active.access_token = None;
+        let cache = self.read(active);
+        Some(self.view(active, SessionStatus::SignInRequired, cache))
+    }
+
     /// Obtains a token for the live stream; the state lock is held only for this call.
     /// @spec CLIENT-078 CLIENT-080
     pub(crate) async fn live_token(
@@ -243,7 +284,7 @@ impl SessionManager {
             Some(active) if active.stored.account.origin == origin.as_str() => {
                 self.view(active, SessionStatus::Refreshing, self.read(active))
             }
-            _ => Self::signed_out(None),
+            _ => self.signed_out(None),
         }
     }
 
@@ -324,10 +365,10 @@ impl SessionManager {
     /// @spec CLIENT-016 CLIENT-018 CLIENT-019 CLIENT-020 CLIENT-047 CLIENT-082
     async fn refresh_locked(&self, state: &mut State, origin: &DigitalFortressOrigin) -> SessionView {
         let Some(active) = state.active.as_ref() else {
-            return Self::signed_out(None);
+            return self.signed_out(None);
         };
         if active.stored.account.origin != origin.as_str() {
-            return Self::signed_out(None);
+            return self.signed_out(None);
         }
         let mut cache = self.read(active);
         let mut retried_unauthorized = false;
@@ -610,7 +651,7 @@ impl SessionManager {
         {
             warning = Some(error.to_string());
         }
-        Ok(Self::signed_out(warning))
+        Ok(self.signed_out(warning))
     }
 }
 
@@ -765,6 +806,21 @@ mod tests {
         assert_eq!(stored.account.issuer, idp.issuer());
         assert_eq!(stored.account.origin, digital_fortress.server.origin().as_str());
         assert_eq!(stored.refresh_token.as_deref(), Some("refresh-1"));
+    }
+
+    // @spec CLIENT-084
+    #[tokio::test]
+    async fn session_views_have_increasing_revisions() {
+        let idp = mock_idp().await;
+        let digital_fortress = digital_fortress(&idp, vec![]).await;
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = digital_fortress.server.origin();
+
+        let startup = manager.startup(&origin).await;
+        let refresh = manager.refresh(&origin).await;
+
+        assert!(refresh.revision > startup.revision);
     }
 
     // @spec CLIENT-050 CLIENT-063
@@ -1055,6 +1111,56 @@ mod tests {
         assert!(views.last().is_some_and(|view| view.manifest.is_none()));
         assert!(!crate::cache::cache_path(dir.path(), &account).exists());
         assert!(store.load().unwrap().is_some(), "unavailability retains credentials");
+    }
+
+    // @spec CLIENT-080
+    #[tokio::test]
+    async fn second_live_stream_unauthorized_publishes_sign_in_required_and_stops() {
+        use crate::live::{LiveConnection, LiveUpdate, live_client, run_live_updates};
+
+        let idp = mock_idp().await;
+        let digital_fortress = digital_fortress(&idp, vec![]).await;
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = digital_fortress.server.origin();
+        sign_in(&manager, &origin).await;
+        digital_fortress.changes.lock().unwrap().extend([
+            (401, vec![], String::new()),
+            (401, vec![], String::new()),
+            sse("event: changed\ndata: changed\n\n"),
+        ]);
+        let generation = manager.live_generation(&origin).await.unwrap();
+        let updates = Arc::new(StdMutex::new(Vec::new()));
+        let published = updates.clone();
+
+        let _ = tokio::time::timeout(
+            Duration::from_millis(500),
+            run_live_updates(
+                &manager,
+                &live_client().unwrap(),
+                &origin,
+                generation,
+                live_options(),
+                move |update| published.lock().unwrap().push(update),
+            ),
+        )
+        .await;
+
+        let changes = digital_fortress.change_requests();
+        assert_eq!(
+            changes.len(),
+            2,
+            "subscription stops instead of retrying unauthorized requests"
+        );
+        let updates = updates.lock().unwrap();
+        assert!(updates.iter().any(|update| matches!(
+            update,
+            LiveUpdate::View(SessionView {
+                status: SessionStatus::SignInRequired,
+                ..
+            })
+        )));
+        assert!(updates.contains(&LiveUpdate::Connection(LiveConnection::Stopped)));
     }
 
     // @spec CLIENT-081

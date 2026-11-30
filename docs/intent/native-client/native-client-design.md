@@ -477,11 +477,20 @@ bounded; heartbeats do not cause manifest requests.
 An initial/changed notification invokes the existing conditional manifest
 refresh and publishes the resulting `SessionView` to the frontend. Reconnects
 also revalidate the manifest, renew expiring tokens, and use bounded backoff.
-Burst notifications are coalesced, and the long-lived stream does not hold the
-session-state mutex. Sign-out, account/origin changes, and shutdown cancel the
-subscription; an account/session generation rejects late events and refresh
-results. The frontend retains valid category/details navigation and existing
-manual Refresh behavior.
+Burst notifications are coalesced with a fixed maximum delay measured from the
+first pending invalidation, and the long-lived stream does not hold the
+session-state mutex. A stream `401` causes one token refresh and retry; if the
+retry is also unauthorized, the host publishes a sign-in-required view and
+stops that subscription. Sign-out, account/origin changes, and shutdown cancel
+the subscription; an account/session generation rejects late events and
+refresh results.
+
+Every host-produced `SessionView` includes a monotonically increasing revision
+for the lifetime of the host session manager. Command responses and pushed
+events use this same sequence. The frontend ignores a view whose revision is
+not newer than the latest applied view, preventing a delayed command response
+from restoring data invalidated by a later push. The frontend retains valid
+category/details navigation and existing manual Refresh behavior.
 
 A confirmed server `unavailable` notification or manifest 503 hides the current
 catalog, invalidates the account's in-memory and encrypted manifest cache, and

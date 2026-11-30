@@ -141,6 +141,13 @@ catalog clears previously displayed site data and launch actions rather than
 leaving stale sites interactive; a recovery notification restores the filtered
 catalog. The owner approved this design, and it is implemented.
 
+An open usage dialog is also closed on any catalog change. The dialog is
+rendered outside the `SiteProvider` subtree, so it cannot safely inherit the
+newly filtered catalog; closing it prevents stale instructions or launch
+actions from surviving removal, authorization changes, availability changes,
+or synchronization failure. The user can reopen the guide from the refreshed
+catalog.
+
 ## Decisions & Alternatives
 
 | Decision | Current approach | Alternatives considered | Rationale |

@@ -1,6 +1,7 @@
 //! Live catalog updates from the authenticated `/api/manifest/changes` SSE stream.
 
 use std::time::Duration;
+use tokio::time::Instant;
 
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{Client, StatusCode, redirect};
@@ -162,6 +163,18 @@ async fn connect(
     if is_event_stream { Connect::Stream(response) } else { Connect::Failed }
 }
 
+// @spec CLIENT-079
+fn queue_changed(
+    pending: &mut Option<ChangeEvent>,
+    flush_deadline: &mut Option<Instant>,
+    coalesce: Duration,
+) {
+    if pending.is_none() {
+        *flush_deadline = Some(Instant::now() + coalesce);
+    }
+    *pending = Some(ChangeEvent::Changed);
+}
+
 /// Applies the latest notification of a burst; `false` means the session is no longer current.
 async fn apply(
     manager: &SessionManager,
@@ -198,12 +211,16 @@ async fn listen(
 ) -> StreamEnd {
     let mut parser = SseParser::default();
     let mut pending: Option<ChangeEvent> = None;
+    let mut flush_deadline: Option<Instant> = None;
     loop {
-        let wait = if pending.is_some() { options.coalesce } else { options.read_timeout };
+        let wait = flush_deadline
+            .map(|deadline| deadline.saturating_duration_since(Instant::now()))
+            .unwrap_or(options.read_timeout);
         let chunk = tokio::time::timeout(wait, response.chunk()).await;
         let bytes = match chunk {
             Err(_) if pending.is_some() => {
                 let event = pending.take().expect("pending event");
+                flush_deadline = None;
                 if !apply(manager, origin, generation, event, publish).await {
                     return StreamEnd::Stale;
                 }
@@ -224,11 +241,12 @@ async fn listen(
                 for event in events {
                     if event == ChangeEvent::Unavailable {
                         pending = None;
+                        flush_deadline = None;
                         if !apply(manager, origin, generation, event, publish).await {
                             return StreamEnd::Stale;
                         }
                     } else {
-                        pending = Some(event);
+                        queue_changed(&mut pending, &mut flush_deadline, options.coalesce);
                     }
                 }
             }
@@ -288,8 +306,15 @@ pub async fn run_live_updates(
                 continue;
             }
             Connect::Unauthorized => {
-                retried_unauthorized = false;
-                force_token = true;
+                let Some(view) = manager
+                    .require_sign_in_if_current(origin, generation)
+                    .await
+                else {
+                    return;
+                };
+                publish(LiveUpdate::View(view));
+                publish(LiveUpdate::Connection(LiveConnection::Stopped));
+                return;
             }
             Connect::Unavailable => {
                 if !apply(manager, origin, generation, ChangeEvent::Unavailable, &publish).await {
@@ -307,6 +332,27 @@ pub async fn run_live_updates(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // @spec CLIENT-079
+    #[tokio::test]
+    async fn repeated_changes_do_not_extend_the_first_flush_deadline() {
+        let mut pending = None;
+        let mut flush_deadline = None;
+        queue_changed(
+            &mut pending,
+            &mut flush_deadline,
+            Duration::from_millis(100),
+        );
+        let first_deadline = flush_deadline;
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        queue_changed(
+            &mut pending,
+            &mut flush_deadline,
+            Duration::from_millis(100),
+        );
+        assert_eq!(flush_deadline, first_deadline);
+        assert_eq!(pending, Some(ChangeEvent::Changed));
+    }
 
     // @spec CLIENT-079
     #[test]

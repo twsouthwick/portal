@@ -5,12 +5,12 @@ launch behavior in the web Digital Fortress.
 
 ## Status
 
-**MAPPED** — first reconstructed 2026-11-27. Nineteen EARS requirements describe
+**MAPPED** — first reconstructed 2026-11-27. Twenty EARS requirements describe
 current UI behavior, including the version footer (UX-012); several have no direct component or browser tests.
 The owner approved category-first browsing and always-visible footers on
 2026-11-28; updated UX-012 and new UX-013 are implemented.
-The owner approved live catalog presentation on 2026-11-30; UX-018–020 are
-implemented in `SiteProvider.razor` with renderer tests.
+The owner approved live catalog presentation on 2026-11-30; UX-018–021 are
+implemented in `SiteProvider.razor` and `UsageModal.razor` with renderer tests.
 Owner-approved offline cards and the persisted, default-off Hide offline apps
 switch (UX-015–016) are implemented with rendering and event regressions.
 
@@ -23,7 +23,7 @@ switch (UX-015–016) are implemented with rendering and event regressions.
 - `docs/intent/digital-fortress-experience/digital-fortress-experience-design.md`
 
 ### EARS
-- `docs/intent/digital-fortress-experience/digital-fortress-experience-specs.md` — 19 specs
+- `docs/intent/digital-fortress-experience/digital-fortress-experience-specs.md` — 20 specs
 
 ### Tests
 - `DigitalFortress.Web.Tests/DigitalFortressExperienceTests.cs` — static component rendering
@@ -32,7 +32,8 @@ switch (UX-015–016) are implemented with rendering and event regressions.
   rendering, selection/Back, and filtered membership events (UX-013), the brand
   mark and anonymously served icon/manifest assets (UX-014), and offline cards,
   card and usage-modal launch controls, toolbar placement, and filter
-  persistence and restoration (UX-015–016).
+  persistence and restoration (UX-015–016), and live catalog invalidation of
+  open usage dialogs (UX-021).
 - No browser automation tests cover viewport sizing or computed layout.
 - Related server test: `DigitalFortress.Web.Tests/AuthenticationTests.cs`
 
@@ -61,7 +62,7 @@ abstraction; TypeScript launch, detection, and storage modules.
 | Version footer | UX-012 | 1 | 0 | Browser geometry checked; main-layout rendering, automated viewport, and device safe-area coverage remain missing |
 | Brand mark and icons | UX-014 | 1 | 0 | Component render and HTTP asset tests (link tags, SVG identity with client source, PNG sizes, manifest); main-layout header mark and device home-screen rendering not verified |
 | Category-first navigation | UX-013 | 1 | 0 | Rendering and event regressions cover categories, counts, selection/Back, and filtered membership; actual browser focus verification remains pending |
-| Live catalog presentation | UX-018, UX-019, UX-020 | 3 | 0 | Renderer tests cover live update, role reapplication, navigation retention, and unavailable/recovery states; real browser circuits unverified |
+| Live catalog presentation | UX-018, UX-019, UX-020, UX-021 | 4 | 0 | Renderer tests cover live update, role reapplication, navigation retention, unavailable/recovery states, and closing open usage dialogs; real browser circuits unverified |
 | Offline cards and persisted filtering | UX-015, UX-016 | 2 | 0 | Rendering and event regressions and local browser layout checks pass; physical keyboard focus remains unverified |
 
 **Traceability:** Layout entry points cite UX-009–011; the component rendering

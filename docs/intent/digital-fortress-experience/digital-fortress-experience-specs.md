@@ -27,6 +27,7 @@ Owner-approved design, 2026-11-30; requirements are implemented.
 - [x] **UX-018** When `SiteProvider` initializes, it shall subscribe to the composed provider with `ChangeToken.OnChange` before its initial catalog read; later notifications shall refresh the catalog on the Blazor renderer without page reloads, polling, or repeated browser detection, and disposal shall remove the subscription.
 - [x] **UX-019** When a new catalog is available, the web experience shall reapply the current principal's role rules, private-browser filtering, and platform app filtering, retain valid search/category selection, and return invalid category navigation to a valid parent.
 - [x] **UX-020** While the catalog is initially loading, the web experience shall show an explicit loading state; when synchronization becomes unavailable, it shall show an explicit unavailable state and remove previously displayed catalog data and launch actions; a recovery notification shall restore the current filtered catalog without a page reload.
+- [x] **UX-021** When the catalog changes while a usage dialog is open, the dialog shall close before stale usage instructions or launch actions remain available; this shall apply to catalog updates and synchronization unavailability.
 
 ### Offline apps (owner-approved 2026-11-30)
 

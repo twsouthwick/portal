@@ -65,6 +65,7 @@ public sealed class DigitalFortressExperienceTests
         services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         services.AddSingleton<IMarkdownConverter, TestMarkdownConverter>();
+        services.AddSingleton<IDigitalFortressProvider>(new LiveProvider());
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>());
 
@@ -88,6 +89,45 @@ public sealed class DigitalFortressExperienceTests
         Assert.Contains("Open Player", html);
         Assert.Equal(2, Regex.Matches(html, "<(?:button|fluent-button)\\s").Count);
         Assert.Equal(disabledLaunches, Regex.Matches(html, "<(?:button|fluent-button)[^>]*disabled").Count);
+    }
+
+    // @spec UX-021
+    [Fact]
+    public async Task UsageModal_ClosesAndHidesContentWhenCatalogChanges()
+    {
+        var liveProvider = new LiveProvider();
+        RenderableUsageModal.ResetClosed();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddFluentUIComponents();
+        services.AddClientBrowserSession();
+        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
+        services.AddSingleton<NavigationManager, TestNavigationManager>();
+        services.AddSingleton<IMarkdownConverter, TestMarkdownConverter>();
+        services.AddSingleton<IDigitalFortressProvider>(liveProvider);
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>());
+
+        var root = await renderer.Dispatcher.InvokeAsync(() => renderer.RenderComponentAsync<RenderableUsageModal>(
+            ParameterView.FromDictionary(new Dictionary<string, object?>
+            {
+                [nameof(UsageModal.Content)] = new SiteInfo
+                {
+                    Id = "app", Name = "App", UsageInstructions = "Stale guide",
+                    Apps = [new SiteApp { Name = "Player", Scheme = "player://", StoreId = "id" }]
+                }
+            })));
+        var initialHtml = await renderer.Dispatcher.InvokeAsync(root.ToHtmlString);
+        Assert.Contains("Stale guide", initialHtml);
+
+        liveProvider.Update(new SiteInfo { Id = "app", Name = "Updated app" });
+        await Task.Delay(20);
+
+        var updatedHtml = await renderer.Dispatcher.InvokeAsync(root.ToHtmlString);
+        Assert.DoesNotContain("Stale guide", updatedHtml);
+        Assert.DoesNotContain("Open Player", updatedHtml);
+        Assert.True(RenderableUsageModal.Closed);
     }
 
     // @spec UX-016
@@ -337,8 +377,18 @@ public sealed class DigitalFortressExperienceTests
 
     private sealed class RenderableUsageModal : UsageModal
     {
+        public static bool Closed { get; private set; }
+
+        public static void ResetClosed() => Closed = false;
+
         // The real dialog host normally supplies the dialog instance.
         protected override Task OnInitializedAsync() => Task.CompletedTask;
+
+        protected override Task CloseDialogAsync()
+        {
+            Closed = true;
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class NoJavaScriptRuntime : IJSRuntime

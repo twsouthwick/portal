@@ -1,31 +1,69 @@
 @inherits FluentDialogInstance
+@implements IDisposable
+@using Microsoft.Extensions.Primitives
 @inject IMarkdownConverter MarkdownConverter
+@inject IDigitalFortressProvider DigitalFortressProvider
 
-<FluentDialogBody>
-    <TitleTemplate>
-        <FluentStack Orientation="Orientation.Horizontal" VerticalAlignment="VerticalAlignment.Center" HorizontalGap="12">
-            <div class="usage-modal-icon" style="font-size: 2rem;">
-                <i class="@Content.Icon"></i>
-            </div>
-            <FluentStack Orientation="Orientation.Vertical">
-                <FluentLabel Typo="Typography.H4">@Content.Name</FluentLabel>
-                <FluentLabel Typo="Typography.Body" Style="color: var(--text-secondary);">@Content.Description</FluentLabel>
+@if (!_catalogChanged)
+{
+    <FluentDialogBody>
+        <TitleTemplate>
+            <FluentStack Orientation="Orientation.Horizontal" VerticalAlignment="VerticalAlignment.Center" HorizontalGap="12">
+                <div class="usage-modal-icon" style="font-size: 2rem;">
+                    <i class="@Content.Icon"></i>
+                </div>
+                <FluentStack Orientation="Orientation.Vertical">
+                    <FluentLabel Typo="Typography.H4">@Content.Name</FluentLabel>
+                    <FluentLabel Typo="Typography.Body" Style="color: var(--text-secondary);">@Content.Description</FluentLabel>
+                </FluentStack>
             </FluentStack>
-        </FluentStack>
-    </TitleTemplate>
-    <ChildContent>
-        <MarkdownSection HtmlContent="@GetMarkup()" />
-        @* @spec UX-015 *@
-        <SiteLinks Site="@Content" IsDisabled="@(!Content.IsAvailable)" />
-    </ChildContent>
-</FluentDialogBody>
+        </TitleTemplate>
+        <ChildContent>
+            <MarkdownSection HtmlContent="@GetMarkup()" />
+            @* @spec UX-015 *@
+            <SiteLinks Site="@Content" IsDisabled="@(!Content.IsAvailable)" />
+        </ChildContent>
+    </FluentDialogBody>
+}
 
 @code {
     [Parameter]
     public SiteInfo Content { get; set; } = default!;
 
+    private IDisposable? _subscription;
+    private bool _catalogChanged;
+    private bool _disposed;
+
+    // @spec UX-021
+    protected override void OnInitialized()
+    {
+        _subscription = ChangeToken.OnChange(
+            DigitalFortressProvider.GetChangeToken,
+            () => _ = InvokeAsync(CloseAfterCatalogChangeAsync));
+    }
+
     protected override Task OnActionClickedAsync(bool primary) =>
         primary ? DialogInstance.CloseAsync() : DialogInstance.CancelAsync();
+
+    private async Task CloseAfterCatalogChangeAsync()
+    {
+        if (_disposed || _catalogChanged)
+        {
+            return;
+        }
+
+        _catalogChanged = true;
+        StateHasChanged();
+        await CloseDialogAsync();
+    }
+
+    protected virtual Task CloseDialogAsync() => DialogInstance.CancelAsync();
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _subscription?.Dispose();
+    }
 
     private MarkupString GetMarkup()
     {

@@ -46,6 +46,7 @@ let networkTimer = null;
 let networkSequence = 0;
 let liveConnection = null;
 let hideOffline = false;
+let latestViewRevision = -1;
 
 /** Records a navigation step so platform back (Android's WebView `goBack`) returns to it. */
 function pushStep(step) {
@@ -67,9 +68,19 @@ function rangesKey(manifest) {
   return JSON.stringify(ranges?.length ? ranges : null);
 }
 
+/** @spec CLIENT-084 */
 function setView(next) {
+  if (!Number.isSafeInteger(next?.revision) || next.revision <= latestViewRevision) return false;
+  latestViewRevision = next.revision;
   networkSequence++;
   if (rangesKey(view?.manifest) !== rangesKey(next?.manifest)) homeNetwork = false;
+  view = next;
+  return true;
+}
+
+function setLocalView(next) {
+  networkSequence++;
+  homeNetwork = false;
   view = next;
 }
 
@@ -369,14 +380,16 @@ function render() {
 }
 
 async function refresh() {
+  const startingRevision = view?.revision;
   view = { ...view, status: 'refreshing' };
   render();
   try {
-    setView(await invoke('refresh_manifest'));
-    showBanner(view.warning, { state: 'warn' });
+    if (setView(await invoke('refresh_manifest'))) showBanner(view.warning, { state: 'warn' });
   } catch (error) {
-    view = { ...view, status: 'failed' };
-    showBanner(String(error), { state: 'error' });
+    if (view?.revision === startingRevision) {
+      view = { ...view, status: 'failed' };
+      showBanner(String(error), { state: 'error' });
+    }
   }
   render();
   await startNetworkChecks();
@@ -431,7 +444,7 @@ async function showDigitalFortress(origin, { autoSignIn = false } = {}) {
   try {
     setView(await invoke('session_startup'));
   } catch (error) {
-    setView({ status: 'signedOut', manifest: null, refreshedAt: null, warning: String(error) });
+    setLocalView({ status: 'signedOut', manifest: null, refreshedAt: null, warning: String(error) });
   }
   addressFromDigitalFortress = false;
   discardSteps(0);
@@ -522,7 +535,7 @@ document.addEventListener('keydown', event => {
  * @spec CLIENT-079 CLIENT-082 CLIENT-083 */
 function applyLiveView(next) {
   if (view === null || view.status === 'signedOut' || !next) return;
-  setView(next);
+  if (!setView(next)) return;
   if (digitalFortressView.hidden) return;
   render();
   if (next.warning) showBanner(next.warning, { state: 'warn' });
