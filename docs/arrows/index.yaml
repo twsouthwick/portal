@@ -1,5 +1,5 @@
 schema_version: 2
-last_updated: 2026-11-28
+last_updated: 2026-11-29
 
 taxonomy:
   portal:
@@ -56,8 +56,8 @@ arrows:
     blocks: []
     blockedBy: []
     detail: native-client.md
-    next: Validate category navigation and always-visible footer on native targets; retain pending native/provider validation.
-    drift: CLIENT-030/CLIENT-041/CLIENT-048 are implemented with DOM regression and mocked-host browser geometry checks; provider, credential-store, native UI, automated viewport, and device safe-area coverage remain unverified.
+    next: Validate category navigation, Android platform back, and always-visible footer on native targets; retain pending native/provider validation.
+    drift: CLIENT-030/CLIENT-041/CLIENT-048/CLIENT-049 are implemented with DOM regression and mocked-host browser geometry checks; provider, credential-store, native UI, automated viewport, and device safe-area coverage remain unverified.
   runtime-services:
     status: MAPPED
     parent: null

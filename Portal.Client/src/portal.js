@@ -33,6 +33,24 @@ let selectedCategory = null;
 let openSiteId = null;
 let signingIn = false;
 let lastCard = null;
+let navDepth = 0;
+let ignoredPops = 0;
+let addressFromPortal = false;
+
+/** Records a navigation step so platform back (Android's WebView `goBack`) returns to it. */
+function pushStep(step) {
+  navDepth++;
+  window.history.pushState({ step, depth: navDepth, category: selectedCategory, siteId: openSiteId }, '');
+}
+
+/** Drops history entries for steps that no longer exist without re-applying them. */
+function discardSteps(depth) {
+  if (navDepth <= depth) return;
+  const delta = depth - navDepth;
+  navDepth = depth;
+  ignoredPops++;
+  window.history.go(delta);
+}
 
 /** Builds an element using text content only; markup never comes from manifest strings here. */
 function h(tag, props = {}, ...children) {
@@ -126,16 +144,22 @@ function renderGrid() {
   );
 }
 
-/** @spec CLIENT-048 */
+/** @spec CLIENT-048 CLIENT-049 */
 function showCategory(category) {
   selectedCategory = category;
   openSiteId = null;
   renderGrid();
+  pushStep('category');
   $('categories-back').focus();
   resetScroll();
 }
 
 function hideCategory() {
+  closeCategory();
+  discardSteps(navDepth - 1);
+}
+
+function closeCategory() {
   const category = selectedCategory;
   selectedCategory = null;
   renderGrid();
@@ -202,6 +226,7 @@ function showDetails(siteId, card) {
   openSiteId = siteId;
   lastCard = card;
   if (renderDetails()) {
+    pushStep('details');
     siteGroups.hidden = true;
     $('details-back').focus();
     resetScroll();
@@ -209,6 +234,11 @@ function showDetails(siteId, card) {
 }
 
 function hideDetails() {
+  closeDetails();
+  discardSteps(navDepth - 1);
+}
+
+function closeDetails() {
   openSiteId = null;
   detailsPanel.hidden = true;
   siteGroups.hidden = false;
@@ -224,7 +254,12 @@ function render() {
   signinTitle.textContent = view.status === 'signInRequired' ? 'Sign in again' : 'Sign in to continue';
   signinButton.disabled = signingIn;
   changeAddress.disabled = signingIn;
-  if (showSignin) return;
+  if (showSignin) {
+    selectedCategory = null;
+    openSiteId = null;
+    discardSteps(addressFromPortal ? 1 : 0);
+    return;
+  }
   renderHeader();
   const previousCategory = selectedCategory;
   const previousSite = openSiteId;
@@ -232,6 +267,7 @@ function render() {
   const detailsOpen = openSiteId !== null && renderDetails();
   siteGroups.hidden = detailsOpen;
   if (!detailsOpen) detailsPanel.hidden = true;
+  discardSteps((selectedCategory !== null ? 1 : 0) + (detailsOpen ? 1 : 0));
   if (previousSite !== openSiteId || previousCategory !== selectedCategory) {
     if (selectedCategory !== null) $('categories-back')?.focus();
     else siteGroups.querySelectorAll('.category-card')[0]?.focus();
@@ -286,6 +322,8 @@ async function signOut() {
 /** @spec CLIENT-018 */
 async function showPortal(origin) {
   if (!invoke) return;
+  addressFromPortal = false;
+  discardSteps(0);
   onboardingView.hidden = true;
   portalView.hidden = false;
   signinOrigin.textContent = origin;
@@ -309,7 +347,29 @@ changeAddress.addEventListener('click', () => {
   if (signingIn) return;
   portalView.hidden = true;
   onboardingView.hidden = false;
+  addressFromPortal = true;
+  pushStep('address');
   $('portal-url')?.focus();
+});
+
+function closeAddress() {
+  addressFromPortal = false;
+  onboardingView.hidden = true;
+  portalView.hidden = false;
+  changeAddress.focus();
+}
+
+/** @spec CLIENT-049 */
+window.addEventListener('popstate', event => {
+  if (ignoredPops > 0) {
+    ignoredPops--;
+    return;
+  }
+  const state = event.state;
+  navDepth = state?.depth ?? 0;
+  if (addressFromPortal && state?.step !== 'address') closeAddress();
+  if (openSiteId !== null && (state?.siteId ?? null) === null) closeDetails();
+  if (selectedCategory !== null && (state?.category ?? null) === null) closeCategory();
 });
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !detailsPanel.hidden) hideDetails();
