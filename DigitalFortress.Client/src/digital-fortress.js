@@ -41,6 +41,7 @@ let addressFromDigitalFortress = false;
 let homeNetwork = false;
 let networkTimer = null;
 let networkSequence = 0;
+let liveConnection = null;
 
 /** Records a navigation step so platform back (Android's WebView `goBack`) returns to it. */
 function pushStep(step) {
@@ -158,7 +159,7 @@ function renderHeader() {
   manifestName.textContent = manifest?.name || 'Your Digital Fortress';
   manifestDescription.textContent = manifest?.description ?? '';
   manifestDescription.hidden = !manifest?.description;
-  const line = statusLine(view);
+  const line = statusLine(view, undefined, liveConnection);
   refreshStatus.textContent = line.text;
   refreshStatus.dataset.state = line.state;
   refreshButton.disabled = view.status === 'refreshing' || signingIn;
@@ -170,7 +171,7 @@ function visibleSites() {
   return (view?.manifest?.sites ?? []).filter(site => !site.isInternal || homeNetwork);
 }
 
-/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 */
+/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 CLIENT-074 CLIENT-075 */
 function renderGrid() {
   const manifest = view.manifest;
   const sites = visibleSites();
@@ -180,7 +181,9 @@ function renderGrid() {
   if (openSiteId !== null && !selected?.sites.some(site => site.id === openSiteId)) openSiteId = null;
   if (!manifest) {
     siteGroups.replaceChildren(h('p', { class: 'empty-state' },
-      view.status === 'refreshing' ? 'Loading your sites…' : "Your sites couldn't be loaded yet."));
+      view.status === 'refreshing' ? 'Loading your sites…'
+        : view.status === 'unavailable' ? 'Your Digital Fortress is temporarily unavailable. Your sites will return when it recovers.'
+          : "Your sites couldn't be loaded yet."));
     return;
   }
   if (!sites.length) {
@@ -397,6 +400,7 @@ async function signIn() {
 async function signOut() {
   try {
     setView(await invoke('sign_out'));
+    liveConnection = null;
     stopNetworkChecks();
     selectedCategory = null;
     openSiteId = null;
@@ -418,6 +422,7 @@ async function showDigitalFortress(origin) {
   digitalFortressView.hidden = true;
   signinOrigin.textContent = origin;
   platform = await invoke('platform').catch(() => 'unknown');
+  liveConnection = null;
   try {
     setView(await invoke('session_startup'));
   } catch (error) {
@@ -475,10 +480,29 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !detailsPanel.hidden) hideDetails();
 });
 
+/** Applies a host-pushed catalog view; navigation that is no longer valid is dropped by `render`.
+ * @spec CLIENT-071 CLIENT-074 CLIENT-075 */
+function applyLiveView(next) {
+  if (view === null || view.status === 'signedOut' || !next) return;
+  setView(next);
+  if (digitalFortressView.hidden) return;
+  render();
+  if (next.warning) showBanner(next.warning, { state: 'warn' });
+  startNetworkChecks();
+}
+
+/** @spec CLIENT-072 */
+function applyLiveConnection(state) {
+  liveConnection = state === 'stopped' ? null : state;
+  if (view && !digitalFortressView.hidden && !sitesPanel.hidden) renderHeader();
+}
+
 const tauriEvents = window.__TAURI__?.event;
 if (tauriEvents?.listen) {
-  tauriEvents.listen('embedded-site-error', event => showBanner(String(event.payload), { state: 'error' }))
-    .catch(error => showBanner(String(error), { state: 'error' }));
+  const reportError = error => showBanner(String(error), { state: 'error' });
+  tauriEvents.listen('embedded-site-error', event => showBanner(String(event.payload), { state: 'error' })).catch(reportError);
+  tauriEvents.listen('session-view', event => applyLiveView(event.payload)).catch(reportError);
+  tauriEvents.listen('session-connection', event => applyLiveConnection(event.payload)).catch(reportError);
 }
 
 window.digitalFortressApp = { showDigitalFortress };

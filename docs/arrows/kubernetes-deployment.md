@@ -12,6 +12,8 @@ The owner-approved cluster-wide permissions and removal of namespace filtering
 Optional workload references and GET-only workload permissions
 (K8S-009, K8S-010) are implemented with rendered-chart coverage; live cluster
 admission and API behavior remain unverified.
+The owner approved watch permission expansion on 2026-11-30; revised
+K8S-003/K8S-010 and new K8S-011 are implemented with rendered-chart coverage.
 
 ## References
 
@@ -22,7 +24,7 @@ admission and API behavior remain unverified.
 - `docs/intent/kubernetes-deployment/kubernetes-deployment-design.md`
 
 ### EARS
-- `docs/intent/kubernetes-deployment/kubernetes-deployment-specs.md` — 10 specs
+- `docs/intent/kubernetes-deployment/kubernetes-deployment-specs.md` — 11 specs
 
 ### Tests
 - `DigitalFortress.Web.Tests/KubernetesDigitalFortressProviderTests.cs`
@@ -52,10 +54,11 @@ Operator guide: `docs/deployment.md`.
 | Chart, runtime values, RBAC, CRD, examples | K8S-001, K8S-002, K8S-003, K8S-004, K8S-005, K8S-006 | 6 | 0 | No `SITE_PATH`, probe, or provider-toggle values |
 | Approved release image pinning | K8S-007 | 0 | 1 | Template and local test exist; hosted chart packaging remains unverified |
 | Reverse-proxy forwarded headers | K8S-008 | 1 | 0 | Trusts any proxy; Digital Fortress must be reachable only through the ingress |
-| Workload reference schema and read permissions | K8S-009, K8S-010 | 2 | 0 | Live cluster admission and reads unverified |
+| Workload reference schema and read permissions | K8S-009, K8S-010 | 2 | 0 | Live cluster admission, reads, and watches unverified |
+| Watch permission boundaries and upgrade guidance | K8S-011 | 1 | 0 | Rendered chart asserts no Secret or write verbs; live cluster RBAC unverified |
 
 **Traceability:** Templates and release workflow tests cite K8S-002, K8S-003,
-K8S-007, K8S-008, K8S-009, and K8S-010. No production cluster behavior is claimed as tested by
+K8S-007, K8S-008, K8S-009, K8S-010, and K8S-011. No production cluster behavior is claimed as tested by
 chart lint.
 
 ## Key Findings

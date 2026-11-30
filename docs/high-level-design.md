@@ -40,6 +40,24 @@ encrypted and displays its authorized sites. `DigitalFortress.Web` remains the s
 of the catalog and enforces authorization; the client does not read site files
 or Kubernetes resources directly.
 
+**Live Kubernetes catalog (owner-approved design, 2026-11-30; implemented)**
+
+The owner selected a .NET `BackgroundService` that watches Kubernetes
+resources, retains an in-memory snapshot, and exposes changes through
+`IChangeToken`. The agreed scope includes site resources, referenced
+ConfigMaps and workloads, live updates for web and native clients, and
+fail-closed behavior when Kubernetes synchronization fails.
+
+The approved design replaces request-time Kubernetes reads with complete,
+atomically published snapshots. Change tokens propagate through the provider
+composition to Blazor and an authenticated native-client notification stream.
+The existing manifest remains the native client's role-filtered data contract.
+The Site Catalog, Digital Fortress Experience, Identity and Access, Native
+Client, and Kubernetes Deployment LLDs contain the approved details. Ordinary
+native network outages retain the existing visibly offline cache; confirmed
+server synchronization failures invalidate it. This section does not claim
+implementation.
+
 **[owner-approved; issue #53]** The client manifest can carry digital fortress-level
 home-network CIDR ranges. The native client uses them to decide whether to
 show internal sites; an address match is a presentation hint, not proof of

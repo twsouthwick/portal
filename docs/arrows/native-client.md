@@ -32,6 +32,11 @@ Android APK compilation and Robolectric Back, Return to Digital Fortress, cookie
 retention, narrow layout, and safe-area tests pass. Native-device validation
 remains pending.
 
+The owner approved live catalog subscriptions on 2026-11-30, preserving ordinary
+offline cache behavior but invalidating cache on confirmed server unavailability.
+CLIENT-070–075 and revised CLIENT-018 are implemented with session-crate and DOM tests;
+the Tauri wiring compiles but native-device streaming is unverified.
+
 ## References
 
 ### HLD
@@ -41,7 +46,7 @@ remains pending.
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 69 specs
+- `docs/intent/native-client/native-client-specs.md` — 75 specs
 
 ### Tests
 - `DigitalFortress.Client/tests/client.test.js`
@@ -69,6 +74,7 @@ remains pending.
 - `DigitalFortress.Client/src/style.css`
 - `DigitalFortress.Client/src-tauri/onboarding/`
 - `DigitalFortress.Client/src-tauri/session/`
+- `DigitalFortress.Client/src-tauri/src/lib.rs` — Tauri commands and live subscription wiring
 - `DigitalFortress.Client/src-tauri/src/embedded.rs`
 - `DigitalFortress.Client/embedded-frame.html`
 - `DigitalFortress.Client/src/embedded-frame.js`
@@ -114,6 +120,7 @@ smoke scripts.
 | Visual identity | CLIENT-055 to CLIENT-058 | 4 | 0 | Mocked-host screenshots checked in dark, light, 390 and 320 CSS pixels; WebView rendering, contrast audit, and the CI Android icon copy remain unverified |
 | Home-network presentation | CLIENT-059 to CLIENT-062 | 4 | 0 | Authenticated native UI and Windows/Android network detection remain unverified |
 | Startup bootstrap | CLIENT-067 to CLIENT-069 | 3 | 0 | DOM tests cover delayed restoration, network-independent cached display, destinations, and errors; Android-device startup remains unverified |
+| Live catalog subscription | CLIENT-070 to CLIENT-075 | 6 | 0 | Session-crate and DOM tests cover streaming, reconnects, invalidation, and sign-out; Tauri event wiring and native devices unverified |
 
 **Traceability:** Android signing, ABI, versioning, and release workflow tests
 cite the approved EARS IDs. CLIENT-014 to CLIENT-022, CLIENT-034 to CLIENT-039,

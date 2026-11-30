@@ -18,6 +18,10 @@ behavior remains unverified.
 The owner-approved home-network manifest extension (SITE-027–029) is
 implemented with provider, endpoint, and authorization tests. ZIP-backed
 CIDR configuration has been checked manually; automated coverage is pending.
+On 2026-11-30 the owner approved the BackgroundService/IChangeToken live-snapshot
+design. New SITE-030–036 and revised SITE-005/SITE-022/SITE-023/SITE-026 are
+implemented by `KubernetesCatalogWatcher` and `KubernetesCatalogSnapshotStore`
+with fake-API watcher tests; live cluster watch behavior remains unverified.
 
 ## References
 
@@ -28,7 +32,7 @@ CIDR configuration has been checked manually; automated coverage is pending.
 - `docs/intent/site-catalog/site-catalog-design.md`
 
 ### EARS
-- `docs/intent/site-catalog/site-catalog-specs.md` — 29 specs
+- `docs/intent/site-catalog/site-catalog-specs.md` — 36 specs
 
 ### Tests
 - `DigitalFortress.Web.Tests/ClientManifestTests.cs`
@@ -64,6 +68,7 @@ mapping; `KubernetesSiteStatusProvider` checks linked workload desired replicas.
 | Cross-namespace duplicate rejection | SITE-020 | 1 | 0 | 0 known implementation gaps |
 | Workload availability and status abstraction | SITE-021, SITE-022, SITE-023, SITE-024, SITE-025, SITE-026 | 6 | 0 | Live cluster behavior unverified |
 | Home-network manifest configuration | SITE-027, SITE-028, SITE-029 | 3 | 0 | ZIP-backed configuration checked manually; automated regression pending |
+| Live snapshots and change tokens | SITE-030, SITE-031, SITE-032, SITE-033, SITE-034, SITE-035, SITE-036 | 7 | 0 | Fake-API tests cover relist, resource-version expiry, dependency subscriptions, and fail-closed states; live cluster unverified |
 
 **Traceability:** Provider and content tests cover portions of SITE-001–009,
 with citations for SITE-005 and SITE-007; the other requirements in that range

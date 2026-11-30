@@ -1,3 +1,6 @@
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Primitives;
+
 namespace DigitalFortress.Web.Services;
 
 public sealed class CompositeDigitalFortressProvider : IDigitalFortressProvider
@@ -41,5 +44,20 @@ public sealed class CompositeDigitalFortressProvider : IDigitalFortressProvider
         }
 
         return null;
+    }
+
+    // @spec SITE-034
+    public IChangeToken GetChangeToken()
+    {
+        var tokens = _providers
+            .Select(provider => provider.GetChangeToken())
+            .Where(token => !ReferenceEquals(token, NullChangeToken.Singleton))
+            .ToArray();
+        return tokens.Length switch
+        {
+            0 => NullChangeToken.Singleton,
+            1 => tokens[0],
+            _ => new CompositeChangeToken(tokens)
+        };
     }
 }

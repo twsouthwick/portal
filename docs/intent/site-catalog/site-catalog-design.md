@@ -78,6 +78,86 @@ using the same Kubernetes client, and uses it before mapping content in both
 catalog and individual lookup paths. No status field is added to `SiteInfo`,
 no public status endpoint is introduced, and no other provider changes.
 
+## Live Kubernetes Snapshots (owner-approved design, 2026-11-30)
+
+**Confirmed direction:** the owner selected a `BackgroundService`, in-memory
+snapshots, and `IChangeToken` propagation. Watches include DigitalFortressSites,
+referenced ConfigMaps, and linked workloads. Both client experiences update
+live, and synchronization failures fail closed. The owner approved the
+architecture below, which is implemented and replaces the request-time
+behavior above.
+
+### Watch ownership and snapshot publication
+
+A singleton hosted `BackgroundService` owns Kubernetes synchronization and
+snapshot lifetime. The Kubernetes provider reads its state; the hosted service
+and provider share one snapshot owner rather than creating a watcher per
+request, Blazor circuit, or native connection. Kubernetes-disabled and file-only
+deployments do not start a watcher.
+
+An initial cluster-wide DigitalFortressSite list establishes resource versions.
+Each watch resumes from its list or last processed resource version. Add,
+modify, and delete events update an internal resource store keyed by Kubernetes
+namespace/name and UID, not by site ID; this preserves duplicate-ID validation
+and handles deletion followed by recreation. Expired resource versions trigger
+a complete relist, including pagination where applicable. Normal finite watch
+timeouts reconnect without declaring an otherwise synchronized snapshot failed.
+Transport, authorization, decoding, and API errors are logged, mark the source
+unavailable, and retry with bounded exponential backoff and jitter.
+
+Referenced ConfigMaps and supported workloads have deduplicated, namespaced
+list/watch subscriptions filtered by `metadata.name`. Adding or changing a
+reference starts its subscription before publishing the dependent site;
+removing the last reference retires it. Subscription generations prevent
+retired watchers from publishing late events. Missing workloads retain their
+existing unavailable-site meaning; missing required ConfigMap content remains
+an error. Watches also observe later creation of an initially missing object.
+Content subscriptions are required only for sites that pass status evaluation;
+an unavailable workload omits its site without fetching ConfigMap content.
+
+The service builds fully materialized, read-only snapshots containing site
+metadata, workload-derived availability, and ConfigMap-backed content bytes.
+The default workload evaluator uses synchronized workload data, while the
+existing injectable `ISiteStatusProvider<TSite>` extension point is preserved
+for background evaluation. No request path performs Kubernetes API reads.
+Initial publication waits for all required dependency lists; later rebuilds
+serialize/coalesce changes and publish one complete state, never a partial
+catalog. Each request captures one published state for its operation.
+
+### Change-token contract
+
+`IDigitalFortressProvider.GetChangeToken()` supplies a renewable `IChangeToken`.
+Unchanging providers return `NullChangeToken.Singleton`; the composite combines
+its providers' tokens. Consumers use `ChangeToken.OnChange` and dispose their
+subscriptions with their own lifetime, rather than adding a parallel CLR-event
+notification mechanism.
+
+Publication atomically replaces the snapshot/state and current token before
+signaling the previous token, outside state locks. Subscribers therefore read
+the new state in their callback and can register for the following change.
+Changes to readiness, errors, or recovery also rotate the token, even when site
+metadata is unchanged. Subscriber failures are logged without terminating the
+watch service. Subscribing before the initial read avoids missed-update races.
+Shutdown cancels watches, retires subscriptions, and disposes owned resources.
+
+### Unavailable state and existing behavior
+
+Before initial synchronization, after a synchronization/validation failure, or
+while a full resynchronization is required, the Kubernetes provider exposes an
+explicit unavailable state rather than a stale or empty successful catalog.
+Manifest requests return the existing 503 problem response; Kubernetes-backed
+content requests also return 503, not a misleading 404. Recovery publishes a
+fresh complete snapshot and signals subscribers. An authoritative empty site
+list remains a successful empty catalog.
+
+File-source precedence, duplicate-ID rejection, namespace boundaries, role
+filtering, desired-replica semantics, and file-source refresh behavior remain
+unchanged. A failing Kubernetes source prevents a partial composite catalog;
+an independently resolved file-backed content request keeps its existing
+precedence. Web and native presentation behavior is specified in their LLDs.
+Each server replica maintains its own watch state; no distributed cache or
+cross-replica ordering is introduced.
+
 ## Content Endpoint
 
 The catalog maps a site's `IFileProvider` to

@@ -118,6 +118,9 @@ https://raw.githubusercontent.com/twsouthwick/portal/<sha>/chart/templates/crds/
 
 The RBAC exists only as Helm templates. This is equivalent cluster-wide RBAC
 for a Digital Fortress running in namespace `digital-fortress` as service account `digital-fortress`.
+The catalog watcher needs `list` and `watch` in addition to `get`; when
+upgrading externally managed RBAC from an earlier release, add these verbs
+before deploying the new image. It needs no Secret access or write verbs.
 Creating the ClusterRole and ClusterRoleBinding requires cluster-scoped
 permissions:
 
@@ -137,13 +140,13 @@ metadata:
 rules:
   - apiGroups: ["digitalfortress.swick.app"]
     resources: ["digitalfortresssites"]
-    verbs: ["list"]
+    verbs: ["list", "watch"]
   - apiGroups: [""]
     resources: ["configmaps"]
-    verbs: ["get"]
+    verbs: ["get", "list", "watch"]
   - apiGroups: ["apps"]
     resources: ["deployments", "statefulsets", "replicasets"]
-    verbs: ["get"]
+    verbs: ["get", "list", "watch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -188,7 +191,9 @@ To upgrade the CRD, change `<sha>` and apply it again. The CRD has one served
 and stored version, `v1alpha1`. The `namespace:` setting does not affect it,
 because CRDs are cluster-scoped.
 
-The chart's ClusterRole grants `get` on **all** ConfigMaps cluster-wide. To
+The chart's ClusterRole grants `get`, `list`, and `watch` on **all** ConfigMaps
+cluster-wide. The watcher reads referenced ConfigMaps with namespaced,
+name-filtered requests, so namespace Roles are sufficient. To
 limit that access, remove its ConfigMap rule and instead apply this Role and
 RoleBinding in each namespace containing referenced ConfigMaps, changing
 `media` as needed:
@@ -202,7 +207,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["configmaps"]
-    verbs: ["get"]
+    verbs: ["get", "list", "watch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -219,10 +224,11 @@ subjects:
     namespace: digital-fortress
 ```
 
-Keep the cluster-wide DigitalFortressSite `list` permission: namespace Roles alone
-cannot authorize the cluster-wide list request. Digital Fortress still discovers
-DigitalFortressSites in every namespace; if one references a ConfigMap without an
-appropriate `get` grant, the catalog fails. Optionally restrict each Role to
+Keep the cluster-wide DigitalFortressSite `list` and `watch` permissions:
+namespace Roles alone cannot authorize the cluster-wide requests. Digital
+Fortress still discovers DigitalFortressSites in every namespace; if one
+references a ConfigMap without an appropriate `get`, `list`, and `watch` grant,
+the catalog fails. Optionally restrict each Role to
 specific ConfigMap names with `resourceNames`.
 
 ### CRD lifecycle and deletion
@@ -271,20 +277,21 @@ the override. Otherwise the provider fails because the token is missing.
 
 ### Failure behavior when `SITE_PATH` is set
 
-Neither provider is created until the first catalog or content request, so
-startup succeeds even when the catalog sources are broken. Requests then
-behave as follows:
+File providers are created on the first catalog or content request, and the
+Kubernetes watcher synchronizes in the background, so startup succeeds even
+when the catalog sources are broken. Requests then behave as follows:
 
 | Condition | Startup | Site list (UI) and `/api/manifest` | `/<id>/content/...` |
 |---|---|---|---|
 | `SITE_PATH` missing or not a directory/`.zip` | OK | Fails on every request (UI error, manifest `503`) | Fails |
 | Malformed `manifest.json`, such as an invalid `store` | OK | Fails on every request until restart | Fails |
-| Kubernetes provider active, CRD missing (`404`) | OK | **Fails**, including file-backed sites | File sites work; unknown IDs return `500` |
-| Kubernetes provider active, RBAC missing (`403`) | OK | **Fails**, including file-backed sites | File sites work; unknown IDs return `500` |
+| Kubernetes provider active, CRD missing (`404`) | OK | **Fails**, including file-backed sites | File sites work; other IDs return `503` |
+| Kubernetes provider active, RBAC missing (`403`) | OK | **Fails**, including file-backed sites | File sites work; other IDs return `503` |
+| Kubernetes watcher still synchronizing or lost synchronization | OK | **Fails** until synchronized; recovers automatically | As above |
 | Invalid or duplicate `DigitalFortressSite`, missing ConfigMap or key | OK | **Fails** | As above |
 
-A Kubernetes error fails the whole catalog because every page load queries
-every provider. For a file-only phase, **disable the Kubernetes provider** as
+A Kubernetes error fails the whole catalog because the catalog combines every
+provider and never serves a stale Kubernetes snapshot. For a file-only phase, **disable the Kubernetes provider** as
 shown above. Before you enable it, install the CRD and RBAC.
 
 Startup does fail without `Oidc:Authority`, `Oidc:ClientId`, and
@@ -635,13 +642,14 @@ catalog. The service account also needs the cluster-wide permissions below.
 - **Errors:** API, permission, configuration, and validation errors fail the
   catalog request rather than being skipped (see
   [Failure behavior](#failure-behavior-when-site_path-is-set)).
-- **Change visibility:** Digital Fortress has no watch or cache. Catalog loads list
-  all resources, read linked workloads, and fetch available sites' referenced
-  ConfigMaps; a content request for a
-  Kubernetes-backed site lists all resources and reads the requested site's
-  workload status before fetching its referenced ConfigMap. Changes appear on
-  the next load or request, without a
-  restart. An already-open page does not refresh by itself.
+- **Change visibility:** a background watcher keeps an in-memory snapshot of
+  all resources, linked workloads, and available sites' referenced ConfigMaps.
+  Catalog loads and content requests read that snapshot rather than the API.
+  Changes appear live, without a restart: open web pages re-render, and
+  signed-in native clients are notified over `/api/manifest/changes` and
+  revalidate their manifest. While the watcher is synchronizing or has lost
+  synchronization, the catalog and Kubernetes content fail closed with `503`;
+  native clients hide their cached catalog until the server recovers.
 
 ## Migration and behavior parity
 

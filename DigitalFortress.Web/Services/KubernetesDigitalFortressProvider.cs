@@ -1,4 +1,3 @@
-using k8s;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
@@ -9,159 +8,119 @@ using System.Text.RegularExpressions;
 
 namespace DigitalFortress.Web.Services;
 
-public sealed partial class KubernetesDigitalFortressProvider : IDigitalFortressProvider
+/// <summary>
+/// Serves the Kubernetes catalog from the snapshot published by <see cref="KubernetesCatalogWatcher"/>.
+/// </summary>
+public sealed partial class KubernetesDigitalFortressProvider(KubernetesCatalogSnapshotStore store) : IDigitalFortressProvider
 {
-    private const string Group = "digitalfortress.swick.app";
-    private const string Version = "v1alpha1";
-    private const string Plural = "digitalfortresssites";
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private readonly IKubernetes _kubernetes;
-    private readonly string _group;
-    private readonly string _version;
-    private readonly string _plural;
-    private readonly ILogger<KubernetesDigitalFortressProvider> _logger;
-    private readonly ISiteStatusProvider<KubernetesDigitalFortressSiteResource> _siteStatusProvider;
-
-    public KubernetesDigitalFortressProvider(
-        IKubernetes? kubernetes = null,
-        string? group = null, string? version = null, string? plural = null,
-        ILogger<KubernetesDigitalFortressProvider>? logger = null,
-        ISiteStatusProvider<KubernetesDigitalFortressSiteResource>? siteStatusProvider = null)
+    // @spec SITE-030 SITE-035 SITE-036
+    public ValueTask<DigitalFortressDetails> GetSiteDetailsAsync(CancellationToken cancellationToken = default)
     {
-        _kubernetes = kubernetes ?? new Kubernetes(KubernetesClientConfiguration.BuildDefaultConfig());
-        _group = group ?? Group;
-        _version = version ?? Version;
-        _plural = plural ?? Plural;
-        _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<KubernetesDigitalFortressProvider>.Instance;
-        _siteStatusProvider = siteStatusProvider ?? new KubernetesSiteStatusProvider(_kubernetes, _logger);
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(GetAvailableDetails());
     }
 
-    // @spec SITE-005 SITE-020 SITE-023 SITE-025 SITE-026
-    public async ValueTask<DigitalFortressDetails> GetSiteDetailsAsync(CancellationToken cancellationToken = default)
+    // @spec SITE-030 SITE-035 SITE-036
+    public ValueTask<SiteInfo?> GetSiteAsync(string siteId, CancellationToken cancellationToken = default)
     {
-        var response = await _kubernetes.CustomObjects.ListClusterCustomObjectAsync<JsonElement>(
-            group: _group,
-            version: _version,
-            plural: _plural,
-            cancellationToken: cancellationToken);
-
-        if (response.ValueKind != JsonValueKind.Object ||
-            !response.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array)
-        {
-            throw new InvalidDataException("Kubernetes returned an invalid DigitalFortressSite list.");
-        }
-
-        var sites = new List<SiteInfo>();
-        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in items.EnumerateArray())
-        {
-            var resource = item.Deserialize<KubernetesDigitalFortressSiteResource>(JsonOptions)
-                ?? throw new InvalidDataException("Kubernetes returned an invalid DigitalFortressSite.");
-            var spec = ValidateSiteSpec(resource);
-
-            if (!ids.Add(spec.Id))
-            {
-                throw new InvalidDataException($"Duplicate DigitalFortressSite id '{spec.Id}'.");
-            }
-
-            if (await _siteStatusProvider.GetSiteStatusAsync(resource, cancellationToken) == SiteStatus.Available)
-            {
-                sites.Add(await MapDigitalFortressSiteToSiteInfoAsync(resource, cancellationToken));
-            }
-        }
-
-        return new DigitalFortressDetails("Digital Fortress") { Sites = sites };
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(GetAvailableDetails().Sites
+            .FirstOrDefault(site => string.Equals(site.Id, siteId, StringComparison.OrdinalIgnoreCase)));
     }
 
-    // @spec SITE-005 SITE-020 SITE-023 SITE-025 SITE-026
-    public async ValueTask<SiteInfo?> GetSiteAsync(string siteId, CancellationToken cancellationToken = default)
+    // @spec SITE-034
+    public IChangeToken GetChangeToken() => store.GetChangeToken();
+
+    private DigitalFortressDetails GetAvailableDetails()
     {
-        var response = await _kubernetes.CustomObjects.ListClusterCustomObjectAsync<JsonElement>(
-            group: _group,
-            version: _version,
-            plural: _plural,
-            cancellationToken: cancellationToken);
-
-        if (response.ValueKind != JsonValueKind.Object ||
-            !response.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array)
+        var state = store.Current;
+        return state switch
         {
-            throw new InvalidDataException("Kubernetes returned an invalid DigitalFortressSite list.");
-        }
-
-        var matchingResources = items.EnumerateArray()
-            .Select(item => item.Deserialize<KubernetesDigitalFortressSiteResource>(JsonOptions)
-                ?? throw new InvalidDataException("Kubernetes returned an invalid DigitalFortressSite."))
-            .Where(resource => string.Equals(
-                (resource.Spec ?? throw new InvalidDataException("DigitalFortressSite is missing its spec.")).Id,
-                siteId, StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-        if (matchingResources.Length == 0)
-        {
-            return null;
-        }
-        if (matchingResources.Length > 1)
-        {
-            throw new InvalidDataException($"Duplicate DigitalFortressSite id '{siteId}'.");
-        }
-
-        var resource = matchingResources[0];
-        ValidateSiteSpec(resource);
-        return await _siteStatusProvider.GetSiteStatusAsync(resource, cancellationToken) == SiteStatus.Available
-            ? await MapDigitalFortressSiteToSiteInfoAsync(resource, cancellationToken)
-            : null;
+            { Status: KubernetesCatalogStatus.Available, Details: { } details } => details,
+            { Status: KubernetesCatalogStatus.Synchronizing } => throw new DigitalFortressCatalogUnavailableException(
+                "The Kubernetes Digital Fortress catalog has not synchronized yet."),
+            _ => throw new DigitalFortressCatalogUnavailableException(
+                "The Kubernetes Digital Fortress catalog is unavailable.", state.Error)
+        };
     }
 
-    // @spec SITE-007
-    private async ValueTask<SiteInfo> MapDigitalFortressSiteToSiteInfoAsync(
-        KubernetesDigitalFortressSiteResource resource, CancellationToken cancellationToken)
+    /// <summary>
+    /// Maps a validated, available site and its synchronized ConfigMap (when referenced) to an immutable site entry.
+    /// </summary>
+    // @spec SITE-007 SITE-030 SITE-032
+    internal static SiteInfo BuildSiteInfo(
+        KubernetesDigitalFortressSiteResource resource, JsonElement? configMap, ILogger? logger)
     {
         var spec = ValidateSiteSpec(resource);
-        var site = MapDigitalFortressSiteToSiteInfo(spec, _logger);
-        if (spec.ContentRef is { } contentRef)
+        var site = MapDigitalFortressSiteToSiteInfo(spec, logger);
+        if (spec.ContentRef is not { } contentRef)
         {
-            if (string.IsNullOrWhiteSpace(contentRef.Name))
-            {
-                throw new InvalidDataException($"DigitalFortressSite '{spec.Id}' has an invalid contentRef.");
-            }
-
-            var resourceNamespace = resource.Metadata?.NamespaceProperty;
-            if (string.IsNullOrWhiteSpace(resourceNamespace))
-            {
-                throw new InvalidDataException($"DigitalFortressSite '{spec.Id}' is missing its namespace for contentRef.");
-            }
-
-            var configMap = await _kubernetes.CoreV1.ReadNamespacedConfigMapAsync(
-                contentRef.Name, resourceNamespace, cancellationToken: cancellationToken);
-            var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-            foreach (var entry in configMap.Data ?? new Dictionary<string, string>())
-            {
-                files.Add(entry.Key, Encoding.UTF8.GetBytes(entry.Value));
-            }
-            foreach (var entry in configMap.BinaryData ?? new Dictionary<string, byte[]>())
-            {
-                files.Add(entry.Key, entry.Value);
-            }
-
-            if (contentRef.Key is { } key)
-            {
-                if (!files.TryGetValue(key, out var value))
-                {
-                    throw new InvalidDataException($"ConfigMap '{contentRef.Name}' does not contain key '{key}'.");
-                }
-                files = new Dictionary<string, byte[]>(StringComparer.Ordinal) { [key] = value };
-            }
-
-            site = site with { Content = new ConfigMapFileProvider(files) };
+            return site;
         }
 
-        return site;
+        GetContentKey(resource);
+        if (configMap is not { ValueKind: JsonValueKind.Object } map)
+        {
+            throw new InvalidDataException(
+                $"ConfigMap '{contentRef.Name}' referenced by DigitalFortressSite '{spec.Id}' was not found.");
+        }
+
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        if (map.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var entry in data.EnumerateObject())
+            {
+                files.Add(entry.Name, Encoding.UTF8.GetBytes(entry.Value.GetString() ?? string.Empty));
+            }
+        }
+        if (map.TryGetProperty("binaryData", out var binaryData) && binaryData.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var entry in binaryData.EnumerateObject())
+            {
+                files.Add(entry.Name, entry.Value.GetBytesFromBase64());
+            }
+        }
+
+        if (contentRef.Key is { } key)
+        {
+            if (!files.TryGetValue(key, out var value))
+            {
+                throw new InvalidDataException($"ConfigMap '{contentRef.Name}' does not contain key '{key}'.");
+            }
+            files = new Dictionary<string, byte[]>(StringComparer.Ordinal) { [key] = value };
+        }
+
+        return site with { Content = new ConfigMapFileProvider(files) };
+    }
+
+    /// <summary>
+    /// Validates a site's content reference and returns the named ConfigMap to synchronize.
+    /// </summary>
+    // @spec SITE-032
+    internal static KubernetesResourceKey GetContentKey(KubernetesDigitalFortressSiteResource resource)
+    {
+        var spec = ValidateSiteSpec(resource);
+        var contentRef = spec.ContentRef ?? throw new InvalidOperationException("DigitalFortressSite has no contentRef.");
+        if (string.IsNullOrWhiteSpace(contentRef.Name))
+        {
+            throw new InvalidDataException($"DigitalFortressSite '{spec.Id}' has an invalid contentRef.");
+        }
+
+        var resourceNamespace = resource.Metadata?.NamespaceProperty;
+        if (string.IsNullOrWhiteSpace(resourceNamespace))
+        {
+            throw new InvalidDataException($"DigitalFortressSite '{spec.Id}' is missing its namespace for contentRef.");
+        }
+
+        return new KubernetesResourceKey(KubernetesResourceKind.ConfigMap, resourceNamespace, contentRef.Name);
     }
 
     [GeneratedRegex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", RegexOptions.CultureInvariant)]
     private static partial Regex SiteIdPattern();
 
-    private static KubernetesDigitalFortressSiteSpec ValidateSiteSpec(KubernetesDigitalFortressSiteResource resource)
+    internal static KubernetesDigitalFortressSiteSpec ValidateSiteSpec(KubernetesDigitalFortressSiteResource resource)
     {
         var spec = resource.Spec ?? throw new InvalidDataException("DigitalFortressSite is missing its spec.");
         if (string.IsNullOrEmpty(spec.Id) || spec.Id.Length > 63 ||
@@ -173,7 +132,7 @@ public sealed partial class KubernetesDigitalFortressProvider : IDigitalFortress
     }
 
     public static SiteInfo MapDigitalFortressSiteToSiteInfo(
-        KubernetesDigitalFortressSiteSpec spec, ILogger<KubernetesDigitalFortressProvider>? logger = null)
+        KubernetesDigitalFortressSiteSpec spec, ILogger? logger = null)
     {
         return new SiteInfo
         {
@@ -197,7 +156,7 @@ public sealed partial class KubernetesDigitalFortressProvider : IDigitalFortress
         };
     }
 
-    private static AppStore MapStore(string? store, string siteId, string appName, ILogger<KubernetesDigitalFortressProvider>? logger)
+    private static AppStore MapStore(string? store, string siteId, string appName, ILogger? logger)
     {
         return store?.ToLowerInvariant() switch
         {
@@ -213,7 +172,7 @@ public sealed partial class KubernetesDigitalFortressProvider : IDigitalFortress
     }
 
     private static AppStore LogUnknownStore(
-        string? store, string siteId, string appName, ILogger<KubernetesDigitalFortressProvider>? logger)
+        string? store, string siteId, string appName, ILogger? logger)
     {
         logger?.LogWarning(
             "Unknown app store '{Store}' for app '{AppName}' on DigitalFortressSite '{SiteId}'; using no store.",
@@ -247,7 +206,18 @@ public sealed class KubernetesDigitalFortressSiteResource
 {
     public k8s.Models.V1ObjectMeta? Metadata { get; init; }
     public KubernetesDigitalFortressSiteSpec? Spec { get; init; }
+
+    /// <summary>
+    /// The synchronized linked workload, attached by the catalog watcher before status evaluation.
+    /// </summary>
+    [JsonIgnore]
+    public KubernetesWorkloadObservation? Workload { get; init; }
 }
+
+/// <summary>
+/// The synchronized state of a referenced workload; <see cref="Resource"/> is null when it does not exist.
+/// </summary>
+public sealed record KubernetesWorkloadObservation(JsonElement? Resource);
 
 public sealed class KubernetesDigitalFortressSiteSpec
 {

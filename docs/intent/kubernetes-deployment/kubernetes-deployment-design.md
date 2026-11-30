@@ -61,6 +61,22 @@ externally. Existing DigitalFortressSite list and ConfigMap get permissions rema
 unchanged. Upgrading existing installations requires updating both CRD and
 RBAC before adding references.
 
+## Watch Permissions (owner-approved design, 2026-11-30)
+
+The owner selected watching site resources and their referenced ConfigMaps and
+workloads. The approved ClusterRole adds `watch` to DigitalFortressSite `list`
+and adds `list`/`watch` to the existing ConfigMap and supported-workload `get`
+permissions. No Secret or write permissions are introduced.
+
+Dependency subscriptions use same-namespace, name-filtered reads and retain
+only referenced objects, but the chart role grants these verbs cluster-wide;
+field selectors do not narrow the RBAC grant. This expands permission to list
+and watch ConfigMap data, an operational consideration for chart upgrades.
+Externally managed RBAC needs matching updates before deploying the watcher.
+Permission failures are explicit synchronization failures, not an empty
+catalog. No CRD schema change is proposed. The owner approved these details;
+they are implemented and supersede the GET-only workload policy above.
+
 ## Decisions & Alternatives
 
 | Decision | Current approach | Alternatives considered | Rationale |

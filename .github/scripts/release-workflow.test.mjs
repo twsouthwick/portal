@@ -47,7 +47,7 @@ test('chart trusts forwarded headers from the ingress by default', () => {
   assert.match(deployment, /if \.Values\.forwardedHeaders\.enabled[\s\S]*?name: ASPNETCORE_FORWARDEDHEADERS_ENABLED\s+value: "true"/);
 });
 
-// @spec K8S-002 K8S-003 K8S-008 K8S-009 K8S-010
+// @spec K8S-002 K8S-003 K8S-008 K8S-009 K8S-010 K8S-011
 test('Helm renders cross-namespace reads and chart runtime settings', () => {
   const render = (namespace, overrides = []) => execFileSync('helm', [
     'template', 'digital-fortress', './chart', '--namespace', namespace,
@@ -62,9 +62,9 @@ test('Helm renders cross-namespace reads and chart runtime settings', () => {
   assert.match(first, /kind: ClusterRoleBinding\nmetadata:\n  name: first-digital-fortress-digital-fortress-reader/);
   assert.match(first, /roleRef:\n  apiGroup: rbac.authorization.k8s.io\n  kind: ClusterRole\n  name: first-digital-fortress-digital-fortress-reader/);
   assert.match(first, /subjects:\n  - kind: ServiceAccount\n    name: digital-fortress-digital-fortress\n    namespace: first/);
-  assert.match(first, /resources: \["digitalfortresssites"\]\n    verbs: \["list"\]/);
-  assert.match(first, /resources: \["configmaps"\]\n    verbs: \["get"\]/);
-  assert.match(first, /apiGroups: \["apps"\]\n    resources: \["deployments", "statefulsets", "replicasets"\]\n    verbs: \["get"\]/);
+  assert.match(first, /resources: \["digitalfortresssites"\]\n    verbs: \["list", "watch"\]/);
+  assert.match(first, /resources: \["configmaps"\]\n    verbs: \["get", "list", "watch"\]/);
+  assert.match(first, /apiGroups: \["apps"\]\n    resources: \["deployments", "statefulsets", "replicasets"\]\n    verbs: \["get", "list", "watch"\]/);
   assert.match(first, /workloadRef:\n\s+type: object\n\s+required:\n\s+- kind\n\s+- name/);
   assert.match(first, /enum: \[Deployment, StatefulSet, ReplicaSet\]/);
   assert.match(first, /maxLength: 253/);
@@ -73,6 +73,7 @@ test('Helm renders cross-namespace reads and chart runtime settings', () => {
   assert.match(first, /containerPort: 8080/);
   assert.match(first, /name: ASPNETCORE_FORWARDEDHEADERS_ENABLED\s+value: "true"/);
   assert.doesNotMatch(first, /kind: (Role|RoleBinding)\n|DIGITAL_FORTRESS_KUBERNETES_NAMESPACE/);
+  assert.doesNotMatch(first, /secrets|"(create|update|patch|delete|deletecollection)"/);
   assert.doesNotMatch(render('first', ['--set', 'rbac.create=false']), /kind: ClusterRole(?:Binding)?\n/);
   assert.doesNotMatch(render('first', ['--set', 'forwardedHeaders.enabled=false']), /ASPNETCORE_FORWARDEDHEADERS_ENABLED/);
 });

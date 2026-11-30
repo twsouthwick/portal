@@ -18,7 +18,7 @@ namespace DigitalFortress.Web.Tests;
 
 public sealed class SiteContentTests
 {
-    // @spec AUTH-004 AUTH-005 AUTH-016 SITE-029
+    // @spec AUTH-004 AUTH-005 AUTH-016 SITE-029 SITE-035
     [Theory]
     [InlineData(null)]
     [InlineData("192.0.2.0/24")]
@@ -67,14 +67,20 @@ public sealed class SiteContentTests
         provider.Sites = [new SiteInfo { Id = "home", Name = "Home", Content = new TestFileProvider(lastModified) }];
         response = await client.GetAsync("/home/content/file.txt");
         Assert.Equal(lastModified, response.Content.Headers.LastModified);
+
+        provider.Failure = new DigitalFortressCatalogUnavailableException("not synchronized");
+        response = await client.GetAsync("/home/content/file.txt");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
     }
 
     private sealed class MutableProvider : IDigitalFortressProvider
     {
         public IReadOnlyList<SiteInfo> Sites { get; set; } = [];
         public IReadOnlyList<string>? HomeNetworkCidrs { get; set; }
+        public Exception? Failure { get; set; }
         public ValueTask<DigitalFortressDetails> GetSiteDetailsAsync(CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(new DigitalFortressDetails("Digital Fortress") { Sites = Sites, HomeNetworkCidrs = HomeNetworkCidrs });
+            Failure is not null ? ValueTask.FromException<DigitalFortressDetails>(Failure) : ValueTask.FromResult(new DigitalFortressDetails("Digital Fortress") { Sites = Sites, HomeNetworkCidrs = HomeNetworkCidrs });
     }
 
     private sealed class TestAuthHandler(

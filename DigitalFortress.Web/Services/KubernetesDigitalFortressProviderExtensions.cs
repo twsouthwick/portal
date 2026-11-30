@@ -1,29 +1,39 @@
 using k8s;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace DigitalFortress.Web.Services;
 
 public static class KubernetesDigitalFortressProviderExtensions
 {
-    // @spec SITE-005 SITE-026
+    // @spec SITE-005 SITE-026 SITE-030
     public static DigitalFortressProviderBuilder AddKubernetes(this DigitalFortressProviderBuilder digitalFortress)
     {
-        return digitalFortress.AddProvider(services =>
+        if (!HasKubernetesConfiguration())
         {
-            if (!HasKubernetesConfiguration())
-            {
-                return null;
-            }
+            return digitalFortress;
+        }
 
+        var services = digitalFortress.Host.Services;
+        services.TryAddSingleton<KubernetesCatalogSnapshotStore>();
+        services.TryAddSingleton<KubernetesCatalogWatcherOptions>();
+        services.TryAddSingleton<IKubernetesResourceClient>(_ =>
+        {
             var configuration = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KUBERNETES_SERVICE_HOST"))
                 ? KubernetesClientConfiguration.InClusterConfig()
                 : KubernetesClientConfiguration.BuildDefaultConfig();
-            var client = new Kubernetes(configuration);
-            return new KubernetesDigitalFortressProvider(client,
-                logger: services.GetRequiredService<ILogger<KubernetesDigitalFortressProvider>>(),
-                siteStatusProvider: services.GetService<ISiteStatusProvider<KubernetesDigitalFortressSiteResource>>() ??
-                    new KubernetesSiteStatusProvider(client,
-                        services.GetRequiredService<ILogger<KubernetesSiteStatusProvider>>()));
+            return new KubernetesResourceClient(new Kubernetes(configuration));
         });
+        services.TryAddSingleton(provider => new KubernetesCatalogWatcher(
+            provider.GetRequiredService<KubernetesCatalogSnapshotStore>(),
+            provider.GetRequiredService<IKubernetesResourceClient>(),
+            provider.GetService<ISiteStatusProvider<KubernetesDigitalFortressSiteResource>>() ??
+                new KubernetesSiteStatusProvider(provider.GetRequiredService<ILogger<KubernetesSiteStatusProvider>>()),
+            provider.GetRequiredService<ILogger<KubernetesCatalogWatcher>>(),
+            provider.GetRequiredService<KubernetesCatalogWatcherOptions>()));
+        services.AddHostedService(provider => provider.GetRequiredService<KubernetesCatalogWatcher>());
+
+        return digitalFortress.AddProvider(provider =>
+            new KubernetesDigitalFortressProvider(provider.GetRequiredService<KubernetesCatalogSnapshotStore>()));
     }
 
     private static bool HasKubernetesConfiguration() =>

@@ -9,6 +9,8 @@ launch behavior in the web Digital Fortress.
 current UI behavior, including the version footer (UX-012); several have no direct component or browser tests.
 The owner approved category-first browsing and always-visible footers on
 2026-11-28; updated UX-012 and new UX-013 are implemented.
+The owner approved live catalog presentation on 2026-11-30; UX-014–016 are
+implemented in `SiteProvider.razor` with renderer tests.
 
 ## References
 
@@ -19,7 +21,7 @@ The owner approved category-first browsing and always-visible footers on
 - `docs/intent/digital-fortress-experience/digital-fortress-experience-design.md`
 
 ### EARS
-- `docs/intent/digital-fortress-experience/digital-fortress-experience-specs.md` — 13 specs
+- `docs/intent/digital-fortress-experience/digital-fortress-experience-specs.md` — 16 specs
 
 ### Tests
 - `DigitalFortress.Web.Tests/DigitalFortressExperienceTests.cs` — static component rendering
@@ -53,6 +55,7 @@ abstraction; TypeScript launch, detection, and storage modules.
 | Card layout, header sizing, typography | UX-009, UX-010, UX-011 | 3 | 0 | Automated computed-layout and viewport coverage missing |
 | Version footer | UX-012 | 1 | 0 | Browser geometry checked; main-layout rendering, automated viewport, and device safe-area coverage remain missing |
 | Category-first navigation | UX-013 | 1 | 0 | Rendering and event regressions cover categories, counts, selection/Back, and filtered membership; actual browser focus verification remains pending |
+| Live catalog presentation | UX-014, UX-015, UX-016 | 3 | 0 | Renderer tests cover live update, role reapplication, navigation retention, and unavailable/recovery states; real browser circuits unverified |
 
 **Traceability:** Layout entry points cite UX-009–011; the component rendering
 test cites UX-009 and UX-011. `VersionFooter.razor` and

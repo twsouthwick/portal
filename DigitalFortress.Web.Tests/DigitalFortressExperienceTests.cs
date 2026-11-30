@@ -1,9 +1,12 @@
 using System.Text.RegularExpressions;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.FluentUI.AspNetCore.Components;
+using Microsoft.Extensions.Primitives;
 using Microsoft.JSInterop;
 using DigitalFortress.Web.Browser;
 using DigitalFortress.Web.Components;
@@ -14,7 +17,7 @@ namespace DigitalFortress.Web.Tests;
 
 public sealed class DigitalFortressExperienceTests
 {
-    // @spec UX-013
+    // @spec UX-013 UX-015
     [Fact]
     public async Task Categories_SelectBackAndFilterPreserveNavigation()
     {
@@ -160,6 +163,36 @@ public sealed class DigitalFortressExperienceTests
         Assert.Matches("<footer[^>]*class=\"version-footer\"[^>]*>Version 1\\.4\\.1-alpha\\.0\\.3</footer>", html);
     }
 
+    // @spec UX-014 UX-015 UX-016
+    [Fact]
+    public async Task SiteProvider_UpdatesLiveAndShowsUnavailableState()
+    {
+        var digitalFortress = new LiveProvider();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddFluentUIComponents();
+        services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
+        services.AddSingleton<IDigitalFortressProvider>(digitalFortress);
+        services.AddSingleton<IClientBrowserSession, TestBrowserSession>();
+        services.AddSingleton<AuthenticationStateProvider, AnonymousAuthenticationStateProvider>();
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new SiteProviderRenderer(provider);
+
+        await renderer.Dispatcher.InvokeAsync(renderer.Show);
+        await renderer.WaitFor(() => renderer.State() is null && renderer.Text().Contains("Photos"));
+
+        digitalFortress.Update(new SiteInfo { Id = "films", Name = "Films" });
+        await renderer.WaitFor(() => renderer.Text().Contains("Films") && !renderer.Text().Contains("Photos"));
+
+        digitalFortress.Fail();
+        await renderer.WaitFor(() => renderer.State() == "unavailable");
+        Assert.DoesNotContain("Films", renderer.Text());
+
+        digitalFortress.Update(new SiteInfo { Id = "admin", Name = "Admin", Roles = ["admin"] }, new SiteInfo { Id = "photos", Name = "Photos" });
+        await renderer.WaitFor(() => renderer.State() is null && renderer.Text().Contains("Photos"));
+        Assert.DoesNotContain("Admin", renderer.Text());
+    }
+
     private sealed class TestNavigationManager : NavigationManager
     {
         public TestNavigationManager() => Initialize("https://digital-fortress.test/", "https://digital-fortress.test/");
@@ -234,6 +267,107 @@ public sealed class DigitalFortressExperienceTests
             }
             throw new InvalidOperationException($"Category button not found: {category ?? "Back"}");
         }
+    }
+#pragma warning restore BL0006
+
+    private sealed class LiveProvider : IDigitalFortressProvider
+    {
+        private CancellationTokenSource _changes = new();
+        private DigitalFortressDetails? _details = new("Live") { Sites = [new SiteInfo { Id = "photos", Name = "Photos" }] };
+
+        public ValueTask<DigitalFortressDetails> GetSiteDetailsAsync(CancellationToken cancellationToken = default) =>
+            Volatile.Read(ref _details) is { } details
+                ? ValueTask.FromResult(details)
+                : ValueTask.FromException<DigitalFortressDetails>(new DigitalFortressCatalogUnavailableException("down"));
+
+        public IChangeToken GetChangeToken() => new CancellationChangeToken(Volatile.Read(ref _changes).Token);
+
+        public void Update(params SiteInfo[] sites) => Publish(new DigitalFortressDetails("Live") { Sites = sites });
+
+        public void Fail() => Publish(null);
+
+        private void Publish(DigitalFortressDetails? details)
+        {
+            Volatile.Write(ref _details, details);
+            Interlocked.Exchange(ref _changes, new CancellationTokenSource()).Cancel();
+        }
+    }
+
+    private sealed class TestBrowserSession : IClientBrowserSession
+    {
+        public Task OpenUrlInNewTabAsync(string url) => throw new NotSupportedException();
+        public Task<bool> LaunchAppUrlAsync(string url) => throw new NotSupportedException();
+        public Task<BrowserInfo> GetBrowserInfoAsync() => Task.FromResult(new BrowserInfo
+        {
+            Browser = "Test",
+            BrowserVersion = "1",
+            PlatformVersion = "1",
+            Architecture = "x64",
+            IsMobile = false,
+            IsPrivate = false
+        });
+    }
+
+    private sealed class AnonymousAuthenticationStateProvider : AuthenticationStateProvider
+    {
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() =>
+            Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity())));
+    }
+
+#pragma warning disable BL0006
+    private sealed class SiteProviderRenderer : Renderer
+    {
+        private int? rootId;
+
+        public SiteProviderRenderer(IServiceProvider services)
+            : base(services, services.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>())
+        {
+        }
+
+        public override Dispatcher Dispatcher { get; } = Dispatcher.CreateDefault();
+        protected override Task UpdateDisplayAsync(in RenderBatch renderBatch) => Task.CompletedTask;
+        protected override void HandleException(Exception exception) => throw new InvalidOperationException("Component rendering failed.", exception);
+
+        public Task Show()
+        {
+            rootId = AssignRootComponentId(InstantiateComponent(typeof(SiteProvider)));
+            RenderFragment<DigitalFortressDetails> content = details => builder =>
+                builder.AddContent(0, string.Join(",", details.Sites.Select(site => site.Name)));
+            return RenderRootComponentAsync(rootId.Value, ParameterView.FromDictionary(
+                new Dictionary<string, object?> { [nameof(SiteProvider.ChildContent)] = content }));
+        }
+
+        public async Task WaitFor(Func<bool> condition)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (!await Dispatcher.InvokeAsync(condition))
+            {
+                Assert.True(DateTime.UtcNow < deadline, "Component did not reach the expected state.");
+                await Task.Delay(10);
+            }
+        }
+
+        private IEnumerable<RenderTreeFrame> Frames(int componentId)
+        {
+            var frames = GetCurrentRenderTreeFrames(componentId);
+            for (var i = 0; i < frames.Count; i++)
+            {
+                var frame = frames.Array[i];
+                yield return frame;
+                if (frame.FrameType == RenderTreeFrameType.Component)
+                    foreach (var child in Frames(frame.ComponentId))
+                        yield return child;
+            }
+        }
+
+        public string Text() => string.Join(" ", Frames(rootId!.Value)
+            .Where(frame => frame.FrameType is RenderTreeFrameType.Text or RenderTreeFrameType.Markup)
+            .Select(frame => frame.FrameType == RenderTreeFrameType.Text ? frame.TextContent : frame.MarkupContent));
+
+        public string? State() => Frames(rootId!.Value)
+            .Where(frame => frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == "data-catalog-state")
+            .Select(frame => frame.AttributeValue as string)
+            .FirstOrDefault();
     }
 #pragma warning restore BL0006
 }

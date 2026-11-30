@@ -36,3 +36,13 @@ metadata merged in PR #54.
 - [x] **AUTH-020** When `GET /.well-known/digital-fortress-native-oidc` is requested and `Oidc:NativeClientId` is configured, the endpoint shall require no authentication and return `issuer`, `clientId`, `apiAudience`, and `scopes` from the configured OIDC authority, native public client ID, API audience, and native scopes; it shall not include a client secret, token, or redirect URI, and shall set `Cache-Control: no-cache`.
 - [x] **AUTH-021** When `GET /.well-known/digital-fortress-native-oidc` is requested without a configured `Oidc:NativeClientId`, the endpoint shall return `404` and shall not expose native OIDC metadata.
 - [x] **AUTH-022** When `Oidc:NativeScopes` contains non-whitespace characters, the endpoint shall return its whitespace-separated scope names in order as nonempty `scopes` entries; when the setting is absent, empty, or whitespace-only, it shall return `openid` and `groups`.
+
+## Live Manifest Notifications
+
+Owner-approved design, 2026-11-30; requirements await review and implementation.
+
+- [x] **AUTH-024** When `GET /api/manifest/changes` is requested, it shall require the existing manifest JWT bearer policy and return AUTH-008's 401 problem challenge for missing or invalid tokens, without accepting the web cookie or redirecting to OIDC; a valid request shall receive an SSE stream.
+- [x] **AUTH-025** When a notification stream connects or its composed provider's `IChangeToken` changes, it shall emit only a generic current-state `changed` or `unavailable` notification without site IDs, roles, content, tokens, or provider data; subscribing before its initial state notification shall avoid lost updates, and pending invalidations shall use bounded memory.
+- [x] **AUTH-026** While the stream is open, it shall send heartbeat comments without catalog invalidations, disable caching and response buffering, and retain notification capability through catalog unavailability and recovery; reconnecting clients shall receive current state without requiring an event replay log.
+- [x] **AUTH-027** When the bearer token expires, the request is cancelled, or the host shuts down, the stream shall close and release subscriptions; stream lifetime shall not extend beyond the token's validated expiry.
+- [x] **AUTH-028** When Development OpenAPI is generated, it shall describe the notification endpoint's bearer policy, SSE response, and 401 response without changing the manifest DTO or schema version; manifest re-fetches shall continue applying existing role filtering and per-user ETags.

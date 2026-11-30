@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Primitives;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -378,7 +379,7 @@ public sealed class ClientManifestEndpointTests
         Assert.True(operation.TryGetProperty("security", out var security));
         Assert.NotEmpty(security.EnumerateArray());
         Assert.Equal(
-            ["/api/manifest"],
+            ["/api/manifest", "/api/manifest/changes"],
             paths.EnumerateObject().Select(path => path.Name).ToArray());
 
         using var productionProvider = new MutableDigitalFortressProvider(DigitalFortressDetails());
@@ -390,13 +391,91 @@ public sealed class ClientManifestEndpointTests
         Assert.NotEqual("application/json", productionResponse.Content.Headers.ContentType?.MediaType);
     }
 
+    // @spec AUTH-024 AUTH-025
+    [Fact]
+    public async Task Changes_RequiresBearerToken()
+    {
+        using var provider = new MutableDigitalFortressProvider(DigitalFortressDetails());
+        using var factory = CreateFactory(provider);
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/manifest/changes");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Contains(response.Headers.WwwAuthenticate, header => header.Scheme == "Bearer");
+        Assert.Equal(0, provider.Calls);
+    }
+
+    // @spec AUTH-024 AUTH-026 AUTH-027
+    [Fact]
+    public async Task Changes_StreamsGenericChangeAndUnavailableEventsWithHeartbeats()
+    {
+        using var provider = new MutableDigitalFortressProvider(DigitalFortressDetails());
+        using var factory = CreateFactory(provider, configureServices: services =>
+            services.Configure<ManifestChangeStreamOptions>(options => options.HeartbeatInterval = TimeSpan.FromMilliseconds(100)));
+        using var client = factory.CreateClient();
+        using var request = AuthorizedRequest(CreateToken("media"));
+        request.RequestUri = new Uri("/api/manifest/changes", UriKind.Relative);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(timeout.Token));
+
+        Assert.Equal("event: changed", await reader.ReadLineAsync(timeout.Token));
+        Assert.Equal("data: changed", await reader.ReadLineAsync(timeout.Token));
+        Assert.Equal("", await reader.ReadLineAsync(timeout.Token));
+        Assert.Equal(": heartbeat", await reader.ReadLineAsync(timeout.Token));
+        Assert.Equal("", await reader.ReadLineAsync(timeout.Token));
+
+        provider.Failure = new DigitalFortressCatalogUnavailableException("down");
+        provider.Signal();
+        Assert.Equal("event: unavailable", await ReadEventAsync(reader, timeout.Token));
+        provider.Failure = null;
+        provider.Signal();
+        Assert.Equal("event: changed", await ReadEventAsync(reader, timeout.Token));
+    }
+
+    // @spec AUTH-028
+    [Fact]
+    public async Task Changes_ClosesWhenBearerTokenExpires()
+    {
+        using var provider = new MutableDigitalFortressProvider(DigitalFortressDetails());
+        using var factory = CreateFactory(provider);
+        using var client = factory.CreateClient();
+        using var request = AuthorizedRequest(CreateToken("media", expires: DateTime.UtcNow.AddSeconds(2)));
+        request.RequestUri = new Uri("/api/manifest/changes", UriKind.Relative);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        var body = await response.Content.ReadAsStringAsync(timeout.Token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.StartsWith("event: changed\n", body);
+    }
+
+    private static async Task<string?> ReadEventAsync(StreamReader reader, CancellationToken cancellationToken)
+    {
+        while (await reader.ReadLineAsync(cancellationToken) is { } line)
+        {
+            if (line.StartsWith("event: ", StringComparison.Ordinal))
+            {
+                return line;
+            }
+        }
+        return null;
+    }
+
     private static WebApplicationFactory<Program> CreateFactory(
         IDigitalFortressProvider provider,
         string environment = "Development",
         string? nativeClientId = null,
-        string? nativeScopes = null)
+        string? nativeScopes = null,
+        Action<IServiceCollection>? configureServices = null)
     {
-        return new ManifestWebApplicationFactory(provider, SigningKey, environment, nativeClientId, nativeScopes);
+        return new ManifestWebApplicationFactory(provider, SigningKey, environment, nativeClientId, nativeScopes, configureServices);
     }
 
     private static HttpRequestMessage AuthorizedRequest(string token)
@@ -444,7 +523,8 @@ public sealed class ClientManifestEndpointTests
         SymmetricSecurityKey signingKey,
         string environment,
         string? nativeClientId,
-        string? nativeScopes) : WebApplicationFactory<Program>
+        string? nativeScopes,
+        Action<IServiceCollection>? configureServices) : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -465,6 +545,7 @@ public sealed class ClientManifestEndpointTests
             {
                 services.RemoveAll<IDigitalFortressProvider>();
                 services.AddSingleton<IDigitalFortressProvider>(provider);
+                configureServices?.Invoke(services);
                 services.PostConfigure<AuthenticationOptions>(options =>
                 {
                     options.DefaultAuthenticateScheme = AuthenticationScheme;
@@ -484,6 +565,11 @@ public sealed class ClientManifestEndpointTests
     private sealed class MutableDigitalFortressProvider(DigitalFortressDetails details) : IDigitalFortressProvider, IDisposable
     {
         private int _calls;
+        private CancellationTokenSource _changes = new();
+
+        public IChangeToken GetChangeToken() => new CancellationChangeToken(Volatile.Read(ref _changes).Token);
+
+        public void Signal() => Interlocked.Exchange(ref _changes, new CancellationTokenSource()).Cancel();
 
         public DigitalFortressDetails Details { get; set; } = details;
 
