@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
+import { verifyFooterAlignment } from './footer-layout.js';
 
 const clientDir = fileURLToPath(new URL('../', import.meta.url));
 const artifactsDir = path.resolve(
@@ -71,6 +72,11 @@ describe('Digital Fortress native client', { timeout: 180000 }, () => {
 
   it('explains how to get started', async () => {
     assert.equal(await adapter.isVisible({ text: 'Enter your Digital Fortress web address to get started.' }), true);
+  });
+
+  // @spec CLIENT-074
+  it('aligns app and website versions at opposite footer edges', async () => {
+    assert.equal(await adapter.evaluate(`(${verifyFooterAlignment})()`), true);
   });
 
   // @spec CLIENT-060 CLIENT-062

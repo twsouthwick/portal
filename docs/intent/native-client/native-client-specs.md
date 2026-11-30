@@ -95,6 +95,7 @@ remains pending, so these requirements remain `[ ]`.
 - [x] **CLIENT-031** When the manifest probe receives a response, the Rust host shall return its `Digital-Fortress-Version` header value only if it is 1 to 64 characters of ASCII letters, digits, `.`, `+`, or `-`; otherwise it shall treat the website version as absent.
 - [x] **CLIENT-032** When a current check finds the Digital Fortress and returns a website version, the footer shall display that version; when the address is edited, a newer check starts, or a check fails, the client shall remove the displayed website version.
 - [x] **CLIENT-033** When the client starts with a saved origin, the Rust host shall probe that origin's manifest endpoint once under CLIENT-010 without well-known discovery; if the probe finds the Digital Fortress and returns a website version, the footer shall display it. A failed probe shall not show an error, change the saved origin, or present the origin as trusted or authenticated.
+- [ ] **CLIENT-074** While the native footer displays its versions, it shall align the app version text to the left edge and the website version text to the right edge, including when either version wraps or the other is absent, without a separator between them. Evidence: `DigitalFortress.Client/src/style.css`; tests: `DigitalFortress.Client/tests/client.test.js`, `DigitalFortress.Client/tests/footer-layout.js`.
 
 ### Category navigation (owner-approved 2026-11-28)
 
