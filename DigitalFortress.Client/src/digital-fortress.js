@@ -411,8 +411,6 @@ async function signOut() {
 /** @spec CLIENT-018 CLIENT-067 CLIENT-068 CLIENT-069 CLIENT-071 */
 async function showDigitalFortress(origin, { autoSignIn = false } = {}) {
   if (!invoke) return;
-  addressFromDigitalFortress = false;
-  discardSteps(0);
   stopNetworkChecks();
   bootstrapView.hidden = false;
   onboardingView.hidden = true;
@@ -424,6 +422,8 @@ async function showDigitalFortress(origin, { autoSignIn = false } = {}) {
   } catch (error) {
     setView({ status: 'signedOut', manifest: null, refreshedAt: null, warning: String(error) });
   }
+  addressFromDigitalFortress = false;
+  discardSteps(0);
   showBanner(view.warning, { state: 'warn' });
   render();
   bootstrapView.hidden = true;
@@ -459,7 +459,7 @@ function closeAddress() {
   changeAddress.focus();
 }
 
-/** @spec CLIENT-049 */
+/** @spec CLIENT-028 CLIENT-049 CLIENT-072 */
 window.addEventListener('popstate', event => {
   if (ignoredPops > 0) {
     ignoredPops--;
@@ -467,7 +467,13 @@ window.addEventListener('popstate', event => {
   }
   const state = event.state;
   navDepth = state?.depth ?? 0;
-  if (addressFromDigitalFortress && state?.step !== 'address') closeAddress();
+  if (addressFromDigitalFortress && state?.step !== 'address') {
+    if (!window.digitalFortressOnboarding.leave()) {
+      pushStep('address');
+      return;
+    }
+    closeAddress();
+  }
   if (openSiteId !== null && (state?.siteId ?? null) === null) closeDetails();
   if (selectedCategory !== null && (state?.category ?? null) === null) closeCategory();
 });

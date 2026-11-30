@@ -56,6 +56,10 @@ Real-provider and native-device validation remain pending.
 The desktop WebDriver adapter now checks visible buttons as well as paragraphs
 for text queries; a regression covers the Connect assertion that failed on
 both Windows CI architectures. A new hosted CI run remains pending.
+Platform Back during an address check invalidates the attempt; during saving
+and handoff it preserves the address flow. Cross-module regressions cover late
+results, repeated Back, and save failure; Android-device validation remains
+pending.
 
 ### HLD
 - `docs/high-level-design.md` — Approach and System Design

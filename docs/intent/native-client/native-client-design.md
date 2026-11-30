@@ -59,6 +59,12 @@ address and Connect action are disabled so that a saved origin cannot be
 mistaken for a newer edit. A check or save failure stays on onboarding with
 an error and allows retry, without starting login.
 
+When returning from Change address during a check, platform Back invalidates
+that attempt before restoring the previous screen. A late check result must
+not save or start sign-in. During saving and handoff, platform Back keeps the
+address flow active until the existing sign-in view takes over; it cannot
+restore the prior screen while the selected origin is being changed.
+
 After saving, the existing signed-in UI starts the existing system-browser
 OIDC flow automatically, with no second Sign in click. Its cancellation,
 timeout, error presentation, and retry controls remain available. This

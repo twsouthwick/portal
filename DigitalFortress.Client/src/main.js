@@ -78,15 +78,26 @@ form.addEventListener('submit', async event => {
   }
 });
 
-input.addEventListener('input', () => {
-  if (input.disabled) return;
+function invalidateCheck() {
   ++checkGeneration;
   connecting = false;
   connect.disabled = false;
   connect.textContent = 'Connect';
   showWebsiteVersion(null);
   showStatus('');
+}
+
+input.addEventListener('input', () => {
+  if (!input.disabled) invalidateCheck();
 });
+
+window.digitalFortressOnboarding = {
+  leave() {
+    if (input.disabled) return false;
+    invalidateCheck();
+    return true;
+  },
+};
 
 if (invoke) {
   invoke('app_version').then(version => {
