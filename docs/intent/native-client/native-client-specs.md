@@ -89,7 +89,7 @@ workflow and local-test coverage; hosted builds and signing remain unverified.
 ### Embedded site browsing (owner-approved 2026-11-29; issue #81)
 
 - [ ] **CLIENT-050** When the signed-in user opens site details for a manifest site with an absolute `https` URL, the client shall offer an explicit Open in app action in addition to the existing system-browser Open site action; the Rust host shall resolve the site ID against the active authorized manifest and shall not accept a URL supplied by the UI. Sites with `http` or invalid URLs shall not offer Open in app.
-- [ ] **CLIENT-051** When Open in app is invoked, the Rust host shall open or navigate a separate remote Tauri webview to the validated manifest URL; top-level navigation shall be limited to the exact HTTPS origin of that site and the origin of the active account's validated OIDC issuer. Other origins and new-window requests shall open through the system opener. The remote webview shall have no Tauri IPC capability and shall not receive Digital Fortress API access or refresh tokens.
+- [ ] **CLIENT-051** When Open in app is invoked, the Rust host shall open or navigate a separate remote webview to the validated manifest URL (a Tauri child webview on desktop, a native WebView in a dedicated non-exported activity on Android); top-level navigation shall be limited to the exact HTTPS origin of that site and the origin of the active account's validated OIDC issuer. Other origins and new-window requests shall open through the system opener. The remote webview shall have no Tauri IPC capability and shall not receive Digital Fortress API access or refresh tokens.
 - [ ] **CLIENT-052** When an embedded site redirects to the configured identity provider, the embedded webview shall maintain its own provider cookie session, separate from the system browser's cookie store; the client shall not read, copy, inject, log, or persist the system-browser cookie or Digital Fortress API tokens in the webview. A user may need to authenticate separately in the embedded view; sites configured for the same provider may then reuse its session.
 - [ ] **CLIENT-053** When the user signs out of Digital Fortress, the client shall close the embedded site webview and clear its browser cookies before completing sign-out. Desktop targets shall clear browsing data through the Tauri webview API; Android shall clear cookies through the native Android WebView cookie manager. If clearing fails, the client shall report a retryable error and retain the active Digital Fortress session rather than report sign-out as complete.
 - [ ] **CLIENT-054** When the Android cookie-clear plugin is built, its library Gradle namespace shall be distinct from the application namespace so the Android manifest merger can process both modules. Evidence: `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/build.gradle.kts`; test: `DigitalFortress.Client/tests/android-plugin-config.test.js`; build: `.github/workflows/android.yaml`, `.github/workflows/native-release.yaml`.
@@ -100,6 +100,7 @@ workflow and local-test coverage; hosted builds and signing remain unverified.
 - [ ] **CLIENT-064** When the user activates the embedded frame's Back action, or invokes Android platform back while the embedded view is active, the client shall traverse that remote webview's history if a previous page exists; otherwise it shall close the embedded view and restore the launching Digital Fortress site details without exiting the app or navigating the hidden Digital Fortress view.
 - [ ] **CLIENT-065** When the user activates Return to Digital Fortress, the client shall close the embedded view and restore the launching Digital Fortress site details regardless of remote history; returning shall preserve the embedded cookie session for subsequent authorized visits, while Digital Fortress sign-out shall still clear that session under CLIENT-053.
 - [ ] **CLIENT-066** When opening the embedded frame or performing its navigation fails, the client shall report an actionable error; an incomplete frame shall not leave the user trapped in a remote page without working Digital Fortress navigation.
+- [ ] **CLIENT-070** When Android opens an embedded site, it shall retain the original Digital Fortress activity and its launching site details beneath a separate embedded activity. Back with no remote history and Return to Digital Fortress shall close only the embedded activity, including after repeated opening and returning; resuming Digital Fortress shall not show a blank replacement view. Closing the embedded activity shall release its WebView and Back callback without clearing cookies.
 
 CLIENT-063–066 implementation: `DigitalFortress.Client/embedded-frame.html`,
 `DigitalFortress.Client/src/embedded-frame.js`, `DigitalFortress.Client/src/embedded-frame.css`,
@@ -110,6 +111,15 @@ the Android plugin's `EmbeddedFrameTest.kt`. Frontend and Rust tests,
 Android Robolectric history/control/layout/safe-area tests, native Rust
 compilation on Linux and for Windows/Android, and an Android x86_64 APK build
 pass. Embedded browsing on native devices remains unverified.
+
+CLIENT-070 adds `EmbeddedSiteActivity.kt` and `EmbeddedSiteActivityTest.kt`.
+After rebasing onto the Digital Fortress rename, the eight Android Robolectric
+tests and the Android release library build pass, as do the Android Rust host
+check, five desktop frame/policy tests, and 33 shared frontend regressions.
+Coverage includes repeated hardware
+and toolbar Back, immediate return, retained launching content and cookies,
+host close, cancelled late launches, and exact-origin restrictions. The full
+APK and device lifecycle have not been revalidated for this repair.
 
 ### Home-network presentation (issue #53)
 
