@@ -1,6 +1,6 @@
 # Developer Guide
 
-For Portal features, configuration, and deployment, see the [user guide](README.md).
+For Digital Fortress features, configuration, and deployment, see the [user guide](README.md).
 This document covers local development, implementation boundaries, builds, tests,
 the native client, and CI.
 
@@ -20,14 +20,14 @@ Run these commands in the same environment as the AppHost and Docker daemon:
 ```bash
 dotnet dev-certs https --trust
 dotnet dev-certs https --check --trust
-mkdir -p "$HOME/.aspnet/portal-authelia"
-chmod 700 "$HOME/.aspnet/portal-authelia"
-dotnet dev-certs https --format PEM --no-password -ep "$HOME/.aspnet/portal-authelia/cert.pem"
-openssl genrsa -out "$HOME/.aspnet/portal-authelia/oidc.pem" 2048
-chmod 600 "$HOME/.aspnet/portal-authelia/cert.key" "$HOME/.aspnet/portal-authelia/oidc.pem"
-dotnet user-secrets set Parameters:portal-client-secret portal-development-secret --project Portal.AppHost
+mkdir -p "$HOME/.aspnet/digital-fortress-authelia"
+chmod 700 "$HOME/.aspnet/digital-fortress-authelia"
+dotnet dev-certs https --format PEM --no-password -ep "$HOME/.aspnet/digital-fortress-authelia/cert.pem"
+openssl genrsa -out "$HOME/.aspnet/digital-fortress-authelia/oidc.pem" 2048
+chmod 600 "$HOME/.aspnet/digital-fortress-authelia/cert.key" "$HOME/.aspnet/digital-fortress-authelia/oidc.pem"
+dotnet user-secrets set Parameters:digital-fortress-client-secret digital-fortress-development-secret --project DigitalFortress.AppHost
 for name in authelia-session-secret authelia-storage-key authelia-oidc-hmac-secret; do
-  dotnet user-secrets set "Parameters:$name" "$(openssl rand -base64 48)" --project Portal.AppHost
+  dotnet user-secrets set "Parameters:$name" "$(openssl rand -base64 48)" --project DigitalFortress.AppHost
 done
 ```
 
@@ -36,11 +36,11 @@ never commit or share it, and do not expose this development identity provider
 to an untrusted network. The sample accounts, one-factor policy, and client
 secret are deliberately insecure and local-only. User secrets are stored
 unencrypted on the development machine. The client secret must match the
-development-only hash in `Portal.AppHost/Authelia/configuration.yml`.
+development-only hash in `DigitalFortress.AppHost/Authelia/configuration.yml`.
 
 The .NET 11 development certificate includes `localhost` and
 `*.dev.localhost`; an older certificate may not. Check with
-`openssl x509 -in "$HOME/.aspnet/portal-authelia/cert.pem" -noout -ext subjectAltName`.
+`openssl x509 -in "$HOME/.aspnet/digital-fortress-authelia/cert.pem" -noout -ext subjectAltName`.
 If necessary, run `dotnet dev-certs https --clean`, trust a newly generated
 certificate, and repeat the export. On Linux, .NET/OpenSSL may require
 `SSL_CERT_DIR="$HOME/.aspnet/dev-certs/trust:/usr/lib/ssl/certs"` in the
@@ -53,10 +53,10 @@ In a devcontainer, the Docker daemon must be able to access the exported files
 at the same absolute path. Port-forward 8080, 6100 and 6110 to the browser host,
 and trust the *public* development certificate in that browser's trust store;
 trust inside the devcontainer alone does not establish host browser trust. Do
-not copy the private key to the browser host. The Portal profiles run as
+not copy the private key to the browser host. The Digital Fortress profiles run as
 processes alongside the AppHost, not as containers: both their backchannel and
 the browser use `https://auth.dev.localhost:8080` as the issuer. A separately
-containerized Portal requires explicit DNS/routing to the host and the public
+containerized Digital Fortress requires explicit DNS/routing to the host and the public
 certificate in its trust store; `localhost` inside it is not the host. This
 topology does not configure that separate container deployment.
 
@@ -75,30 +75,30 @@ the `media` (`https://localhost:6110`) and `admin`
 | `admin` | `admin` | `admin`, `media` |
 | `media` | `media` | `media` |
 
-Authelia stores its local database in the Docker volume `portal-authelia-data`.
+Authelia stores its local database in the Docker volume `digital-fortress-authelia-data`.
 To reset its sessions and consent, stop Aspire and remove that volume with
-`docker volume rm portal-authelia-data`. Changing the storage encryption key
+`docker volume rm digital-fortress-authelia-data`. Changing the storage encryption key
 also requires resetting the volume. Re-export the HTTPS certificate after
 regenerating it, and restart Aspire; regenerate `oidc.pem` only when prepared to
 invalidate existing OIDC signing keys. To remove local secrets, use
-`dotnet user-secrets clear --project Portal.AppHost` and remove the private
-directory. Portal logout clears its own cookie, not the Authelia session.
+`dotnet user-secrets clear --project DigitalFortress.AppHost` and remove the private
+directory. Digital Fortress logout clears its own cookie, not the Authelia session.
 
-The `portal-web` client is confidential and uses authorization code with PKCE
+The `digital-fortress-web` client is confidential and uses authorization code with PKCE
 and the `groups` scope. The Authelia client claims policy includes `groups` and
-`name` in the ID token for Portal, which currently does not fetch userinfo.
-The separate `portal-native` development client is public and uses PKCE with
+`name` in the ID token for Digital Fortress, which currently does not fetch userinfo.
+The separate `digital-fortress-native` development client is public and uses PKCE with
 S256, a loopback callback, `offline_access`, and an RS256 access token for
-`portal-api`. The AppHost sets `Oidc__NativeScopes` to
+`digital-fortress-api`. The AppHost sets `Oidc__NativeScopes` to
 `openid groups offline_access`. The shared claims policy's `access_token`
 list places `groups` in that access JWT; see the native-client notes in
 `docs/deployment.md`.
 
 The authenticated `GET /api/manifest` endpoint accepts a signed JWT access
 token whose issuer matches `Oidc:Authority`, whose audience matches
-`Oidc:ApiAudience` (default `portal-api`), and whose `groups` claims carry the
-user's portal roles. The `portal-web` client uses ID-token claims for web
-sign-in. The local `portal-native` client's access JWT satisfies this contract;
+`Oidc:ApiAudience` (default `digital-fortress-api`), and whose `groups` claims carry the
+user's Digital Fortress roles. The `digital-fortress-web` client uses ID-token claims for web
+sign-in. The local `digital-fortress-native` client's access JWT satisfies this contract;
 Authelia 4.39.16 or later is required for the `access_token` claims policy.
 
 To check the bundled site roles, sign in as `admin` and verify Site 1 and
@@ -113,16 +113,16 @@ From the repository root, install the web dependencies, restore, build, and run
 the .NET tests:
 
 ```bash
-npm ci --prefix Portal.Web
-dotnet restore Portal.slnx
-dotnet build Portal.slnx
-dotnet test Portal.slnx
+npm ci --prefix DigitalFortress.Web
+dotnet restore DigitalFortress.slnx
+dotnet build DigitalFortress.slnx
+dotnet test DigitalFortress.slnx
 ```
 
-`Portal.Web/Portal.Web.csproj` invokes the matching npm build before a .NET
+`DigitalFortress.Web/DigitalFortress.Web.csproj` invokes the matching npm build before a .NET
 build, and installs npm dependencies if `node_modules` is absent. Debug builds
 use the frontend development build; non-Debug builds use the production build.
-The .NET tests are in `Portal.Web.Tests`.
+The .NET tests are in `DigitalFortress.Web.Tests`.
 
 The native client has its own end-to-end tests, documented under
 [Native client](#native-client). CI runs the .NET tests, Helm chart lint, and
@@ -131,12 +131,12 @@ for the current workflow coverage.
 
 ## Frontend development
 
-Frontend sources are in `Portal.Web/ts` and `Portal.Web/css`. Webpack compiles
-and bundles them into `Portal.Web/wwwroot/dist`, which is generated and
+Frontend sources are in `DigitalFortress.Web/ts` and `DigitalFortress.Web/css`. Webpack compiles
+and bundles them into `DigitalFortress.Web/wwwroot/dist`, which is generated and
 gitignored.
 
 ```bash
-cd Portal.Web
+cd DigitalFortress.Web
 npm ci
 npm run build   # type-check and create a production bundle
 npm run dev     # type-check and create a development bundle
@@ -151,20 +151,20 @@ the bundled JavaScript directly.
 
 ## Project boundaries
 
-- `Portal.AppHost` owns Aspire resource and local profile wiring.
-- `Portal.ServiceDefaults` owns shared Aspire defaults such as telemetry,
+- `DigitalFortress.AppHost` owns Aspire resource and local profile wiring.
+- `DigitalFortress.ServiceDefaults` owns shared Aspire defaults such as telemetry,
   health checks, service discovery, and HTTP resilience.
-- `Portal.Web` is the Blazor Interactive Server application. `Program.cs` is
+- `DigitalFortress.Web` is the Blazor Interactive Server application. `Program.cs` is
   its composition root.
-- `Portal.Web/Services` owns portal/site loading, Markdown conversion, and
+- `DigitalFortress.Web/Services` owns Digital Fortress/site loading, Markdown conversion, and
   click tracking. Sites may come from a directory or ZIP selected by
   `SITE_PATH`.
-- `Portal.Web/Browser` owns browser and JavaScript interop.
-- `Portal.Web/ts` and `Portal.Web/css` are frontend sources; generated bundles
-  belong in `Portal.Web/wwwroot/dist`.
-- `Portal.Web.Tests` contains the web application tests.
-- `Portal.Client` is a standalone Tauri v2 client. It checks and saves a
-  manually entered Portal URL, signs in through the system browser, and shows
+- `DigitalFortress.Web/Browser` owns browser and JavaScript interop.
+- `DigitalFortress.Web/ts` and `DigitalFortress.Web/css` are frontend sources; generated bundles
+  belong in `DigitalFortress.Web/wwwroot/dist`.
+- `DigitalFortress.Web.Tests` contains the web application tests.
+- `DigitalFortress.Client` is a standalone Tauri v2 client. It checks and saves a
+  manually entered Digital Fortress URL, signs in through the system browser, and shows
   the cached, refreshed site list.
 
 ### Site status
@@ -172,32 +172,31 @@ the bundled JavaScript directly.
 `ISiteStatusProvider<TSite>.GetSiteStatusAsync` returns `SiteStatus.Available`
 or `SiteStatus.Unavailable`; errors propagate as exceptions.
 `KubernetesSiteStatusProvider` evaluates optional workload references.
-`KubernetesPortalProvider` uses this service for both catalog filtering and
+`KubernetesDigitalFortressProvider` uses this service for both catalog filtering and
 individual lookup, before loading content. It accepts an implementation through
 its `siteStatusProvider` constructor parameter. `AddKubernetes()` also honors a
-registered `ISiteStatusProvider<KubernetesPortalSiteResource>`; otherwise it
+registered `ISiteStatusProvider<KubernetesDigitalFortressSiteResource>`; otherwise it
 creates the default service using the provider's Kubernetes client and logging.
 The abstraction does not change `SiteInfo` or the client manifest contract.
 
 ## Native client
 
-`Portal.Client` is a standalone Tauri v2 client. It checks and saves an
-untrusted Portal origin, signs in with the system browser, and consumes the
+`DigitalFortress.Client` is a standalone Tauri v2 client. It checks and saves an
+untrusted Digital Fortress origin, signs in with the system browser, and consumes the
 authenticated `GET /api/manifest` endpoint to display the authorized site list.
-`Portal.Web` remains the portal UI, catalog, and authorization boundary; the
+`DigitalFortress.Web` remains the Digital Fortress UI, catalog, and authorization boundary; the
 client does not read site files or Kubernetes resources directly. The
-client's Tauri frontend output is `Portal.Client/dist`, separate from
-`Portal.Web/wwwroot/dist`. Its onboarding screen uses the Digital Fortress
-name; the native package identity remains Portal. The checked-in icons are
-scaffold defaults.
+client's Tauri frontend output is `DigitalFortress.Client/dist`, separate from
+`DigitalFortress.Web/wwwroot/dist`. The native app uses the Digital Fortress
+name and castle icons.
 
 ### Embedded site navigation
 
 Open in app uses a separate browser session and an app-owned frame with the
-site name, Back, and Return to Portal. Back follows the embedded webview's
+site name, Back, and Return to Digital Fortress. Back follows the embedded webview's
 history and returns to the launching site details when no history remains;
-Android's Back button and gesture follow the same path. Return to Portal
-always closes the site view. Returning preserves embedded cookies; Portal
+Android's Back button and gesture follow the same path. Return to Digital Fortress
+always closes the site view. Returning preserves embedded cookies; Digital Fortress
 sign-out closes the view and clears them. The system-browser Open site
 action is unchanged.
 
@@ -207,13 +206,13 @@ site is a separate child webview with no remote IPC capabilities. Tauri's
 check the calling webview and window labels. On Android, `EmbeddedFrame.kt`
 adds native controls to the remote webview's own activity and registers its
 Back callback; Rust attaches it through that view's JNI handle, not the
-hidden Portal activity. The cookie-clear plugin also packages this chrome.
+hidden Digital Fortress activity. The cookie-clear plugin also packages this chrome.
 
 Run the frontend regressions with
-`node --test Portal.Client/tests/embedded-frame.test.js Portal.Client/tests/sites.test.js`.
+`node --test DigitalFortress.Client/tests/embedded-frame.test.js DigitalFortress.Client/tests/sites.test.js`.
 After `npm run tauri -- android init --ci` and an Android build have generated
 the Gradle project and plugin wiring, run
-`cd Portal.Client/src-tauri/gen/android && ./gradlew :tauri-plugin-embedded-cookie-clear:testDebugUnitTest`.
+`cd DigitalFortress.Client/src-tauri/gen/android && ./gradlew :tauri-plugin-embedded-cookie-clear:testDebugUnitTest`.
 These Android unit tests exercise frame controls, Back dispatch, cookie
 retention, and narrow layout through Robolectric; they do not replace testing
 embedded browsing and gestures on a device.
@@ -221,41 +220,41 @@ embedded browsing and gestures on a device.
 The UI follows the system light/dark setting, and its castle mark doubles as
 the app icon. To change the icon, edit `src-tauri/icon-source/*.svg` (keep the
 inline brand SVG in `index.html` in sync) and regenerate with
-`cd Portal.Client/src-tauri && npx tauri icon icon-source/icon.json`, then
+`cd DigitalFortress.Client/src-tauri && npx tauri icon icon-source/icon.json`, then
 delete the generated `icons/ios` and `icons/64x64.png`. The Android workflows
 copy `icons/android` into the generated project after `tauri android init`.
 
-### Manual Portal URL onboarding
+### Manual Digital Fortress URL onboarding
 
-The user enters the Portal's HTTPS address; the client normalizes it to an
+The user enters the Digital Fortress's HTTPS address; the client normalizes it to an
 origin and first checks for an optional externally supplied
 `/.well-known/digital-fortress/manifest.json` document:
 
 ```json
-{"origin":"https://portal.example.com"}
+{"origin":"https://digital-fortress.example.com"}
 ```
 
-The document names the Portal origin and must be served directly by the
-entered host; Portal.Web does not host it. If that host normally redirects,
+The document names the Digital Fortress origin and must be served directly by the
+entered host; DigitalFortress.Web does not host it. If that host normally redirects,
 configure an exception for the discovery path. A `404` or `302` skips
 discovery and uses the entered origin without following a redirect. Other errors,
 including other redirects and invalid documents, are reported. The Rust host
 then sends one unauthenticated `GET /api/manifest` to the selected origin.
 Both requests use normal certificate validation, no redirects, and a ten-second
-timeout. A `401` bearer challenge means the Portal was found.
-The user must confirm before the origin is saved as `portal.json` in the
+timeout. A `401` bearer challenge means the Digital Fortress was found.
+The user must confirm before the origin is saved as `digital-fortress.json` in the
 application configuration directory. The saved origin is not treated as
 trusted or authenticated. Android currently validates certificates only
 against public CAs, so a private CA is unsupported there. The logic lives in
-the Tauri-free `portal-onboarding` crate and is tested without WebKitGTK:
+the Tauri-free `digital-fortress-onboarding` crate and is tested without WebKitGTK:
 
 ```bash
-cd Portal.Client/src-tauri
-cargo test --locked -p portal-onboarding
+cd DigitalFortress.Client/src-tauri
+cargo test --locked -p digital-fortress-onboarding
 ```
 
 After the origin is saved, the client signs in with the system browser using
-the public `portal-native` OIDC client (authorization code with PKCE). Desktop
+the public `digital-fortress-native` OIDC client (authorization code with PKCE). Desktop
 builds receive the callback on `http://127.0.0.1:49152/oidc-callback`; Android uses
 `digital-fortress:/oidc-callback`. Both must be registered with the provider
 (see `docs/deployment.md`). The refresh token and a random cache key are kept
@@ -269,23 +268,23 @@ scrolling content on onboarding, sign-in, category lists, and details.
 The details view includes apps for the current platform and sanitized usage
 instructions. The client hides internal sites unless a local interface matches
 the manifest's configured or default home-network CIDRs. This is a presentation
-hint, not authorization; see [Portal manifest](README.md#portal-manifest).
+hint, not authorization; see [Digital Fortress manifest](README.md#digital-fortress-manifest).
 
-Session, token, and cache logic lives in the Tauri-free `portal-session` crate,
+Session, token, and cache logic lives in the Tauri-free `digital-fortress-session` crate,
 and the UI helpers have Node unit tests:
 
 ```bash
-cd Portal.Client/src-tauri
-cargo test --locked -p portal-session
+cd DigitalFortress.Client/src-tauri
+cargo test --locked -p digital-fortress-session
 cd ..
 node --test tests/onboarding.test.js tests/sites.test.js
 ```
 
-Release builds require HTTPS. To check a local HTTP Portal on a loopback
+Release builds require HTTPS. To check a local HTTP Digital Fortress on a loopback
 address, run a debug build with the development-only feature:
 
 ```bash
-cd Portal.Client
+cd DigitalFortress.Client
 npm run tauri -- dev --features dev-http-loopback
 ```
 
@@ -295,7 +294,7 @@ Install host prerequisites from the
 from the repository root:
 
 ```bash
-cd Portal.Client
+cd DigitalFortress.Client
 npm ci
 npm run tauri -- dev                     # desktop development
 npm run tauri -- build --debug --no-bundle # desktop debug executable
@@ -322,20 +321,20 @@ sudo apt-get install build-essential pkg-config libwebkit2gtk-4.1-dev \
 To reproduce CI on a native x86_64 or ARM64 host:
 
 ```bash
-cd Portal.Client
+cd DigitalFortress.Client
 npm ci
 cargo install tauri-driver --version 2.1.0 --locked
 npm run tauri -- build --debug --bundles appimage
 xvfb-run -a npm run test:e2e
 cd ..
-xvfb-run -a bash Portal.Client/smoke-linux.sh
+xvfb-run -a bash DigitalFortress.Client/smoke-linux.sh
 ```
 
-The smoke check waits up to 30 seconds for a visible `Portal` window belonging
+The smoke check waits up to 30 seconds for a visible `Digital Fortress` window belonging
 to the debug executable, then verifies that both remain present for five
 seconds. It cleans up the process and prints client output and the X11 window
 tree on failure. The AppImage is created in
-`Portal.Client/src-tauri/target/debug/bundle/appimage/` and uploaded by CI, but
+`DigitalFortress.Client/src-tauri/target/debug/bundle/appimage/` and uploaded by CI, but
 is not run by the smoke check.
 
 ### Windows client checks
@@ -354,20 +353,20 @@ Run from the repository root (replace `x86_64-pc-windows-msvc` with
 rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
 rustup default stable-x86_64-pc-windows-msvc
 cargo install tauri-driver --version 2.1.0 --locked
-npm ci --prefix Portal.Client
-Push-Location Portal.Client
+npm ci --prefix DigitalFortress.Client
+Push-Location DigitalFortress.Client
 npm run tauri -- build --debug --no-bundle
-$env:PORTAL_CLIENT_TEST_ADAPTER = './adapters/windows-tauri.js'
+$env:DIGITAL_FORTRESS_CLIENT_TEST_ADAPTER = './adapters/windows-tauri.js'
 npm run test:e2e
 Pop-Location
-./Portal.Client/smoke-windows.ps1
+./DigitalFortress.Client/smoke-windows.ps1
 ```
 
-The `.exe` is `Portal.Client/src-tauri/target/debug/portalclient.exe`. The
+The `.exe` is `DigitalFortress.Client/src-tauri/target/debug/digitalfortressclient.exe`. The
 smoke test checks the registered WebView2 runtime and waits up to 60 seconds
-for the visible `Portal` window, then verifies it and the process for 10
+for the visible `Digital Fortress` window, then verifies it and the process for 10
 seconds. CI uploads the debug executable, screenshot, window, and driver logs.
-These checks do not cover portal integration, authentication, installers,
+These checks do not cover Digital Fortress integration, authentication, installers,
 release packaging, or signing.
 
 ### Android client checks
@@ -375,10 +374,10 @@ release packaging, or signing.
 The Android workflow uses Ubuntu 24.04, JDK 17, SDK platform 37.0,
 build-tools 37.0.0, NDK 27.3.13750724, and the `x86_64-linux-android` Rust
 target. It builds a debug APK, installs it on an API 35 Google APIs x86_64
-emulator, launches `app.swick.portal.client/.MainActivity`, and checks that the
+emulator, launches `app.swick.digitalfortress.client/.MainActivity`, and checks that the
 same process stays in the foreground for 10 seconds without a recorded crash.
 CI uploads a screenshot and activity/logcat diagnostics from
-`Portal.Client/artifacts/`; failures also print diagnostics in the job log.
+`DigitalFortress.Client/artifacts/`; failures also print diagnostics in the job log.
 
 The shared tests then run against the installed app using Appium's UiAutomator2
 driver for native visibility and screenshots. Since Android accessibility does
@@ -387,7 +386,7 @@ DevTools Protocol against the debug APK's actual WebView DOM. It checks a
 visible `main h1` through an adb forward to the app process, not a separate
 browser. Appium and UiAutomator2 must be installed locally for reproduction;
 their pinned versions require Node.js 22.22.2+ or 24.15.0+ (or 26+). The
-uploaded debug APK is for inspection only; it is not a portal connectivity,
+uploaded debug APK is for inspection only; it is not a Digital Fortress connectivity,
 release artifact, or signing test.
 
 To reproduce on Linux, install Node.js and Rust as above, JDK 17, and the
@@ -401,21 +400,21 @@ sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" \
   "ndk;27.3.13750724" "emulator" "system-images;android-35;google_apis;x86_64"
 export NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
 rustup target add x86_64-linux-android
-cd Portal.Client
+cd DigitalFortress.Client
 npm ci
 npm install --global appium@4.0.1
 appium driver install uiautomator2@10.4.0
 npm run tauri -- android init --ci --skip-targets-install
 npm run tauri -- android build --ci --debug --apk --target x86_64
 cd ..
-echo no | avdmanager create avd -n portal-smoke \
+echo no | avdmanager create avd -n digital-fortress-smoke \
   -k "system-images;android-35;google_apis;x86_64"
-emulator -avd portal-smoke -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim &
+emulator -avd digital-fortress-smoke -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim &
 adb wait-for-device
 until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 2; done
-bash Portal.Client/scripts/android-smoke.sh install
-bash Portal.Client/scripts/android-smoke.sh smoke
-bash Portal.Client/scripts/android-smoke.sh ui
+bash DigitalFortress.Client/scripts/android-smoke.sh install
+bash DigitalFortress.Client/scripts/android-smoke.sh smoke
+bash DigitalFortress.Client/scripts/android-smoke.sh ui
 adb emu kill
 ```
 
@@ -429,19 +428,19 @@ configuration described below.
 
 ### Client test architecture
 
-The shared tests in `Portal.Client/tests/client.test.js` define the UI
+The shared tests in `DigitalFortress.Client/tests/client.test.js` define the UI
 assertions once. They use a small adapter contract (`launch`, `isVisible`,
 `captureScreenshot`, `diagnostics`, and `cleanup`) selected with
-`PORTAL_CLIENT_TEST_ADAPTER`. Each adapter exports `createAdapter()` returning
+`DIGITAL_FORTRESS_CLIENT_TEST_ADAPTER`. Each adapter exports `createAdapter()` returning
 those async methods; `isVisible({ role, text })` checks exact visible text,
 `captureScreenshot(file)` writes to the supplied path, and `diagnostics()`
 returns a log string.
 
 The Linux and Windows Tauri/WebDriver adapters drive the actual native webview.
 The Android adapters run against the installed app. Selenium tests check the
-placeholder heading and text; they do not test portal connectivity,
+placeholder heading and text; they do not test Digital Fortress connectivity,
 authentication, release bundles, or installers. CI uploads screenshots and
-diagnostic logs from `Portal.Client/artifacts/`, including when tests fail.
+diagnostic logs from `DigitalFortress.Client/artifacts/`, including when tests fail.
 
 ## CI and contribution checks
 
@@ -480,14 +479,14 @@ and [ruleset permissions and availability](https://docs.github.com/en/repositori
 
 The workflows under `.github/workflows` run on pull requests to `main` and on
 pushes to `main` or `v*` tags. The main build workflow's `server` job
-restores, builds, and tests `Portal.slnx` and validates container packaging
+restores, builds, and tests `DigitalFortress.slnx` and validates container packaging
 without pushing; its `release-checks` job lints the Helm chart and runs
 `.github/scripts` tests; and its client jobs build/test the Linux and Windows
 native clients on x86_64 and ARM64. The separate Android workflow builds and smoke-tests an x86_64 debug
 APK. The native release workflow versions its desktop and Android artifacts
-with MinVer. Successful pushes publish the portal image to
-`ghcr.io/twsouthwick/portal` and the Helm chart to
-`oci://ghcr.io/twsouthwick/charts/portal`.
+with MinVer. Successful pushes publish the Digital Fortress image to
+`ghcr.io/twsouthwick/digital-fortress` and the Helm chart to
+`oci://ghcr.io/twsouthwick/charts/digital-fortress`.
 
 ### Change-aware pull request checks
 
@@ -556,7 +555,7 @@ or pushes.
 
 The independent `Native client release builds` workflow runs on main pushes,
 stable version tags, pull requests, and manual dispatch. It builds release
-AppImages on native Linux x86_64 and ARM64 runners and `portalclient.exe`
+AppImages on native Linux x86_64 and ARM64 runners and `digitalfortressclient.exe`
 executables on native Windows x86_64 and ARM64 runners. On push events, it also
 builds one signed Android APK containing `arm64-v8a` and `x86_64`; CI inspects
 both native libraries and smoke-tests the signed APK on an API 35 x86_64
@@ -606,7 +605,7 @@ Linux x86_64/ARM64 AppImages are smoke-tested on Ubuntu 24.04; they require a
 compatible Linux desktop and AppImage/FUSE support (or extraction). Windows
 x86_64/ARM64 executables require WebView2 Evergreen Runtime; no installer is
 provided. Both are unsigned and can trigger operating-system warnings.
-The native client can check and save a Portal address, but cannot yet sign in
+The native client can check and save a Digital Fortress address, but cannot yet sign in
 or load the site catalog. Android's x86_64 ABI is emulator-tested; arm64 is
 included and architecture-checked but not device-tested. Upgrade compatibility
 and physical-device testing remain unverified.
@@ -635,5 +634,5 @@ check.
 For changes, run the focused checks for the affected project and the solution
 build/tests. Native client changes should also be checked with the relevant
 platform smoke and end-to-end tests where that platform is available. Generated
-output such as `node_modules`, `Portal.Web/wwwroot/dist`, client build output,
+output such as `node_modules`, `DigitalFortress.Web/wwwroot/dist`, client build output,
 and Android generated files should not be committed.

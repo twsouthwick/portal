@@ -48,11 +48,11 @@ jobs:
         with:
           global-json-file: global.json
       - name: Restore versioning tools
-        run: dotnet restore Portal.slnx
+        run: dotnet restore DigitalFortress.slnx
       - name: Resolve MinVer version
         id: version
         run: |
-          version="$(dotnet msbuild Portal.Web/Portal.Web.csproj -target:MinVer -getProperty:MinVerVersion)"
+          version="$(dotnet msbuild DigitalFortress.Web/DigitalFortress.Web.csproj -target:MinVer -getProperty:MinVerVersion)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   linux:
@@ -78,7 +78,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: Portal.Client/package-lock.json
+          cache-dependency-path: DigitalFortress.Client/package-lock.json
       - name: Install build tools
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal
@@ -88,20 +88,20 @@ jobs:
             build-essential pkg-config libwebkit2gtk-4.1-dev libssl-dev \
             libayatana-appindicator3-dev librsvg2-dev patchelf \
             xvfb xauth xdotool binutils
-          npm ci --prefix Portal.Client
+          npm ci --prefix DigitalFortress.Client
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
           printf '{"version":"%s"}\n' "$VERSION" > "$RUNNER_TEMP/tauri-release.conf.json"
       - name: Build release AppImage
-        working-directory: Portal.Client
+        working-directory: DigitalFortress.Client
         run: npm run tauri -- build --ci --config "$RUNNER_TEMP/tauri-release.conf.json" --bundles appimage -- --locked
       - name: Verify architecture and launch AppImage
         env:
           EXPECTED_MACHINE: ${{ matrix.machine }}
         run: |
           set -euo pipefail
-          readelf -h Portal.Client/src-tauri/target/release/portalclient | grep -F "$EXPECTED_MACHINE"
+          readelf -h DigitalFortress.Client/src-tauri/target/release/digitalfortressclient | grep -F "$EXPECTED_MACHINE"
           shopt -s nullglob
-          images=(Portal.Client/src-tauri/target/release/bundle/appimage/*.AppImage)
+          images=(DigitalFortress.Client/src-tauri/target/release/bundle/appimage/*.AppImage)
           test "${#images[@]}" -eq 1
           image="$(realpath "${images[0]}")"
           xvfb-run -a bash -c '
@@ -111,10 +111,10 @@ jobs:
             trap "kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true" EXIT
             for i in {1..30}; do
               kill -0 "$pid"
-              if xdotool search --onlyvisible --name "^Portal$" >/dev/null 2>&1; then
+              if xdotool search --onlyvisible --name "^Digital Fortress$" >/dev/null 2>&1; then
                 sleep 5
                 kill -0 "$pid"
-                xdotool search --onlyvisible --name "^Portal$"
+                xdotool search --onlyvisible --name "^Digital Fortress$"
                 exit 0
               fi
               sleep 1
@@ -128,7 +128,7 @@ jobs:
           printf 'commit=%s\nrun=%s\nattempt=%s\nrunner=%s\nversion=%s\nrust=%s\nnode=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$RUNNER_OS-${{ matrix.arch }}" "$VERSION" "$(rustc --version)" "$(node --version)" > provenance.txt
       - uses: actions/upload-artifact@v4.6.2
         with:
-          name: portal-client-linux-${{ matrix.arch }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          name: digital-fortress-client-linux-${{ matrix.arch }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-artifact/
           if-no-files-found: error
 
@@ -157,7 +157,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: Portal.Client/package-lock.json
+          cache-dependency-path: DigitalFortress.Client/package-lock.json
       - name: Install build tools
         shell: pwsh
         run: |
@@ -165,17 +165,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           rustup default "$env:RUST_VERSION-${{ matrix.rust }}"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm ci --prefix Portal.Client
+          npm ci --prefix DigitalFortress.Client
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> $env:GITHUB_ENV
           @{ version = $env:VERSION } | ConvertTo-Json -Compress | Set-Content -NoNewline -Encoding utf8 "$env:RUNNER_TEMP/tauri-release.conf.json"
       - name: Build release executable
-        working-directory: Portal.Client
+        working-directory: DigitalFortress.Client
         run: npm run tauri -- build --ci --config "$env:RUNNER_TEMP/tauri-release.conf.json" --no-bundle --target ${{ matrix.rust }} -- --locked
       - name: Verify architecture and launch executable
         shell: pwsh
         run: |
-          $exe = Resolve-Path Portal.Client/src-tauri/target/${{ matrix.rust }}/release/portalclient.exe
+          $exe = Resolve-Path DigitalFortress.Client/src-tauri/target/${{ matrix.rust }}/release/digitalfortressclient.exe
           $bytes = [IO.File]::ReadAllBytes($exe)
           $offset = [BitConverter]::ToInt32($bytes, 0x3c)
           if ([BitConverter]::ToUInt32($bytes, $offset) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes, $offset + 4) -ne ${{ matrix.machine }}) {
@@ -184,7 +184,7 @@ jobs:
           Add-Type @'
           using System;
           using System.Runtime.InteropServices;
-          public static class PortalWindow {
+          public static class DigitalFortressWindow {
               [DllImport("user32.dll")]
               public static extern bool IsWindowVisible(IntPtr handle);
           }
@@ -196,12 +196,12 @@ jobs:
               Start-Sleep -Seconds 1
               $process.Refresh()
               if ($process.HasExited) { throw "Client exited before its window appeared" }
-              if ($process.MainWindowTitle -eq "Portal" -and [PortalWindow]::IsWindowVisible($process.MainWindowHandle)) { $visible = $true; break }
+              if ($process.MainWindowTitle -eq "Digital Fortress" -and [DigitalFortressWindow]::IsWindowVisible($process.MainWindowHandle)) { $visible = $true; break }
             }
             if (-not $visible) { throw "Client window did not appear" }
             Start-Sleep -Seconds 5
             $process.Refresh()
-            if ($process.HasExited -or $process.MainWindowTitle -ne "Portal" -or -not [PortalWindow]::IsWindowVisible($process.MainWindowHandle)) { throw "Client window did not remain open" }
+            if ($process.HasExited -or $process.MainWindowTitle -ne "Digital Fortress" -or -not [DigitalFortressWindow]::IsWindowVisible($process.MainWindowHandle)) { throw "Client window did not remain open" }
           } finally {
             if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
           }
@@ -209,11 +209,11 @@ jobs:
           New-Item -ItemType Directory -Path $out | Out-Null
           Copy-Item $exe $out
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  portalclient.exe" | Set-Content -Encoding ascii "$out/SHA256SUMS"
+          "$hash  digitalfortressclient.exe" | Set-Content -Encoding ascii "$out/SHA256SUMS"
           "commit=$env:GITHUB_SHA`nrun=$env:GITHUB_RUN_ID`nattempt=$env:GITHUB_RUN_ATTEMPT`nrunner=Windows-${{ matrix.arch }}`nversion=$env:VERSION`nrust=$(rustc --version)`nnode=$(node --version)" | Set-Content -Encoding ascii "$out/provenance.txt"
       - uses: actions/upload-artifact@v4.6.2
         with:
-          name: portal-client-windows-${{ matrix.arch }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          name: digital-fortress-client-windows-${{ matrix.arch }}-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-artifact/
           if-no-files-found: error
 
@@ -231,7 +231,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: Portal.Client/package-lock.json
+          cache-dependency-path: DigitalFortress.Client/package-lock.json
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -247,10 +247,10 @@ jobs:
           sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "ndk;$NDK_VERSION"
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
-          npm ci --prefix Portal.Client
+          npm ci --prefix DigitalFortress.Client
           node -e 'require("node:fs").writeFileSync(process.env.RUNNER_TEMP + "/tauri-release.conf.json", JSON.stringify({ version: process.env.VERSION, bundle: { android: { versionCode: Number(process.env.GITHUB_RUN_NUMBER) } } }))'
       - name: Initialize Android project
-        working-directory: Portal.Client
+        working-directory: DigitalFortress.Client
         # @spec CLIENT-057
         run: |
           npm run tauri -- android init --ci --skip-targets-install
@@ -261,14 +261,14 @@ jobs:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        working-directory: Portal.Client
+        working-directory: DigitalFortress.Client
         run: |
           set -euo pipefail
           umask 077
           test -n "$ANDROID_KEYSTORE_BASE64"
           test -n "$ANDROID_KEYSTORE_PASSWORD"
           test -n "$ANDROID_KEY_ALIAS"
-          keystore="$RUNNER_TEMP/portal-release.keystore"
+          keystore="$RUNNER_TEMP/digital-fortress-release.keystore"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
           properties="src-tauri/gen/android/keystore.properties"
           node --input-type=module - "$properties" "$keystore" <<'NODE'
@@ -284,22 +284,22 @@ jobs:
           NODE
           node ../.github/scripts/configure-android-signing.mjs src-tauri/gen/android/app/build.gradle.kts
       - name: Build release APK
-        working-directory: Portal.Client
+        working-directory: DigitalFortress.Client
         run: |
           npm run tauri -- android build --ci --apk --target aarch64 --target x86_64 \
             --config "$RUNNER_TEMP/tauri-release.conf.json" -- --locked
       - name: Verify and prepare signed APK
         run: |
           set -euo pipefail
-          mapfile -t apks < <(find Portal.Client/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -type f)
+          mapfile -t apks < <(find DigitalFortress.Client/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -type f)
           test "${#apks[@]}" -eq 1
           apk="${apks[0]}"
           native_code="$("$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$apk" | sed -n "s/^native-code: '\\(.*\\)'/\\1/p")"
           [[ "$native_code" == *arm64-v8a* && "$native_code" == *x86_64* ]]
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$apk"
-          unzip -p "$apk" lib/arm64-v8a/libportalclient_lib.so > "$RUNNER_TEMP/client-arm64.so"
+          unzip -p "$apk" lib/arm64-v8a/libdigitalfortressclient_lib.so > "$RUNNER_TEMP/client-arm64.so"
           readelf -h "$RUNNER_TEMP/client-arm64.so" | grep -F 'AArch64'
-          unzip -p "$apk" lib/x86_64/libportalclient_lib.so > "$RUNNER_TEMP/client.so"
+          unzip -p "$apk" lib/x86_64/libdigitalfortressclient_lib.so > "$RUNNER_TEMP/client.so"
           readelf -h "$RUNNER_TEMP/client.so" | grep -F 'Advanced Micro Devices X86-64'
           mkdir -p "$RUNNER_TEMP/native-artifact"
           cp "$apk" "$RUNNER_TEMP/native-artifact/"
@@ -320,11 +320,11 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            adb install "$(find Portal.Client/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -type f)"
-            bash Portal.Client/scripts/android-smoke.sh smoke
+            adb install "$(find DigitalFortress.Client/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' -type f)"
+            bash DigitalFortress.Client/scripts/android-smoke.sh smoke
       - uses: actions/upload-artifact@v4.6.2
         with:
-          name: portal-client-android-multiabi-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          name: digital-fortress-client-android-multiabi-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-artifact/
           if-no-files-found: error
 

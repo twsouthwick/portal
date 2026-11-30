@@ -20,7 +20,7 @@ with Rust and DOM regression tests, a Linux Tauri IPC check, and Windows and
 Android cross-compiles of the network module performed before the rebase.
 Authenticated native presentation and Windows and Android network detection
 remain unverified.
-Owner-approved startup bootstrap (CLIENT-067–069) hides onboarding and portal
+Owner-approved startup bootstrap (CLIENT-067–069) hides onboarding and digital fortress
 controls until the saved origin and local session resolve, then displays a
 cached catalog without waiting for the network. DOM regressions and a frontend
 production build cover the shared UI; Android-device startup remains unverified.
@@ -28,7 +28,7 @@ The owner approved an embedded navigation frame for Android, Windows, and
 Linux (CLIENT-063–066). Its design and requirements are approved, and the
 trusted frame and history-aware Back behavior are implemented. Frontend and
 Rust regressions and Linux, Windows, and Android Rust compilation pass;
-Android APK compilation and Robolectric Back, Return to Portal, cookie
+Android APK compilation and Robolectric Back, Return to Digital Fortress, cookie
 retention, narrow layout, and safe-area tests pass. Native-device validation
 remains pending.
 
@@ -44,43 +44,43 @@ remains pending.
 - `docs/intent/native-client/native-client-specs.md` — 69 specs
 
 ### Tests
-- `Portal.Client/tests/client.test.js`
-- `Portal.Client/tests/onboarding.test.js`
-- `Portal.Client/tests/sites.test.js`
-- `Portal.Client/tests/embedded-frame.test.js`
-- `Portal.Client/src-tauri/embedded-cookie-clear/android/src/test/java/app/swick/portal/client/EmbeddedFrameTest.kt`
-- `Portal.Client/tests/android-plugin-config.test.js`
-- `Portal.Client/tests/android-uiautomator2.test.js`
-- `Portal.Client/tests/android-webview.test.js`
-- `Portal.Client/smoke-linux.sh`
-- `Portal.Client/smoke-windows.ps1`
+- `DigitalFortress.Client/tests/client.test.js`
+- `DigitalFortress.Client/tests/onboarding.test.js`
+- `DigitalFortress.Client/tests/sites.test.js`
+- `DigitalFortress.Client/tests/embedded-frame.test.js`
+- `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/test/java/app/swick/digitalfortress/client/EmbeddedFrameTest.kt`
+- `DigitalFortress.Client/tests/android-plugin-config.test.js`
+- `DigitalFortress.Client/tests/android-uiautomator2.test.js`
+- `DigitalFortress.Client/tests/android-webview.test.js`
+- `DigitalFortress.Client/smoke-linux.sh`
+- `DigitalFortress.Client/smoke-windows.ps1`
 - `.github/scripts/native-release.test.mjs`
 - `.github/scripts/android-signing.test.mjs`
-- `Portal.Client/src-tauri/onboarding/src/` — unit tests (`cargo test -p portal-onboarding`)
-- `Portal.Client/src-tauri/session/src/` — unit tests with a mock IdP (`cargo test -p portal-session`)
-- `Portal.Client/src-tauri/src/lib.rs` — embedded navigation policy and sign-out cancellation unit tests (`cargo test -p portalclient --lib`)
-- `Portal.Client/src-tauri/session/tests/home_network.rs` — CIDR matching and boundary tests
+- `DigitalFortress.Client/src-tauri/onboarding/src/` — unit tests (`cargo test -p digital-fortress-onboarding`)
+- `DigitalFortress.Client/src-tauri/session/src/` — unit tests with a mock IdP (`cargo test -p digital-fortress-session`)
+- `DigitalFortress.Client/src-tauri/src/lib.rs` — embedded navigation policy and sign-out cancellation unit tests (`cargo test -p digitalfortressclient --lib`)
+- `DigitalFortress.Client/src-tauri/session/tests/home_network.rs` — CIDR matching and boundary tests
 
 ### Code
-- `Portal.Client/index.html`
-- `Portal.Client/src/main.js`
-- `Portal.Client/src/portal.js`
-- `Portal.Client/src/sites.js`
-- `Portal.Client/src/style.css`
-- `Portal.Client/src-tauri/onboarding/`
-- `Portal.Client/src-tauri/session/`
-- `Portal.Client/src-tauri/src/embedded.rs`
-- `Portal.Client/embedded-frame.html`
-- `Portal.Client/src/embedded-frame.js`
-- `Portal.Client/src/embedded-frame.css`
-- `Portal.Client/src-tauri/embedded-cookie-clear/android/src/main/java/app/swick/portal/client/EmbeddedFrame.kt`
-- `Portal.Client/src-tauri/embedded-cookie-clear/` — Android WebView cookie clearing
-- `Portal.AppHost/Authelia/configuration.yml` — `portal-native` redirect URIs
-- `Portal.Client/vite.config.ts`
-- `Portal.Client/src-tauri/`
-- `Portal.Client/src-tauri/icon-source/` — castle mark SVG sources for `tauri icon`
-- `Portal.Client/src-tauri/icons/` — generated desktop and Android launcher icons
-- `Portal.Client/tests/adapters/`
+- `DigitalFortress.Client/index.html`
+- `DigitalFortress.Client/src/main.js`
+- `DigitalFortress.Client/src/digital-fortress.js`
+- `DigitalFortress.Client/src/sites.js`
+- `DigitalFortress.Client/src/style.css`
+- `DigitalFortress.Client/src-tauri/onboarding/`
+- `DigitalFortress.Client/src-tauri/session/`
+- `DigitalFortress.Client/src-tauri/src/embedded.rs`
+- `DigitalFortress.Client/embedded-frame.html`
+- `DigitalFortress.Client/src/embedded-frame.js`
+- `DigitalFortress.Client/src/embedded-frame.css`
+- `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/main/java/app/swick/digitalfortress/client/EmbeddedFrame.kt`
+- `DigitalFortress.Client/src-tauri/embedded-cookie-clear/` — Android WebView cookie clearing
+- `DigitalFortress.AppHost/Authelia/configuration.yml` — `digital-fortress-native` redirect URIs
+- `DigitalFortress.Client/vite.config.ts`
+- `DigitalFortress.Client/src-tauri/`
+- `DigitalFortress.Client/src-tauri/icon-source/` — castle mark SVG sources for `tauri icon`
+- `DigitalFortress.Client/src-tauri/icons/` — generated desktop and Android launcher icons
+- `DigitalFortress.Client/tests/adapters/`
 - `.github/workflows/build.yaml`
 - `.github/workflows/android.yaml`
 - `.github/workflows/native-release.yaml`
@@ -92,8 +92,8 @@ remains pending.
 onboarding, public-client sign-in, encrypted manifest cache, and site list.
 
 **Key components:** Vite static page; Tauri v2 host and Rust bootstrap; shared
-`portal-session` crate (OIDC/PKCE, keyring credentials, XChaCha20-Poly1305
-cache); signed-in UI (`portal.js`, `sites.js`); shared Node E2E suite; Linux/Windows WebDriver and Android UI/WebView adapters; CI
+`digital-fortress-session` crate (OIDC/PKCE, keyring credentials, XChaCha20-Poly1305
+cache); signed-in UI (`digital-fortress.js`, `sites.js`); shared Node E2E suite; Linux/Windows WebDriver and Android UI/WebView adapters; CI
 smoke scripts.
 
 ## Spec Coverage
@@ -102,7 +102,7 @@ smoke scripts.
 |---|---|---:|---:|---:|
 | Shell and configured verification | CLIENT-001, CLIENT-002, CLIENT-003, CLIENT-004, CLIENT-005 | 5 | 0 | Updated native UI E2E assertions remain unverified |
 | Approved release packaging | CLIENT-006, CLIENT-007 | 2 | 0 | Hosted signing and platform builds remain unverified |
-| Manual Portal URL onboarding | CLIENT-008 to CLIENT-013 | 6 | 0 | UI flow lacks E2E coverage; Android private-CA trust unsupported |
+| Manual Digital Fortress URL onboarding | CLIENT-008 to CLIENT-013 | 6 | 0 | UI flow lacks E2E coverage; Android private-CA trust unsupported |
 | Authenticated startup and manifest cache | CLIENT-014 to CLIENT-022, CLIENT-047 | 10 | 0 | Unit-tested against a mock IdP; Authelia and platform credential stores remain unverified |
 | Optional well-known discovery | CLIENT-023 to CLIENT-026 | 4 | 0 | Native UI flow lacks end-to-end coverage |
 | Onboarding presentation | CLIENT-027 to CLIENT-029 | 3 | 0 | Automated viewport, native UI, and screen-reader verification remain unverified |
@@ -117,9 +117,9 @@ smoke scripts.
 
 **Traceability:** Android signing, ABI, versioning, and release workflow tests
 cite the approved EARS IDs. CLIENT-014 to CLIENT-022, CLIENT-034 to CLIENT-039,
-and CLIENT-047 are cited by `portal-session` unit tests (mock IdP, mock keyring)
+and CLIENT-047 are cited by `digital-fortress-session` unit tests (mock IdP, mock keyring)
 and the Tauri commands; CLIENT-040 to CLIENT-046 are cited by `sites.test.js`,
-`portal.js`, and `external.rs`. They remain `[ ]` until validated against
+`digital-fortress.js`, and `external.rs`. They remain `[ ]` until validated against
 Authelia and on native targets. Onboarding unit tests cite CLIENT-008 to CLIENT-013,
 CLIENT-023 to CLIENT-026, CLIENT-028 to CLIENT-029, and CLIENT-031 to
 CLIENT-032; UI tests cite CLIENT-030, CLIENT-032, and CLIENT-033; the Tauri commands
@@ -146,18 +146,18 @@ platform-level validation; the segment remains `MAPPED`.
 The native-build repair fixed the insecure-origin `String`/`&str` compilation
 error that failed every Linux, Windows, and Android CI build after the embedded
 change merged, and scoped platform-only helpers so Android builds without
-warnings. In isolated containers, `cargo test --locked -p portalclient
--p portal-onboarding -p portal-session` and debug and release `portalclient`
+warnings. In isolated containers, `cargo test --locked -p digitalfortressclient
+-p digital-fortress-onboarding -p digital-fortress-session` and debug and release `digitalfortressclient`
 builds passed on Linux with DBus, GTK, and WebKitGTK development libraries, and
-`cargo build --locked --package portalclient --target x86_64-linux-android
+`cargo build --locked --package digitalfortressclient --target x86_64-linux-android
 --features tauri/custom-protocol --lib` passed with NDK 27.3.13750724. Windows
 compilation relies on CI. These checks do not validate embedded webview
 behavior or Android cookie clearing.
 
 CLIENT-056 and CLIENT-058 are cited by `sites.test.js`, `sites.js`, and
-`portal.js`; CLIENT-055 and CLIENT-057 are cited in `style.css`, `index.html`,
+`digital-fortress.js`; CLIENT-055 and CLIENT-057 are cited in `style.css`, `index.html`,
 and `native-release.yaml`. App icons are regenerated with
-`npx tauri icon icon-source/icon.json` from `Portal.Client/src-tauri`, and the
+`npx tauri icon icon-source/icon.json` from `DigitalFortress.Client/src-tauri`, and the
 Android workflows copy `icons/android` into the generated project after
 `tauri android init`. All four remain `[ ]` pending native-target checks.
 
@@ -170,20 +170,20 @@ but their network detection and native foreground behavior remain unverified.
 ## Key Findings
 
 CLIENT-067–069 are cited by the bootstrap HTML, style, startup routing, and
-`sites.test.js`. The initial HTML hides onboarding and portal views; startup
+`sites.test.js`. The initial HTML hides onboarding and digital fortress views; startup
 errors dismiss loading and remain visible. Frontend coverage does not establish
 Android launch-theme or device rendering behavior.
 
 1. The Rust host registers onboarding commands plus session startup, refresh,
    sign-in/cancel, sign-out, validated external opening, and app-version and
-   saved-Portal-version commands
-   (`Portal.Client/src-tauri/src/lib.rs`).
+   saved-Digital Fortress-version commands
+   (`DigitalFortress.Client/src-tauri/src/lib.rs`).
 2. The Digital Fortress onboarding page presents the address check, its
-   outcome, and explicit save confirmation (`Portal.Client/index.html`,
-   `Portal.Client/src/main.js`, `Portal.Client/src/style.css`).
+   outcome, and explicit save confirmation (`DigitalFortress.Client/index.html`,
+   `DigitalFortress.Client/src/main.js`, `DigitalFortress.Client/src/style.css`).
 3. Without a usable OS credential store, the session falls back to memory
    only and the cache is not persisted (`credential_store()` in
-   `Portal.Client/src-tauri/src/lib.rs`).
+   `DigitalFortress.Client/src-tauri/src/lib.rs`).
 
 ## Work Required
 

@@ -31,26 +31,26 @@ CIDR configuration has been checked manually; automated coverage is pending.
 - `docs/intent/site-catalog/site-catalog-specs.md` — 29 specs
 
 ### Tests
-- `Portal.Web.Tests/ClientManifestTests.cs`
-- `Portal.Web.Tests/ClientManifestEndpointTests.cs`
-- `Portal.Web.Tests/CompositePortalProviderTests.cs`
-- `Portal.Web.Tests/KubernetesPortalProviderTests.cs`
-- `Portal.Web.Tests/PortalProviderRegistrationTests.cs`
-- `Portal.Web.Tests/SiteContentTests.cs`
+- `DigitalFortress.Web.Tests/ClientManifestTests.cs`
+- `DigitalFortress.Web.Tests/ClientManifestEndpointTests.cs`
+- `DigitalFortress.Web.Tests/CompositeDigitalFortressProviderTests.cs`
+- `DigitalFortress.Web.Tests/KubernetesDigitalFortressProviderTests.cs`
+- `DigitalFortress.Web.Tests/DigitalFortressProviderRegistrationTests.cs`
+- `DigitalFortress.Web.Tests/SiteContentTests.cs`
 
 ### Code
-- `Portal.Web/Services/`
-- `Portal.Web/Program.cs`
-- `Portal.Web/sites/`
-- `chart/templates/crds/portalsites.portal.swick.app.yaml`
+- `DigitalFortress.Web/Services/`
+- `DigitalFortress.Web/Program.cs`
+- `DigitalFortress.Web/sites/`
+- `chart/templates/crds/digitalfortresssites.digitalfortress.swick.app.yaml`
 
 ## Architecture
 
-**Purpose:** Normalize site definitions and content into the portal's common
+**Purpose:** Normalize site definitions and content into the Digital Fortress's common
 model and supply resources to the UI and content endpoint.
 
-**Key components:** File and ZIP providers; Kubernetes `PortalSite` and
-ConfigMap provider; `CompositePortalProvider`; common `SiteInfo` model;
+**Key components:** File and ZIP providers; Kubernetes `DigitalFortressSite` and
+ConfigMap provider; `CompositeDigitalFortressProvider`; common `SiteInfo` model;
 authenticated static-content endpoint; versioned client manifest projection.
 `ISiteStatusProvider<TSite>` separates availability evaluation from catalog
 mapping; `KubernetesSiteStatusProvider` checks linked workload desired replicas.
@@ -80,17 +80,17 @@ corresponding requirements.
 ## Key Findings
 
 1. File sources are registered before Kubernetes, and the composite keeps the
-   first case-insensitive ID match (`Portal.Web/Program.cs:89`,
-   `Portal.Web/Services/CompositePortalProvider.cs:10-45`).
+   first case-insensitive ID match (`DigitalFortress.Web/Program.cs:89`,
+   `DigitalFortress.Web/Services/CompositeDigitalFortressProvider.cs:10-45`).
 2. Kubernetes metadata and referenced ConfigMap entries map into `SiteInfo`
-   (`Portal.Web/Services/KubernetesPortalProvider.cs`).
+   (`DigitalFortress.Web/Services/KubernetesDigitalFortressProvider.cs`).
 3. File loading is cached by the provider instance; Kubernetes calls are
    performed by the provider at read time. Refresh/caching expectations are
    not specified.
 4. Kubernetes catalog loading and individual lookup use the cluster-wide list
-   endpoint. Content references resolve in each PortalSite's namespace, and
+   endpoint. Content references resolve in each DigitalFortressSite's namespace, and
    duplicate IDs across namespaces are rejected.
-5. Optional workload references resolve in each PortalSite's namespace.
+5. Optional workload references resolve in each DigitalFortressSite's namespace.
    Desired replicas greater than zero keep a site available; zero or missing
    workloads remove it from catalog and individual lookup before content reads.
    The client manifest uses that same filtered catalog.

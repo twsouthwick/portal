@@ -1,0 +1,2 @@
+-keep class app.swick.digitalfortress.client.EmbeddedCookieClearPlugin { *; }
+-keep class app.swick.digitalfortress.client.EmbeddedFrame { *; }

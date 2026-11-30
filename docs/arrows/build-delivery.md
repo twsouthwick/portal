@@ -22,12 +22,12 @@ remains pending.
 
 ### Tests
 - Server tests invoked by `.github/workflows/build.yaml`
-- Client tests: `Portal.Client/tests/`
+- Client tests: `DigitalFortress.Client/tests/`
 - Release workflow tests: `.github/scripts/*.test.mjs`
 - CI selection and aggregate gate tests: `.github/scripts/ci-scope.test.mjs`
-- Smoke scripts: `Portal.Client/smoke-linux.sh`,
-  `Portal.Client/smoke-windows.ps1`,
-  `Portal.Client/scripts/android-smoke.sh`
+- Smoke scripts: `DigitalFortress.Client/smoke-linux.sh`,
+  `DigitalFortress.Client/smoke-windows.ps1`,
+  `DigitalFortress.Client/scripts/android-smoke.sh`
 
 ### Code
 - `.github/workflows/build.yaml`
@@ -39,9 +39,9 @@ remains pending.
 - `.github/scripts/prerelease.mjs`
 - `.github/scripts/configure-android-signing.mjs`
 - `chart/`
-- `Portal.Web/Portal.Web.csproj`
-- `Portal.Web/package.json`
-- `Portal.Client/package.json`
+- `DigitalFortress.Web/DigitalFortress.Web.csproj`
+- `DigitalFortress.Web/package.json`
+- `DigitalFortress.Client/package.json`
 - `.devcontainer/`
 - `README.md`
 
@@ -83,7 +83,7 @@ fully qualified `java.*` references inside `android {}`.
    targets (`.github/workflows/build.yaml` client jobs,
    `.github/workflows/android.yaml`).
 3. Workflow and Android script adapter values appear inconsistent with
-   `Portal.Client/tests/adapters/`; this requires execution to confirm.
+   `DigitalFortress.Client/tests/adapters/`; this requires execution to confirm.
 4. Pull requests select jobs from changed paths; each workflow reports one
    aggregate `required` check, and pushes run every job
    (`.github/scripts/ci-scope.mjs`).

@@ -1,5 +1,5 @@
 {
   "appHost": {
-    "path": "Portal.AppHost/Portal.AppHost.csproj"
+    "path": "DigitalFortress.AppHost/DigitalFortress.AppHost.csproj"
   }
 }

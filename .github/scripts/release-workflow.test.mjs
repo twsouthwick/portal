@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 
 const buildWorkflow = await readFile(new URL('../workflows/build.yaml', import.meta.url), 'utf8');
-const webProject = await readFile(new URL('../../Portal.Web/Portal.Web.csproj', import.meta.url), 'utf8');
+const webProject = await readFile(new URL('../../DigitalFortress.Web/DigitalFortress.Web.csproj', import.meta.url), 'utf8');
 const chartValues = await readFile(new URL('../../chart/values.yaml', import.meta.url), 'utf8');
 const deployment = await readFile(new URL('../../chart/templates/deployment.yaml', import.meta.url), 'utf8');
 
@@ -22,7 +22,7 @@ test('container release workflow uses MinVer channels and publishes both Linux a
   assert.match(buildWorkflow, /helm package \.\/chart --version "\$VERSION" --app-version "\$VERSION"/);
   assert.doesNotMatch(buildWorkflow, /ContainerImageTags=.*latest/);
   assert.match(buildWorkflow, /node --test \.github\/scripts\/\*\.test\.mjs/);
-  assert.match(buildWorkflow, /helm template portal \.\/chart/);
+  assert.match(buildWorkflow, /helm template digital-fortress \.\/chart/);
 });
 
 // @spec K8S-007
@@ -50,19 +50,19 @@ test('chart trusts forwarded headers from the ingress by default', () => {
 // @spec K8S-002 K8S-003 K8S-008 K8S-009 K8S-010
 test('Helm renders cross-namespace reads and chart runtime settings', () => {
   const render = (namespace, overrides = []) => execFileSync('helm', [
-    'template', 'portal', './chart', '--namespace', namespace,
+    'template', 'digital-fortress', './chart', '--namespace', namespace,
     '--set', 'oidc.authority=https://identity.example.com',
-    '--set', 'oidc.existingSecret=portal-oidc',
+    '--set', 'oidc.existingSecret=digital-fortress-oidc',
     ...overrides,
   ], { encoding: 'utf8' });
   const first = render('first');
   const second = render('second');
-  assert.match(first, /kind: ClusterRole\nmetadata:\n  name: first-portal-portal-reader/);
-  assert.match(second, /kind: ClusterRole\nmetadata:\n  name: second-portal-portal-reader/);
-  assert.match(first, /kind: ClusterRoleBinding\nmetadata:\n  name: first-portal-portal-reader/);
-  assert.match(first, /roleRef:\n  apiGroup: rbac.authorization.k8s.io\n  kind: ClusterRole\n  name: first-portal-portal-reader/);
-  assert.match(first, /subjects:\n  - kind: ServiceAccount\n    name: portal-portal\n    namespace: first/);
-  assert.match(first, /resources: \["portalsites"\]\n    verbs: \["list"\]/);
+  assert.match(first, /kind: ClusterRole\nmetadata:\n  name: first-digital-fortress-digital-fortress-reader/);
+  assert.match(second, /kind: ClusterRole\nmetadata:\n  name: second-digital-fortress-digital-fortress-reader/);
+  assert.match(first, /kind: ClusterRoleBinding\nmetadata:\n  name: first-digital-fortress-digital-fortress-reader/);
+  assert.match(first, /roleRef:\n  apiGroup: rbac.authorization.k8s.io\n  kind: ClusterRole\n  name: first-digital-fortress-digital-fortress-reader/);
+  assert.match(first, /subjects:\n  - kind: ServiceAccount\n    name: digital-fortress-digital-fortress\n    namespace: first/);
+  assert.match(first, /resources: \["digitalfortresssites"\]\n    verbs: \["list"\]/);
   assert.match(first, /resources: \["configmaps"\]\n    verbs: \["get"\]/);
   assert.match(first, /apiGroups: \["apps"\]\n    resources: \["deployments", "statefulsets", "replicasets"\]\n    verbs: \["get"\]/);
   assert.match(first, /workloadRef:\n\s+type: object\n\s+required:\n\s+- kind\n\s+- name/);
@@ -72,7 +72,7 @@ test('Helm renders cross-namespace reads and chart runtime settings', () => {
   assert.match(first, /targetPort: 8080/);
   assert.match(first, /containerPort: 8080/);
   assert.match(first, /name: ASPNETCORE_FORWARDEDHEADERS_ENABLED\s+value: "true"/);
-  assert.doesNotMatch(first, /kind: (Role|RoleBinding)\n|PORTAL_KUBERNETES_NAMESPACE/);
+  assert.doesNotMatch(first, /kind: (Role|RoleBinding)\n|DIGITAL_FORTRESS_KUBERNETES_NAMESPACE/);
   assert.doesNotMatch(render('first', ['--set', 'rbac.create=false']), /kind: ClusterRole(?:Binding)?\n/);
   assert.doesNotMatch(render('first', ['--set', 'forwardedHeaders.enabled=false']), /ASPNETCORE_FORWARDEDHEADERS_ENABLED/);
 });

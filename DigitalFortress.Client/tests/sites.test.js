@@ -1,0 +1,673 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
+import { appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine } from '../src/sites.js';
+
+const settle = () => new Promise(resolve => setTimeout(resolve));
+const site = (id, categories = [], extra = {}) => ({ id, name: id, categories, apps: [], ...extra });
+
+async function catalogPage(manifest, {
+  windowsLineEndings = false, homeNetwork = true, waitForStartup = true,
+  commands = {}, startDigitalFortress = true, nativeHost = true,
+} = {}) {
+  let activeElement;
+  const nodes = [];
+  const listeners = {};
+  const timers = new Map();
+  const networkRequests = [];
+  let nextTimer = 0;
+  function element(tag = 'div') {
+    const node = {
+      tag, children: [], dataset: {}, hidden: false, attributes: {}, listeners: {},
+      setAttribute(name, value) {
+        this.attributes[name] = value;
+        if (name.startsWith('data-')) this.dataset[name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value;
+      },
+      addEventListener(name, handler) { this.listeners[name] = handler; },
+      append(...children) { this.children.push(...children); },
+      replaceChildren(...children) { this.children = []; this.append(...children); },
+      focus() { activeElement = this; },
+      click() { return this.listeners.click?.({ currentTarget: this }); },
+      get textContent() { return this.text ?? this.children.map(child => typeof child === 'string' ? child : child.textContent).join(''); },
+      set textContent(value) { this.text = value; this.children = []; },
+      querySelectorAll(selector) {
+        const result = [];
+        const visit = node => {
+          for (const child of node.children) {
+            if (typeof child === 'string') continue;
+            if (selector.startsWith('.') && child.className?.split(' ').includes(selector.slice(1))) result.push(child);
+            visit(child);
+          }
+        };
+        visit(this);
+        return result;
+      },
+      querySelector(selector) {
+        const match = /^\[data-site-id="(.*)"\]$/.exec(selector);
+        return this.querySelectorAll('.site-card').find(card => card.dataset.siteId === match?.[1]);
+      },
+    };
+    nodes.push(node);
+    return node;
+  }
+  const ids = [
+    'onboarding-view', 'digital-fortress-view', 'digital-fortress-banner', 'digital-fortress-banner-text', 'digital-fortress-banner-cancel',
+    'signin-panel', 'signin-title', 'signin-origin', 'signin-button', 'change-address', 'sites-panel',
+    'manifest-name', 'manifest-description', 'refresh-status', 'refresh-button', 'header-signin',
+    'signout-button', 'site-groups', 'site-details', 'network-status', 'bootstrap-view', 'digital-fortress-status',
+  ];
+  const elements = Object.fromEntries(ids.map(id => [id, element()]));
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  for (const id of ids) {
+    const tag = html.match(new RegExp(`<[^>]+id="${id}"[^>]*>`))?.[0];
+    elements[id].hidden = /\bhidden\b/.test(tag ?? '');
+  }
+  const calls = [];
+  let currentManifest = manifest;
+  const entries = [null];
+  let entryIndex = 0;
+  const history = {
+    get state() { return entries[entryIndex]; },
+    pushState(state) { entries.splice(entryIndex + 1); entries.push(state); entryIndex++; },
+    replaceState(state) { entries[entryIndex] = state; },
+    go(delta) {
+      const next = Math.max(0, Math.min(entries.length - 1, entryIndex + delta));
+      if (next === entryIndex) return;
+      entryIndex = next;
+      setTimeout(() => listeners.popstate?.({ state: entries[entryIndex] }));
+    },
+    back() { this.go(-1); },
+  };
+  const window = {
+    history,
+    addEventListener(name, handler) { listeners[name] = handler; },
+    setInterval(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, delay }); return id; },
+    clearInterval(id) { timers.delete(id); },
+    __TAURI__: { core: { invoke: async (command, args) => {
+    calls.push({ command, args });
+    if (Object.hasOwn(commands, command)) return commands[command](args);
+    if (command === 'saved_digital_fortress_url') return null;
+    if (command === 'platform') return 'android';
+    if (command === 'sign_out') return { status: 'signedOut', manifest: null };
+    if (command === 'open_site_in_app') return undefined;
+    if (command === 'home_network_status') {
+      networkRequests.push(args);
+      if (homeNetwork instanceof Error) throw homeNetwork;
+      return typeof homeNetwork === 'function' ? homeNetwork(args) : homeNetwork;
+    }
+    if (command === 'session_startup' || command === 'refresh_manifest') {
+      return { status: 'upToDate', manifest: currentManifest };
+    }
+    throw new Error(`Unexpected command: ${command}`);
+  } } } };
+  if (!nativeHost) delete window.__TAURI__;
+  const source = await readFile(new URL('../src/digital-fortress.js', import.meta.url), 'utf8');
+  const script = (windowsLineEndings ? source.replace(/\r?\n/g, '\r\n') : source).replace(/^import .*;\r?\n/gm, '');
+  const document = {
+    hidden: false,
+    getElementById: id => elements[id] ?? nodes.find(node => node.attributes.id === id),
+    createElement: element,
+    addEventListener(name, handler) { listeners[`document:${name}`] = handler; },
+  };
+  runInNewContext(script, {
+    appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine,
+    URL,
+    CSS: { escape: value => value },
+    document,
+    window,
+  });
+  await settle();
+  const startup = startDigitalFortress ? window.digitalFortressApp.showDigitalFortress('https://digital-fortress.example') : undefined;
+  if (waitForStartup) await startup;
+  return {
+    elements, nodes, calls, startup, showDigitalFortress: window.digitalFortressApp.showDigitalFortress,
+    get activeElement() { return activeElement; },
+    setManifest(value) { currentManifest = value; },
+    setHomeNetwork(value) { homeNetwork = value; },
+    get networkRequests() { return networkRequests; },
+    get timers() { return timers; },
+    async tickNetwork() { await Promise.all([...timers.values()].map(timer => timer.callback())); },
+    async focus() { await listeners.focus?.(); },
+    async foreground() { document.hidden = false; await listeners['document:visibilitychange']?.(); },
+    /** Mirrors the Android host: pops WebView history when possible, otherwise reports an app exit. */
+    async platformBack() {
+      await settle();
+      if (entryIndex === 0) return false;
+      history.back();
+      await settle();
+      return true;
+    },
+  };
+}
+
+// @spec CLIENT-067 CLIENT-068
+it('shows only bootstrap until the saved origin and session resolve, then displays cached sites without a network wait', async () => {
+  let resolveOrigin;
+  let resolveSession;
+  let resolveNetwork;
+  let resolveRefresh;
+  const origin = new Promise(resolve => { resolveOrigin = resolve; });
+  const session = new Promise(resolve => { resolveSession = resolve; });
+  const network = new Promise(resolve => { resolveNetwork = resolve; });
+  const refresh = new Promise(resolve => { resolveRefresh = resolve; });
+  const manifest = { name: 'Cached Fortress', sites: [site('media', ['Entertainment'])] };
+  const page = await catalogPage(manifest, {
+    startDigitalFortress: false,
+    homeNetwork: () => network,
+    commands: {
+      saved_digital_fortress_url: () => origin,
+      session_startup: () => session,
+      refresh_manifest: () => refresh,
+    },
+  });
+  const assertBootstrapping = () => {
+    assert.equal(page.elements['bootstrap-view'].hidden, false);
+    assert.equal(page.elements['onboarding-view'].hidden, true);
+    assert.equal(page.elements['digital-fortress-view'].hidden, true);
+  };
+  assertBootstrapping();
+  resolveOrigin('https://digital-fortress.example');
+  await settle();
+  assertBootstrapping();
+  resolveSession({ status: 'refreshing', manifest });
+  await settle();
+  assert.equal(page.elements['bootstrap-view'].hidden, true);
+  assert.equal(page.elements['digital-fortress-view'].hidden, false);
+  assert.equal(page.elements['signin-panel'].hidden, true);
+  assert.equal(page.elements['sites-panel'].hidden, false);
+  assert.equal(page.elements['manifest-name'].textContent, 'Cached Fortress');
+  assert.equal(page.calls.some(call => call.command === 'refresh_manifest'), false);
+  resolveNetwork(true);
+  await settle();
+  assert.equal(page.elements['digital-fortress-view'].hidden, false);
+  assert.equal(page.elements['signin-panel'].hidden, true);
+  assert.equal(page.calls.some(call => call.command === 'refresh_manifest'), true);
+  resolveRefresh({ status: 'upToDate', manifest });
+  await settle();
+});
+
+// @spec CLIENT-068
+it('dismisses bootstrap for a missing origin, a signed-out session, or a non-native preview', async () => {
+  for (const options of [
+    {},
+    { commands: { saved_digital_fortress_url: () => 'https://digital-fortress.example', session_startup: () => ({ status: 'signedOut', manifest: null }) } },
+    { nativeHost: false },
+  ]) {
+    const page = await catalogPage(null, { ...options, startDigitalFortress: false });
+    await settle();
+    assert.equal(page.elements['bootstrap-view'].hidden, true);
+    const signedOut = Boolean(options.commands);
+    assert.equal(page.elements['onboarding-view'].hidden, signedOut);
+    assert.equal(page.elements['digital-fortress-view'].hidden, !signedOut);
+    if (signedOut) {
+      assert.equal(page.elements['signin-panel'].hidden, false);
+      assert.equal(page.elements['sites-panel'].hidden, true);
+      assert.equal(page.calls.some(call => call.command === 'refresh_manifest'), false);
+    }
+  }
+});
+
+// @spec CLIENT-069
+it('dismisses bootstrap and shows saved-origin or session restoration failures', async () => {
+  for (const failure of ['saved_digital_fortress_url', 'session_startup']) {
+    const page = await catalogPage(null, {
+      startDigitalFortress: false,
+      commands: {
+        saved_digital_fortress_url: () => 'https://digital-fortress.example',
+        [failure]: () => { throw new Error(`${failure} failed`); },
+      },
+    });
+    await settle();
+    assert.equal(page.elements['bootstrap-view'].hidden, true);
+    const status = page.elements[failure === 'saved_digital_fortress_url' ? 'digital-fortress-status' : 'digital-fortress-banner-text'];
+    assert.match(status.textContent, new RegExp(`${failure} failed`));
+    assert.equal(page.elements[failure === 'saved_digital_fortress_url' ? 'onboarding-view' : 'digital-fortress-view'].hidden, false);
+  }
+});
+
+// @spec CLIENT-050
+it('offers Open in app only for HTTPS sites and sends the site ID to the host', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [
+    site('media', ['Entertainment'], { url: 'https://media.example.com/watch' }),
+    site('legacy', ['Entertainment'], { url: 'http://legacy.example.com' }),
+    site('malformed', ['Entertainment'], { url: 'https:media.example.com' }),
+    site('credentialed', ['Entertainment'], { url: 'https://user@media.example.com' }),
+  ] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  groups.querySelectorAll('.site-card').find(card => card.dataset.siteId === 'media').click();
+
+  const details = page.elements['site-details'];
+  const embeddedAction = details.querySelectorAll('.details-open-in-app')[0];
+  assert.ok(embeddedAction);
+  assert.ok(details.querySelectorAll('.details-open').length);
+  await embeddedAction.click();
+  const args = page.calls.find(call => call.command === 'open_site_in_app')?.args;
+  assert.equal(args?.siteId, 'media');
+  assert.equal(Object.keys(args ?? {}).join(','), 'siteId');
+
+  for (const siteId of ['legacy', 'malformed', 'credentialed']) {
+    page.nodes.find(node => node.attributes.id === 'details-back').click();
+    groups.querySelectorAll('.site-card').find(card => card.dataset.siteId === siteId).click();
+    assert.equal(page.elements['site-details'].querySelectorAll('.details-open-in-app').length, 0);
+  }
+});
+
+// @spec CLIENT-061 CLIENT-062
+it('keeps internal sites hidden until the initial interface check succeeds', async () => {
+  let resolveCheck;
+  let notifyCheckStarted;
+  const checkStarted = new Promise(resolve => { notifyCheckStarted = resolve; });
+  let calls = 0;
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [
+    site('public', ['shared']), site('internal', ['shared'], { isInternal: true }),
+  ] }, {
+    waitForStartup: false,
+    homeNetwork: () => {
+      if (calls++ > 0) return true;
+      notifyCheckStarted();
+      return new Promise(resolve => { resolveCheck = resolve; });
+    },
+  });
+  await checkStarted;
+  const groups = page.elements['site-groups'];
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /1 site/);
+
+  resolveCheck(true);
+  await page.startup;
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /2 sites/);
+});
+
+// @spec CLIENT-061 CLIENT-062
+it('hides internal sites and category counts off network, then updates on network changes', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [
+    site('public', ['shared']), site('private', ['shared'], { isPrivate: true }),
+    site('internal', ['shared'], { isInternal: true }),
+    site('internal-only', ['private-network'], { isInternal: true }),
+  ] }, { homeNetwork: false });
+  const groups = page.elements['site-groups'];
+  assert.deepEqual(groups.querySelectorAll('.category-card').map(card => card.dataset.category), ['shared']);
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /2 sites/);
+  groups.querySelectorAll('.category-card')[0].click();
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['public', 'private']);
+
+  assert.equal([...page.timers.values()][0].delay, 10_000);
+  page.setHomeNetwork(true);
+  await page.tickNetwork();
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['public', 'private', 'internal']);
+  groups.querySelectorAll('.site-card')[2].click();
+  assert.equal(page.elements['site-details'].hidden, false);
+
+  page.setHomeNetwork(false);
+  await page.focus();
+  assert.equal(page.elements['site-details'].hidden, true);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['public', 'private']);
+  await page.elements['signout-button'].click();
+  assert.equal(page.timers.size, 0);
+});
+
+// @spec CLIENT-061 CLIENT-062
+it('reports interface inspection errors without showing internal sites and recovers', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [
+    site('public', ['shared']), site('internal', ['shared'], { isInternal: true }),
+  ] }, { homeNetwork: new Error('interface enumeration failed') });
+  const groups = page.elements['site-groups'];
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /1 site/);
+  assert.equal(page.elements['network-status'].hidden, false);
+  assert.match(page.elements['network-status'].textContent, /network/i);
+
+  page.setHomeNetwork(true);
+  await page.tickNetwork();
+  assert.equal(page.elements['network-status'].hidden, true);
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /2 sites/);
+
+  page.setHomeNetwork(new Error('interface enumeration failed again'));
+  await page.tickNetwork();
+  assert.equal(page.elements['network-status'].hidden, false);
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /1 site/);
+});
+
+// @spec CLIENT-061 CLIENT-062
+it('returns from a hidden internal-only category when the app returns to the foreground', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [
+    site('public', ['shared']), site('internal', ['local'], { isInternal: true }),
+  ] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[1].click();
+  groups.querySelectorAll('.site-card')[0].click();
+
+  page.setHomeNetwork(false);
+  await page.foreground();
+
+  assert.equal(page.elements['site-details'].hidden, true);
+  assert.deepEqual(groups.querySelectorAll('.category-card').map(card => card.dataset.category), ['shared']);
+  assert.equal(page.activeElement.dataset.category, 'shared');
+  assert.equal(await page.platformBack(), false);
+});
+
+// @spec CLIENT-049 CLIENT-061 CLIENT-062
+it('restarts network checks after platform back from Change address', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [
+    site('public', ['shared']), site('internal', ['shared'], { isInternal: true }),
+  ] });
+  const groups = page.elements['site-groups'];
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /2 sites/);
+  page.elements['change-address'].click();
+  assert.equal(page.timers.size, 0);
+
+  page.setHomeNetwork(false);
+  assert.equal(await page.platformBack(), true);
+  assert.equal(page.timers.size, 1);
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /1 site/);
+
+  page.setHomeNetwork(true);
+  await page.tickNetwork();
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /2 sites/);
+});
+
+// @spec CLIENT-061 CLIENT-062
+it('preserves the focused details control when the network status is unchanged', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [
+    site('internal', ['local'], { isInternal: true }),
+  ] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  groups.querySelectorAll('.site-card')[0].click();
+  const details = page.elements['site-details'];
+  const back = details.querySelectorAll('.back-button')[0];
+  assert.equal(page.activeElement, back);
+
+  await page.tickNetwork();
+
+  assert.equal(details.querySelectorAll('.back-button')[0], back);
+  assert.equal(page.activeElement, back);
+});
+
+// @spec CLIENT-061 CLIENT-062
+it('drops obsolete checks after a refreshed manifest changes the ranges', async () => {
+  const page = await catalogPage({
+    name: 'Digital Fortress', homeNetworkCidrs: ['10.0.0.0/8'],
+    sites: [site('internal', ['local'], { isInternal: true })],
+  }, { homeNetwork: false });
+  let resolveOld;
+  page.setHomeNetwork(() => new Promise(resolve => { resolveOld = resolve; }));
+  const oldCheck = page.tickNetwork();
+
+  page.setManifest({
+    name: 'Digital Fortress', homeNetworkCidrs: ['192.0.2.0/24'],
+    sites: [site('internal', ['local'], { isInternal: true })],
+  });
+  page.setHomeNetwork(true);
+  await page.elements['refresh-button'].click();
+  assert.equal(page.networkRequests.at(-1).homeNetworkCidrs[0], '192.0.2.0/24');
+  assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 1);
+  resolveOld(false);
+  await oldCheck;
+  assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 1);
+});
+
+// @spec CLIENT-062
+it('does not let an older interface check override a newer result', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [
+    site('internal', ['local'], { isInternal: true }),
+  ] }, { homeNetwork: false });
+  const resolvers = [];
+  page.setHomeNetwork(() => new Promise(resolve => resolvers.push(resolve)));
+  const older = page.tickNetwork();
+  const newer = page.focus();
+
+  resolvers[1](true);
+  await newer;
+  assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 1);
+  resolvers[0](false);
+  await older;
+  assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 1);
+});
+
+// @spec CLIENT-056
+it('assigns category tones by display order and repeats after the palette ends', () => {
+  assert.deepEqual([0, 1, 5, 6, 7].map(categoryTone), ['1', '2', '6', '1', '2']);
+});
+
+// @spec CLIENT-056
+it('colors category tiles and their site cards and previews up to three site icons', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [
+    site('a', ['media'], { icon: 'bi-film' }), site('b', ['media'], { icon: 'bi-music-note' }),
+    site('c', ['media'], { icon: 'bi-camera' }), site('d', ['media'], { icon: 'bi-book' }), site('e', ['family']),
+  ] });
+  const groups = page.elements['site-groups'];
+  const categories = groups.querySelectorAll('.category-card');
+  assert.deepEqual(categories.map(card => card.dataset.tone), ['1', '2']);
+  const preview = categories[0].querySelectorAll('.category-preview')[0];
+  assert.deepEqual(preview.children.map(child => child.className), ['bi bi-film', 'bi bi-music-note', 'bi bi-camera']);
+  categories[1].click();
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.tone), ['2']);
+});
+
+// @spec CLIENT-058
+it('presents Open site as the primary action and Open in app as secondary', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [site('media', ['media'], { url: 'https://media.example.com' })] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  groups.querySelectorAll('.site-card')[0].click();
+  const details = page.elements['site-details'];
+  assert.match(details.querySelectorAll('.details-open')[0].className, /\bprimary-button\b/);
+  const inApp = details.querySelectorAll('.details-open-in-app')[0].className;
+  assert.match(inApp, /\bsecondary-button\b/);
+  assert.doesNotMatch(inApp, /\bprimary-button\b/);
+});
+
+// @spec CLIENT-056 CLIENT-061 CLIENT-062
+it('keeps visible category colors and previews consistent as the network changes', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [
+    site('internal', ['local'], { isInternal: true, icon: 'bi-lock' }),
+    site('public', ['shared'], { icon: 'bi-star' }),
+    site('internal-shared', ['shared'], { isInternal: true, icon: 'bi-key' }),
+  ] }, { homeNetwork: false });
+  const groups = page.elements['site-groups'];
+  const categories = groups.querySelectorAll('.category-card');
+  assert.deepEqual(categories.map(card => [card.dataset.category, card.dataset.tone]), [['shared', '1']]);
+  const preview = categories[0].querySelectorAll('.category-preview')[0];
+  assert.deepEqual(preview.children.map(child => child.className), ['bi bi-star']);
+  categories[0].click();
+  const card = groups.querySelectorAll('.site-card')[0];
+  assert.equal(card.dataset.tone, '1');
+  card.click();
+  const details = page.elements['site-details'];
+  assert.equal(details.querySelectorAll('.details-card')[0].dataset.tone, '1');
+
+  page.setHomeNetwork(true);
+  await page.tickNetwork();
+  assert.equal(groups.querySelectorAll('.site-card')[0].dataset.tone, '2');
+  assert.equal(details.querySelectorAll('.details-card')[0].dataset.tone, '2');
+
+  page.setHomeNetwork(false);
+  await page.tickNetwork();
+  assert.equal(groups.querySelectorAll('.site-card')[0].dataset.tone, '1');
+  assert.equal(details.querySelectorAll('.details-card')[0].dataset.tone, '1');
+});
+
+// @spec CLIENT-041 CLIENT-048
+it('runs category navigation with Windows line endings in the client script', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [site('photos', ['media'])] }, { windowsLineEndings: true });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  assert.equal(groups.querySelectorAll('.site-card')[0].dataset.siteId, 'photos');
+});
+
+// @spec CLIENT-041 CLIENT-048
+it('starts with categories and drills into one list, returning with keyboard focus', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [
+    site('photos', ['media', 'family']), site('films', ['media']), site('wiki'),
+  ] });
+  const groups = page.elements['site-groups'];
+  const categories = groups.querySelectorAll('.category-card');
+  assert.deepEqual(categories.map(card => card.dataset.category), ['media', 'family', 'Other']);
+  assert.match(categories[0].textContent, /2 sites/);
+  assert.equal(groups.querySelectorAll('.site-card').length, 0);
+  categories[1].click();
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['photos']);
+  assert.equal(page.activeElement.attributes.id, 'categories-back');
+  groups.querySelectorAll('.site-card')[0].click();
+  assert.equal(groups.hidden, true);
+  assert.equal(page.activeElement.attributes.id, 'details-back');
+  page.nodes.find(node => node.attributes.id === 'details-back').click();
+  assert.equal(groups.hidden, false);
+  assert.equal(page.activeElement.dataset.siteId, 'photos');
+  groups.querySelectorAll('.back-button')[0].click();
+  assert.equal(groups.querySelectorAll('.site-card').length, 0);
+  assert.equal(page.activeElement.dataset.category, 'family');
+});
+
+// @spec CLIENT-048
+it('refresh preserves valid selections and returns to a valid parent when membership changes', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [site('photos', ['media']), site('films', ['media'])] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  groups.querySelectorAll('.site-card')[0].click();
+  await page.elements['refresh-button'].click();
+  assert.equal(page.elements['site-details'].hidden, false);
+  page.setManifest({ name: 'Digital Fortress', sites: [site('photos', ['family']), site('films', ['media'])] });
+  await page.elements['refresh-button'].click();
+  assert.equal(page.elements['site-details'].hidden, true);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['films']);
+  page.setManifest({ name: 'Digital Fortress', sites: [site('photos', ['family'])] });
+  await page.elements['refresh-button'].click();
+  assert.equal(groups.querySelectorAll('.site-card').length, 0);
+  assert.equal(groups.querySelectorAll('.category-card')[0].dataset.category, 'family');
+  groups.querySelectorAll('.category-card')[0].click();
+  await page.elements['signout-button'].click();
+  await page.showDigitalFortress('https://digital-fortress.example');
+  assert.equal(groups.querySelectorAll('.site-card').length, 0);
+});
+
+// @spec CLIENT-049
+it('platform back walks details, category list, and categories before leaving the app', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [site('photos', ['media']), site('films', ['family'])] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[1].click();
+  groups.querySelectorAll('.site-card')[0].click();
+  assert.equal(await page.platformBack(), true);
+  assert.equal(page.elements['site-details'].hidden, true);
+  assert.equal(groups.hidden, false);
+  assert.equal(page.activeElement.dataset.siteId, 'films');
+  assert.equal(await page.platformBack(), true);
+  assert.equal(groups.querySelectorAll('.site-card').length, 0);
+  assert.equal(page.activeElement.dataset.category, 'family');
+  assert.equal(await page.platformBack(), false);
+
+  groups.querySelectorAll('.category-card')[0].click();
+  groups.querySelectorAll('.site-card')[0].click();
+  page.nodes.find(node => node.attributes.id === 'details-back').click();
+  assert.equal(await page.platformBack(), true);
+  assert.equal(groups.querySelectorAll('.site-card').length, 0);
+  assert.equal(await page.platformBack(), false);
+});
+
+// @spec CLIENT-049
+it('platform back returns from Change address and skips steps removed by refresh, sign-out, or saving', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [site('photos', ['media']), site('films', ['media'])] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  groups.querySelectorAll('.site-card')[0].click();
+  page.setManifest({ name: 'Digital Fortress', sites: [site('films', ['family'])] });
+  await page.elements['refresh-button'].click();
+  assert.equal(await page.platformBack(), false);
+
+  groups.querySelectorAll('.category-card')[0].click();
+  await page.elements['signout-button'].click();
+  assert.equal(await page.platformBack(), false);
+
+  page.elements['change-address'].click();
+  assert.equal(page.elements['onboarding-view'].hidden, false);
+  assert.equal(await page.platformBack(), true);
+  assert.equal(page.elements['onboarding-view'].hidden, true);
+  assert.equal(page.elements['digital-fortress-view'].hidden, false);
+  assert.equal(page.activeElement, page.elements['change-address']);
+  assert.equal(await page.platformBack(), false);
+
+  page.elements['change-address'].click();
+  await page.showDigitalFortress('https://other.example');
+  assert.equal(page.elements['onboarding-view'].hidden, true);
+  assert.equal(await page.platformBack(), false);
+});
+
+// @spec CLIENT-041
+it('groups sites by category in order of first appearance with Other last', () => {
+  const groups = groupSites([
+    site('jellyfin', ['media']),
+    site('wiki'),
+    site('photos', ['media', 'family']),
+    site('calendar', ['family']),
+  ]);
+  assert.deepEqual(groups.map(g => [g.category, g.sites.map(s => s.id)]), [
+    ['media', ['jellyfin', 'photos']],
+    ['family', ['photos', 'calendar']],
+    ['Other', ['wiki']],
+  ]);
+});
+
+// @spec CLIENT-042
+it('accepts only bootstrap icon classes and falls back to bi-globe', () => {
+  assert.equal(iconClass('bi bi-headphones'), 'bi bi-headphones');
+  assert.equal(iconClass('bi-film'), 'bi bi-film');
+  for (const icon of [undefined, '', 'fa fa-film', 'bi bi-Film', 'bi-x" onclick="', 'bi bi-<b>']) {
+    assert.equal(iconClass(icon), 'bi bi-globe', String(icon));
+  }
+});
+
+// @spec CLIENT-042
+it('labels private and internal sites', () => {
+  assert.deepEqual(badges(site('a', [], { isPrivate: true, isInternal: true })), ['Private', 'Internal']);
+  assert.deepEqual(badges(site('a')), []);
+});
+
+// @spec CLIENT-043 CLIENT-044
+it('treats only http and https as web links', () => {
+  assert.equal(isWebUrl('https://media.example'), true);
+  assert.equal(isWebUrl('http://media.example/x'), true);
+  for (const url of [undefined, '', 'javascript:alert(1)', 'mailto:a@b', 'relative/path', 'plex://x']) {
+    assert.equal(isWebUrl(url), false, String(url));
+  }
+});
+
+// @spec CLIENT-049
+it('treats only absolute HTTPS URLs without user information as embedded sites', () => {
+  assert.equal(isHttpsUrl('https://media.example/watch'), true);
+  for (const url of [
+    'http://media.example', 'https:media.example', 'https://user@media.example',
+    'javascript:alert(1)', 'relative/path', undefined,
+  ]) {
+    assert.equal(isHttpsUrl(url), false, String(url));
+  }
+});
+
+// @spec CLIENT-045
+it('lists only apps for the current platform with safe actions', () => {
+  const apps = [
+    { name: 'Droid', scheme: 'abs://', store: 'Google', storeId: 'https://play.google.com/x' },
+    { name: 'Win', scheme: 'win://', store: 'microsoft', storeId: '9NBLGGH' },
+    { name: 'Win2', scheme: 'javascript:alert(1)', store: 'windows', storeId: 'https://apps.microsoft.com/x' },
+    { name: 'Tux', scheme: 'tux://', store: 'linux', storeId: 'https://flathub.org/x' },
+    { name: 'Mac', scheme: 'mac://', store: 'apple', storeId: 'https://apps.apple.com/x' },
+  ];
+  assert.deepEqual(appsFor(apps, 'android'), [{ name: 'Droid', launch: 'abs://', storeUrl: 'https://play.google.com/x' }]);
+  assert.deepEqual(appsFor(apps, 'windows'), [
+    { name: 'Win', launch: 'win://', storeUrl: null },
+    { name: 'Win2', launch: null, storeUrl: 'https://apps.microsoft.com/x' },
+  ]);
+  assert.deepEqual(appsFor(apps, 'linux').map(a => a.name), ['Tux']);
+  assert.deepEqual(appsFor(apps, 'macos'), []);
+});
+
+// @spec CLIENT-040
+it('describes each refresh status', () => {
+  const now = 1_000_000;
+  assert.deepEqual(statusLine({ status: 'refreshing' }, now), { state: 'refreshing', text: 'Refreshing…' });
+  assert.deepEqual(statusLine({ status: 'upToDate', refreshedAt: now - 30 }, now), { state: 'ok', text: 'Up to date · updated just now' });
+  assert.deepEqual(statusLine({ status: 'offline', refreshedAt: now - 7200 }, now), { state: 'warn', text: 'Offline · updated 2 hours ago' });
+  assert.deepEqual(statusLine({ status: 'failed', refreshedAt: now - 120 }, now), { state: 'warn', text: "Couldn't refresh · updated 2 minutes ago" });
+  assert.deepEqual(statusLine({ status: 'failed' }, now), { state: 'warn', text: "Couldn't refresh" });
+  assert.deepEqual(statusLine({ status: 'signInRequired' }, now), { state: 'error', text: 'Sign-in required' });
+});

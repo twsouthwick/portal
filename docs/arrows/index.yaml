@@ -2,10 +2,10 @@ schema_version: 2
 last_updated: 2026-11-29
 
 taxonomy:
-  portal:
+  digital-fortress:
     - identity-and-access
     - site-catalog
-    - portal-experience
+    - digital-fortress-experience
   client:
     - native-client
   operations:
@@ -36,7 +36,7 @@ arrows:
     detail: site-catalog.md
     next: Confirm provider precedence and runtime refresh expectations; add automated ZIP-backed CIDR coverage.
     drift: SITE-027–029 have provider, endpoint, and authorization tests; ZIP-backed CIDR configuration was checked manually but lacks an automated regression; live workload reads remain unverified; SITE-001–004, SITE-006, SITE-008–009 still lack citations.
-  portal-experience:
+  digital-fortress-experience:
     status: MAPPED
     parent: null
     sampled: 2026-11-27
@@ -44,7 +44,7 @@ arrows:
     audited_sha: null
     blocks: []
     blockedBy: []
-    detail: portal-experience.md
+    detail: digital-fortress-experience.md
     next: Verify category focus and footer safe areas on target browsers; confirm intended filtering and launch behavior for private and internal sites.
     drift: UX-012/UX-013 are implemented with rendering/event regression and manual footer geometry checks; main-layout rendering, browser focus, automated viewport, and device safe-area coverage remain incomplete.
   native-client:

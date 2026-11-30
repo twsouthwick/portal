@@ -23,7 +23,7 @@ test('Android generated Gradle config loads the distribution keystore for releas
   assert.match(configured, /val keystoreProperties = Properties\(\)/);
   assert.match(configured, /keystorePropertiesFile\.inputStream\(\)\.use \{ keystoreProperties\.load\(it\) \}/);
   assert.match(configured, /keystore\.properties/);
-  assert.match(configured, /signingConfig = signingConfigs\.getByName\("portalRelease"\)/);
+  assert.match(configured, /signingConfig = signingConfigs\.getByName\("digitalFortressRelease"\)/);
 });
 
 // @spec DELIVERY-019

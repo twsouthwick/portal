@@ -1,48 +1,48 @@
-# Portal Helm chart
+# Digital Fortress Helm chart
 
-This chart installs the PortalSite CRD and optional example resources for the portal.
+This chart installs the DigitalFortressSite CRD and optional example resources for the Digital Fortress.
 For versions, registry access, installing without Helm, file-backed
 deployments, and migration, see the [deployment guide](../docs/deployment.md).
 
 ## Install
 
-Create a confidential OIDC client with `https://<portal-host>/signin-oidc` as an allowed redirect URI. The ID token must include the user's portal roles in a `groups` claim.
+Create a confidential OIDC client with `https://<digital-fortress-host>/signin-oidc` as an allowed redirect URI. The ID token must include the user's Digital Fortress roles in a `groups` claim.
 
 Store the client secret in Kubernetes:
 
 ```bash
-kubectl create secret generic portal-oidc --from-literal=client-secret='<secret>' -n default
+kubectl create secret generic digital-fortress-oidc --from-literal=client-secret='<secret>' -n default
 ```
 
 Create a values file:
 
 ```yaml
 oidc:
-  authority: https://identity.example.com/realms/portal
-  clientId: portal-web
-  existingSecret: portal-oidc
+  authority: https://identity.example.com/realms/digital-fortress
+  clientId: digital-fortress-web
+  existingSecret: digital-fortress-oidc
 ```
 
 The Service listens on port 8081 (`service.port`) and targets container port
 8080. The chart sets `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` so the OIDC
 callback uses `https` behind a TLS-terminating ingress. Set
-`forwardedHeaders.enabled=false` only when Portal is reached without a proxy.
+`forwardedHeaders.enabled=false` only when Digital Fortress is reached without a proxy.
 
 Then install the chart:
 
 ```bash
-helm install portal ./chart -n default -f values.production.yaml
+helm install digital-fortress ./chart -n default -f values.production.yaml
 ```
 
 After the CRD has been installed and registered, enable the example resources:
 
 ```bash
-helm upgrade portal ./chart -n default -f values.production.yaml --set exampleResources.enabled=true
+helm upgrade digital-fortress ./chart -n default -f values.production.yaml --set exampleResources.enabled=true
 ```
 
-## PortalSite resources
+## DigitalFortressSite resources
 
-The portal reads resources across all namespaces. Each resource has a
+The Digital Fortress reads resources across all namespaces. Each resource has a
 unique `spec.id` (lowercase letters, digits and hyphens, at most 63 characters)
 across the cluster and a nonempty `spec.name`. Duplicate IDs are errors. Other
 fields match the site manifest: `description`,
@@ -52,8 +52,8 @@ fields match the site manifest: `description`,
 `storeId`. An empty roles list allows any authenticated user.
 
 ```yaml
-apiVersion: portal.swick.app/v1alpha1
-kind: PortalSite
+apiVersion: digitalfortress.swick.app/v1alpha1
+kind: DigitalFortressSite
 metadata:
   name: home
 spec:
@@ -68,7 +68,7 @@ spec:
     key: logo.png
 ```
 
-`contentRef` is optional and refers to a ConfigMap in the PortalSite's namespace. Its
+`contentRef` is optional and refers to a ConfigMap in the DigitalFortressSite's namespace. Its
 `data` and `binaryData` keys are served at `/<id>/content/<key>` under the
 site's role policy. `key` restricts access to one key; omit it to expose all
 keys. ConfigMap keys are filenames, not nested paths. Resource and content
@@ -77,15 +77,15 @@ are surfaced rather than silently ignored. If `SITE_PATH` is also configured,
 its entries are combined with these resources and win on duplicate site IDs.
 
 With `rbac.create=true` (the default), the chart creates a ClusterRole and
-ClusterRoleBinding granting the release's service account `list` on PortalSites
+ClusterRoleBinding granting the release's service account `list` on DigitalFortressSites
 and `get` on ConfigMaps across all namespaces. Installing or upgrading requires
 permission to manage these cluster-scoped resources. Set `rbac.create=false`
 only when equivalent permissions are provided externally.
-`PORTAL_KUBERNETES_NAMESPACE` no longer limits discovery.
+`DIGITAL_FORTRESS_KUBERNETES_NAMESPACE` no longer limits discovery.
 
 ### Workload references
 
-Optionally link a PortalSite to a workload in the same namespace:
+Optionally link a DigitalFortressSite to a workload in the same namespace:
 
 ```yaml
 spec:
@@ -121,13 +121,13 @@ installation. Undeclared reference fields follow Kubernetes schema pruning.
 ## CRD lifecycle
 
 The CRD is managed by this Helm release. Uninstalling the release removes the
-CRD and every PortalSite resource in every namespace. The chart has no values
+CRD and every DigitalFortressSite resource in every namespace. The chart has no values
 for `SITE_PATH`, probes, or disabling the Kubernetes provider, and it cannot
 skip the CRD; see the [deployment guide](../docs/deployment.md).
 
 ## OCI packaging
 
-GitHub Actions publishes the chart at `oci://ghcr.io/twsouthwick/charts/portal`
+GitHub Actions publishes the chart at `oci://ghcr.io/twsouthwick/charts/digital-fortress`
 on pushes to `main` and stable `vMAJOR.MINOR.PATCH` tags. The chart version
 and `appVersion` use MinVer. Main builds publish the MinVer prerelease image
 tag plus the mutable `dev` tag; stable tags publish the exact version,
@@ -138,7 +138,7 @@ image aliases. When `image.tag` is not overridden, the chart uses its
 Authenticate Helm to GHCR to install a private chart:
 
 ```bash
-helm install portal oci://ghcr.io/twsouthwick/charts/portal --version <version> -n default -f values.production.yaml
+helm install digital-fortress oci://ghcr.io/twsouthwick/charts/digital-fortress --version <version> -n default -f values.production.yaml
 ```
 
 For a private image, configure registry pull credentials for the Kubernetes
@@ -149,5 +149,5 @@ To package and publish a chart manually:
 
 ```bash
 helm package ./chart
-helm push portal-0.1.0.tgz oci://<registry>/charts
+helm push digital-fortress-0.1.0.tgz oci://<registry>/charts
 ```

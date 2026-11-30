@@ -23,7 +23,7 @@ Client workflows build and smoke-test Linux and Windows desktop targets and
 Android x86_64 debug APKs. Shared UI assertions use adapters and workflows
 upload diagnostic artifacts. The native release workflow adds MinVer
 versioning, desktop release binaries, and a signed multi-ABI Android APK on
-pushes; desktop signing and full portal integration are not covered.
+pushes; desktop signing and full Digital Fortress integration are not covered.
 
 ## Change-Aware Verification
 
@@ -38,16 +38,16 @@ aggregate check always run.
 
 ```mermaid
 flowchart LR
-  SD[Portal.ServiceDefaults] --> W[Portal.Web .NET + npm frontend]
-  W --> T[Portal.Web.Tests]
-  SD --> AH[Portal.AppHost]
+  SD[DigitalFortress.ServiceDefaults] --> W[DigitalFortress.Web .NET + npm frontend]
+  W --> T[DigitalFortress.Web.Tests]
+  SD --> AH[DigitalFortress.AppHost]
   W --> AH
   W --> C[Container image]
   CH[chart/] --> H[Helm chart]
   W -. csproj read by .-> RC[release-checks tests]
   CH --> RC
   GH[.github/workflows + scripts] --> RC
-  CS[Portal.Client src, src-tauri, lockfiles] --> L[linux-client]
+  CS[DigitalFortress.Client src, src-tauri, lockfiles] --> L[linux-client]
   CS --> WI[windows-client]
   CS --> A[android]
   CS --> NR[native release builds]
@@ -84,15 +84,15 @@ change selects the union of its paths' jobs.
 |---|---|
 | `.github/workflows/**`, `.github/scripts/**`, `global.json`, `Directory.Build.props`, `Directory.Build.targets`, `.gitattributes`, `.gitignore` | All jobs |
 | `docs/**`, `.github/skills/**`, `README.md`, `developer.md`, `AGENTS.md`, `CLAUDE.md`, `.devcontainer/**`, `.vscode/**`, `renovate.json` | None (no CI job validates them) |
-| `Portal.Web/Portal.Web.csproj` | `server`, `release-checks`, `release-info` |
-| `Portal.slnx`, other `*.csproj` | `server`, `release-info` |
-| `Portal.Web/**` (including `package*.json`, `ts/`, `css/`, `sites/`), `Portal.Web.Tests/**`, `Portal.ServiceDefaults/**`, `Portal.AppHost/**`, `aspire.config.json` | `server` |
+| `DigitalFortress.Web/DigitalFortress.Web.csproj` | `server`, `release-checks`, `release-info` |
+| `DigitalFortress.slnx`, other `*.csproj` | `server`, `release-info` |
+| `DigitalFortress.Web/**` (including `package*.json`, `ts/`, `css/`, `sites/`), `DigitalFortress.Web.Tests/**`, `DigitalFortress.ServiceDefaults/**`, `DigitalFortress.AppHost/**`, `aspire.config.json` | `server` |
 | `chart/**` | `release-checks` |
-| `Portal.Client/smoke-windows.ps1`, `Portal.Client/setup-webdriver-windows.ps1`, `Portal.Client/tests/adapters/windows-tauri.js` | `windows-client` |
-| `Portal.Client/smoke-linux.sh`, `Portal.Client/tests/adapters/linux-tauri.js` | `linux-client`, `windows-client` (the Windows adapter imports the Linux adapter) |
-| `Portal.Client/scripts/android-smoke.sh` | `android` and native `android` |
-| `Portal.Client/tests/**` (shared suite and Android adapters, whose unit tests run on every platform) | `linux-client`, `windows-client`, `android` |
-| Other `Portal.Client/**` (sources, `src-tauri/`, `package*.json`, `Cargo.*`, config) | All client jobs, `release-info`, and native builds |
+| `DigitalFortress.Client/smoke-windows.ps1`, `DigitalFortress.Client/setup-webdriver-windows.ps1`, `DigitalFortress.Client/tests/adapters/windows-tauri.js` | `windows-client` |
+| `DigitalFortress.Client/smoke-linux.sh`, `DigitalFortress.Client/tests/adapters/linux-tauri.js` | `linux-client`, `windows-client` (the Windows adapter imports the Linux adapter) |
+| `DigitalFortress.Client/scripts/android-smoke.sh` | `android` and native `android` |
+| `DigitalFortress.Client/tests/**` (shared suite and Android adapters, whose unit tests run on every platform) | `linux-client`, `windows-client`, `android` |
+| Other `DigitalFortress.Client/**` (sources, `src-tauri/`, `package*.json`, `Cargo.*`, config) | All client jobs, `release-info`, and native builds |
 | Any other path | All jobs |
 
 Unknown paths, renamed or deleted workflow inputs, an unavailable comparison
@@ -143,7 +143,7 @@ architecture-qualified names, checksums, and build/run provenance.
 **Owner-approved release presentation:** Asset filenames include the verified
 MinVer version and a compact `b<run-number>.<attempt>` suffix instead of the
 full commit and GitHub run ID. For example,
-`portal-client-linux-x86_64-0.0.0-alpha.0.158-b67.1.AppImage` identifies
+`digital-fortress-client-linux-x86_64-0.0.0-alpha.0.158-b67.1.AppImage` identifies
 the Linux x86_64 build from native workflow run number 67, attempt 1. The
 checksum and provenance filenames use the same version and suffix. The full
 commit, run ID, run number, attempt, original artifacts, and toolchains remain
@@ -152,7 +152,7 @@ each verification workflow by name.
 
 Release notes explain which download matches each platform, the signing and
 runtime prerequisites, the build suffix, and the Android test limitation.
-They describe the client's current ability to check and save a Portal address
+They describe the client's current ability to check and save a Digital Fortress address
 without implying that sign-in or the site catalog is implemented. They also
 explain how to compare a downloaded file with the CI-generated checksums and
 identify the provenance file.
@@ -225,8 +225,8 @@ including the legacy rolling `dev` release, remain untouched.
 
 | Decision | Current approach | Alternatives considered | Rationale |
 |---|---|---|---|
-| Web frontend build | npm typecheck/Webpack runs as part of the .NET web build. **[inferred]** | Independent frontend build or committed generated output. | `Portal.Web.csproj` owns npm build targets and generated output is ignored. |
-| Client verification | Platform-specific smoke and WebDriver/UI adapters share assertions. **[inferred]** | One platform or fully separate test suites. | CI and `Portal.Client/tests/` configure adapters across targets. |
+| Web frontend build | npm typecheck/Webpack runs as part of the .NET web build. **[inferred]** | Independent frontend build or committed generated output. | `DigitalFortress.Web.csproj` owns npm build targets and generated output is ignored. |
+| Client verification | Platform-specific smoke and WebDriver/UI adapters share assertions. **[inferred]** | One platform or fully separate test suites. | CI and `DigitalFortress.Client/tests/` configure adapters across targets. |
 | Publishing trigger | Publish only on successful pushes to branch/tag triggers. **[inferred]** | Publish PR artifacts or manual-only releases. | Workflow conditions gate GHCR writes to pushes. |
 | Change-aware CI | **Owner-approved:** pull requests select jobs from changed paths in a tested script; pushes and manual dispatch run everything; each workflow reports one aggregate `required` check. | Workflow-level `paths` filters; merging Android into the build workflow; consolidating projects. | Path filters leave required checks pending, and merging workflows would change the native publisher's gate. Existing project boundaries already separate server, chart, and client inputs. |
 | Release channels | **Owner-approved:** main publishes an immutable native prerelease for each MinVer version and a rolling `dev` container image; stable SemVer tags publish immutable versioned artifacts and stable container aliases. | Point `latest` at main; retain one rolling native prerelease. | Separates deployable stable versions from CI output while making development releases individually discoverable. |
@@ -237,10 +237,10 @@ including the legacy rolling `dev` release, remain untouched.
 
 1. Resolved 2026-11-27: the image, Docker example, and chart all use container
    port 8080.
-2. README refers to `Portal.Web/TypeScript/`, while current sources are
-   `Portal.Web/ts/`.
+2. README refers to `DigitalFortress.Web/TypeScript/`, while current sources are
+   `DigitalFortress.Web/ts/`.
 3. Root `AGENTS.md` says .NET 10 and no test projects, contrary to `global.json`,
-   project files, and `Portal.Web.Tests/`.
+   project files, and `DigitalFortress.Web.Tests/`.
 4. Android x86_64 is emulator-smoke-tested and arm64 libraries are inspected;
    no physical-device testing is required or claimed.
 5. Successful GHCR publication and package permissions are not exercised by
@@ -253,9 +253,9 @@ including the legacy rolling `dev` release, remain untouched.
 
 - HLD: `docs/high-level-design.md` — Success Metrics and System Design
 - EARS: `docs/intent/build-delivery/build-delivery-specs.md`
-- Solution and project builds: `Portal.slnx`, `global.json`,
+- Solution and project builds: `DigitalFortress.slnx`, `global.json`,
   `Directory.Build.props`, `Directory.Build.targets`,
-  `Portal.Web/Portal.Web.csproj`, `Portal.Web/package.json`
+  `DigitalFortress.Web/DigitalFortress.Web.csproj`, `DigitalFortress.Web/package.json`
 - CI workflows: `.github/workflows/build.yaml`,
   `.github/workflows/android.yaml`, `.github/workflows/native-release.yaml`
 - Release orchestration and policy: `.github/workflows/prerelease.yaml`,
@@ -263,11 +263,11 @@ including the legacy rolling `dev` release, remain untouched.
   `.github/scripts/configure-android-signing.mjs`
 - CI job selection and aggregate gates: `.github/scripts/ci-scope.mjs`
 - Release tests: `.github/scripts/*.test.mjs`
-- Client tests and scripts: `Portal.Client/tests/`,
-  `Portal.Client/scripts/android-smoke.sh`,
-  `Portal.Client/smoke-linux.sh`,
-  `Portal.Client/smoke-windows.ps1`,
-  `Portal.Client/setup-webdriver-windows.ps1`
+- Client tests and scripts: `DigitalFortress.Client/tests/`,
+  `DigitalFortress.Client/scripts/android-smoke.sh`,
+  `DigitalFortress.Client/smoke-linux.sh`,
+  `DigitalFortress.Client/smoke-windows.ps1`,
+  `DigitalFortress.Client/setup-webdriver-windows.ps1`
 - Developer environment and dependency updates: `.devcontainer/`,
   `renovate.json`
 - User-facing build and publishing documentation: `README.md`,

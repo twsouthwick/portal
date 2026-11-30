@@ -54,7 +54,7 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: Portal.Client/package-lock.json
+          cache-dependency-path: DigitalFortress.Client/package-lock.json
 
       - name: Set up Rust MSVC
         run: |
@@ -67,24 +67,24 @@ jobs:
         run: cargo install tauri-driver --version 2.1.0 --locked
 
       - name: Install client dependencies
-        run: npm ci --prefix Portal.Client
+        run: npm ci --prefix DigitalFortress.Client
 
       - name: Build debug shell
-        working-directory: Portal.Client
+        working-directory: DigitalFortress.Client
         run: npm run tauri -- build --debug --no-bundle
 
       - name: Upload debug executable
         uses: actions/upload-artifact@v4.6.2
         with:
-          name: portal-client-windows-${{ matrix.arch }}-debug-exe
-          path: Portal.Client/src-tauri/target/debug/portalclient.exe
+          name: digital-fortress-client-windows-${{ matrix.arch }}-debug-exe
+          path: DigitalFortress.Client/src-tauri/target/debug/digitalfortressclient.exe
           if-no-files-found: error
 
       - name: Verify WebView2 and smoke test window
-        run: ./Portal.Client/smoke-windows.ps1
+        run: ./DigitalFortress.Client/smoke-windows.ps1
 
       - name: Install matching Edge WebDriver
-        run: ./Portal.Client/setup-webdriver-windows.ps1 -Architecture ${{ matrix.driver }}
+        run: ./DigitalFortress.Client/setup-webdriver-windows.ps1 -Architecture ${{ matrix.driver }}
 
       - name: Prepare non-elevated UI tests
         run: |
@@ -101,9 +101,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Failed to grant the runner user access to the workspace.' }
 
       - name: Test client webview
-        working-directory: Portal.Client
+        working-directory: DigitalFortress.Client
         env:
-          PORTAL_CLIENT_TEST_ADAPTER: ./adapters/windows-tauri.js
+          DIGITAL_FORTRESS_CLIENT_TEST_ADAPTER: ./adapters/windows-tauri.js
         run: |
           $groups = & gsudo --integrity Medium whoami.exe /groups
           if ($LASTEXITCODE -ne 0 -or -not ($groups -match 'S-1-16-8192')) {
@@ -116,8 +116,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4.6.2
         with:
-          name: portal-client-windows-${{ matrix.arch }}-ui-smoke
-          path: Portal.Client/artifacts/
+          name: digital-fortress-client-windows-${{ matrix.arch }}-ui-smoke
+          path: DigitalFortress.Client/artifacts/
           if-no-files-found: error
 
   linux-client:
@@ -140,7 +140,7 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: Portal.Client/package-lock.json
+          cache-dependency-path: DigitalFortress.Client/package-lock.json
 
       - name: Install Linux prerequisites
         run: |
@@ -154,36 +154,36 @@ jobs:
         run: cargo install tauri-driver --version 2.1.0 --locked
 
       - name: Install client dependencies
-        run: npm ci --prefix Portal.Client
+        run: npm ci --prefix DigitalFortress.Client
 
-      - name: Test Portal URL onboarding
-        working-directory: Portal.Client/src-tauri
-        run: cargo test --locked -p portal-onboarding -p portal-session
+      - name: Test Digital Fortress URL onboarding
+        working-directory: DigitalFortress.Client/src-tauri
+        run: cargo test --locked -p digital-fortress-onboarding -p digital-fortress-session
 
       - name: Build debug client and AppImage
-        working-directory: Portal.Client
+        working-directory: DigitalFortress.Client
         run: npm run tauri -- build --debug --bundles appimage
 
       - name: Upload debug AppImage
         uses: actions/upload-artifact@v4.6.2
         with:
-          name: portal-client-linux-${{ matrix.arch }}-debug-appimage
-          path: Portal.Client/src-tauri/target/debug/bundle/appimage/*.AppImage
+          name: digital-fortress-client-linux-${{ matrix.arch }}-debug-appimage
+          path: DigitalFortress.Client/src-tauri/target/debug/bundle/appimage/*.AppImage
           if-no-files-found: error
 
       - name: Smoke test client window
-        run: xvfb-run -a bash Portal.Client/smoke-linux.sh
+        run: xvfb-run -a bash DigitalFortress.Client/smoke-linux.sh
 
       - name: Test client webview
-        working-directory: Portal.Client
+        working-directory: DigitalFortress.Client
         run: xvfb-run -a npm run test:e2e
 
       - name: Upload UI smoke-test evidence
         if: always()
         uses: actions/upload-artifact@v4.6.2
         with:
-          name: portal-client-linux-${{ matrix.arch }}-ui-smoke
-          path: Portal.Client/artifacts/
+          name: digital-fortress-client-linux-${{ matrix.arch }}-ui-smoke
+          path: DigitalFortress.Client/artifacts/
           if-no-files-found: error
 
   server:
@@ -203,7 +203,7 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: Portal.Web/package-lock.json
+          cache-dependency-path: DigitalFortress.Web/package-lock.json
 
       - name: Install Aspire CLI
         run: |
@@ -212,29 +212,29 @@ jobs:
           "$HOME/.aspire/bin/aspire" --version
 
       - name: Install frontend dependencies
-        run: npm ci --prefix Portal.Web
+        run: npm ci --prefix DigitalFortress.Web
 
       - name: Restore
-        run: dotnet restore Portal.slnx
+        run: dotnet restore DigitalFortress.slnx
 
       - name: Build
-        run: dotnet build Portal.slnx --no-restore --configuration Release
+        run: dotnet build DigitalFortress.slnx --no-restore --configuration Release
 
       - name: Test
-        run: dotnet test Portal.slnx --no-build --configuration Release
+        run: dotnet test DigitalFortress.slnx --no-build --configuration Release
 
       - name: Validate container packaging
         run: |
-          version="$(dotnet msbuild Portal.Web/Portal.Web.csproj -target:MinVer -getProperty:MinVerVersion)"
-          dotnet publish Portal.Web/Portal.Web.csproj \
+          version="$(dotnet msbuild DigitalFortress.Web/DigitalFortress.Web.csproj -target:MinVer -getProperty:MinVerVersion)"
+          dotnet publish DigitalFortress.Web/DigitalFortress.Web.csproj \
             --configuration Release \
             /t:PublishContainer \
             /p:ContainerRegistry=ghcr.io \
-            "/p:ContainerRepository=${GITHUB_REPOSITORY,,}" \
+            "/p:ContainerRepository=${GITHUB_REPOSITORY_OWNER,,}/digital-fortress" \
             "/p:ContainerImageTags=\"$version;validation\"" \
             "/p:Version=$version" \
             /p:ContainerImageFormat=OCI \
-            "/p:ContainerArchiveOutputPath=$RUNNER_TEMP/portal-container.tar"
+            "/p:ContainerArchiveOutputPath=$RUNNER_TEMP/digital-fortress-container.tar"
 
   release-checks:
     needs: changes
@@ -258,21 +258,21 @@ jobs:
         run: >-
           helm lint ./chart
           --set oidc.authority=https://identity.example.com
-          --set oidc.existingSecret=portal-oidc
+          --set oidc.existingSecret=digital-fortress-oidc
 
       - name: Verify Helm image tag defaults and overrides
         run: |
           app_version="$(helm show chart ./chart | awk -F': ' '$1 == "appVersion" { gsub(/"/, "", $2); print $2 }')"
           test -n "$app_version"
-          helm template portal ./chart \
+          helm template digital-fortress ./chart \
             --set oidc.authority=https://identity.example.com \
-            --set oidc.existingSecret=portal-oidc > "$RUNNER_TEMP/chart-default.yaml"
-          grep -F "image: \"ghcr.io/twsouthwick/portal:$app_version\"" "$RUNNER_TEMP/chart-default.yaml"
-          helm template portal ./chart \
+            --set oidc.existingSecret=digital-fortress-oidc > "$RUNNER_TEMP/chart-default.yaml"
+          grep -F "image: \"ghcr.io/twsouthwick/digital-fortress:$app_version\"" "$RUNNER_TEMP/chart-default.yaml"
+          helm template digital-fortress ./chart \
             --set oidc.authority=https://identity.example.com \
-            --set oidc.existingSecret=portal-oidc \
+            --set oidc.existingSecret=digital-fortress-oidc \
             --set image.tag=explicit-test > "$RUNNER_TEMP/chart-override.yaml"
-          grep -F 'image: "ghcr.io/twsouthwick/portal:explicit-test"' "$RUNNER_TEMP/chart-override.yaml"
+          grep -F 'image: "ghcr.io/twsouthwick/digital-fortress:explicit-test"' "$RUNNER_TEMP/chart-override.yaml"
 
   # @spec DELIVERY-026
   required:
@@ -312,7 +312,7 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: Portal.Web/package-lock.json
+          cache-dependency-path: DigitalFortress.Web/package-lock.json
 
       - name: Install Aspire CLI
         run: |
@@ -325,18 +325,18 @@ jobs:
           version: v3.15.4
 
       - name: Install frontend dependencies
-        run: npm ci --prefix Portal.Web
+        run: npm ci --prefix DigitalFortress.Web
 
       - name: Restore
-        run: dotnet restore Portal.slnx
+        run: dotnet restore DigitalFortress.slnx
 
       # @spec DELIVERY-013 DELIVERY-014 DELIVERY-015 DELIVERY-016
       - name: Determine package names and version
         id: package
         run: |
-          repository="${GITHUB_REPOSITORY,,}"
-          owner="${repository%%/*}"
-          version="$(dotnet msbuild Portal.Web/Portal.Web.csproj -target:MinVer -getProperty:MinVerVersion)"
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          repository="$owner/digital-fortress"
+          version="$(dotnet msbuild DigitalFortress.Web/DigitalFortress.Web.csproj -target:MinVer -getProperty:MinVerVersion)"
           echo "repository=$repository" >> "$GITHUB_OUTPUT"
           echo "owner=$owner" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -372,7 +372,7 @@ jobs:
           VERSION: ${{ steps.package.outputs.version }}
           IMAGE_TAGS: ${{ steps.package.outputs.tags }}
         run: |
-          dotnet publish Portal.Web/Portal.Web.csproj \
+          dotnet publish DigitalFortress.Web/DigitalFortress.Web.csproj \
             --configuration Release \
             /t:PublishContainer \
             /p:ContainerRegistry=ghcr.io \
@@ -402,4 +402,4 @@ jobs:
           VERSION: ${{ steps.package.outputs.version }}
         run: |
           helm package ./chart --version "$VERSION" --app-version "$VERSION"
-          helm push "portal-$VERSION.tgz" "oci://ghcr.io/$OWNER/charts"
+          helm push "digital-fortress-$VERSION.tgz" "oci://ghcr.io/$OWNER/charts"

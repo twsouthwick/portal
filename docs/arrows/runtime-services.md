@@ -20,21 +20,21 @@ remain open.
 - `docs/intent/runtime-services/runtime-services-specs.md` — 6 specs
 
 ### Tests
-- Runtime and OIDC behavior: `Portal.Web.Tests/AuthenticationTests.cs`
+- Runtime and OIDC behavior: `DigitalFortress.Web.Tests/AuthenticationTests.cs`
 - No dedicated AppHost or ServiceDefaults tests were found.
 
 ### Code
-- `Portal.AppHost/`
-- `Portal.ServiceDefaults/`
-- `Portal.Web/Program.cs`
-- `Portal.Web/Portal.Web.csproj`
+- `DigitalFortress.AppHost/`
+- `DigitalFortress.ServiceDefaults/`
+- `DigitalFortress.Web/Program.cs`
+- `DigitalFortress.Web/DigitalFortress.Web.csproj`
 - `.devcontainer/`
 - `global.json`
-- `Portal.slnx`
+- `DigitalFortress.slnx`
 
 ## Architecture
 
-**Purpose:** Compose Portal.Web and local identity services for development,
+**Purpose:** Compose DigitalFortress.Web and local identity services for development,
 and provide shared observability, service-discovery, resilience, and health
 defaults.
 
@@ -55,11 +55,11 @@ Other runtime requirements lack citations.
 ## Key Findings
 
 1. Aspire starts Authelia and `media`/`admin` instances of the web project
-   (`Portal.AppHost/AppHost.cs`, `Portal.AppHost/AutheliaResource.cs`).
+   (`DigitalFortress.AppHost/AppHost.cs`, `DigitalFortress.AppHost/AutheliaResource.cs`).
 2. Shared defaults configure telemetry, discovery, resilience, and
-   health-check behavior (`Portal.ServiceDefaults/Extensions.cs:20-47,109-129`).
+   health-check behavior (`DigitalFortress.ServiceDefaults/Extensions.cs:20-47,109-129`).
 3. Data-protection keys currently use a temporary-directory path
-   (`Portal.Web/Program.cs:82-87`); restart and multi-replica intent is
+   (`DigitalFortress.Web/Program.cs:82-87`); restart and multi-replica intent is
    unresolved.
 
 ## Work Required

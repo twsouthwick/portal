@@ -1,11 +1,11 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ .Release.Name }}-portal
+  name: {{ .Release.Name }}-digital-fortress
 spec:
   type: {{ .Values.service.type }}
   selector:
-    app: {{ .Release.Name }}-portal
+    app: {{ .Release.Name }}-digital-fortress
   ports:
     - port: {{ .Values.service.port }}
       targetPort: 8080

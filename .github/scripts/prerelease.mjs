@@ -153,11 +153,11 @@ export async function publish({ event, repository, repositoryId, apiUrl, token, 
     return;
   }
 
-  const root = join(tempRoot, `portal-release-${publisherRunId}`);
+  const root = join(tempRoot, `digital-fortress-release-${publisherRunId}`);
   await mkdir(root, { recursive: true });
   const downloaded = [];
   for (const target of targets) {
-    const artifact = `portal-client-${target.os}-${target.arch}-${sha}-attempt-${attempt}`;
+    const artifact = `digital-fortress-client-${target.os}-${target.arch}-${sha}-attempt-${attempt}`;
     const directory = join(root, artifact);
     await mkdir(directory);
     await download('gh', ['run', 'download', runId, '--repo', repo, '--name', artifact, '--dir', directory], { stdio: 'inherit' });
@@ -194,7 +194,7 @@ export async function publish({ event, repository, repositoryId, apiUrl, token, 
   const assets = [];
   const provenance = [];
   for (const item of downloaded) {
-    const assetName = `portal-client-${item.target.os}-${item.target.arch}-${suffix}${item.target.extension}`;
+    const assetName = `digital-fortress-client-${item.target.os}-${item.target.arch}-${suffix}${item.target.extension}`;
     assets.push({ name: assetName, contents: item.contents, hash: item.hash });
     provenance.push({ asset: assetName, originalName: item.name, artifact: item.artifact, version: item.version, details: item.details });
   }
@@ -209,7 +209,7 @@ export async function publish({ event, repository, repositoryId, apiUrl, token, 
   for (const asset of assets) asset.hash = createHash('sha256').update(asset.contents).digest('hex');
   const body = [
     marker, channel === 'stable' ? `Stable release ${trigger.head_branch} for commit ${sha}.` : `Development build for commit ${sha}.`, '',
-    'The native client can check and save a Portal address. Sign-in and the site catalog are not available yet.', '',
+    'The native client can check and save a Digital Fortress address. Sign-in and the site catalog are not available yet.', '',
     '## Downloads',
     '- **Linux:** Choose `x86_64` (Intel/AMD) or `arm64`. AppImages are unsigned and require compatible system libraries and AppImage/FUSE support (or extraction).',
     '- **Windows:** Choose `x86_64` (Intel/AMD) or `arm64`. Executables are unsigned, have no installer, and require the WebView2 runtime.',

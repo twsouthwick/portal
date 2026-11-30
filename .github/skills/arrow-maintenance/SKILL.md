@@ -1,9 +1,9 @@
 ---
 name: arrow-maintenance
-description: Use when orienting through Portal's docs/arrows maps, auditing spec-to-test/code coherence, updating map references or status, or restructuring mapped segments.
+description: Use when orienting through Digital Fortress's docs/arrows maps, auditing spec-to-test/code coherence, updating map references or status, or restructuring mapped segments.
 ---
 
-# Portal Arrow Maintenance
+# Digital Fortress Arrow Maintenance
 
 This project skill adapts the arrow-maintenance workflow from Linked-Intent
 Development (LID) v1.4.7 for GitHub Copilot. It is not the upstream plugin and
@@ -51,7 +51,7 @@ those changes atomically and check for stale IDs repository-wide.
 
 The upstream `/map-codebase` flow is a Claude Code plugin command. Copilot
 does not invoke that command or reproduce its automatic stops. If asked to
-remap or expand Portal's scope, follow the manual sweep, lens, granularity,
+remap or expand Digital Fortress's scope, follow the manual sweep, lens, granularity,
 reconciliation, generation, and verification phases in
 `docs/lid/workflow.md`. Inspect every in-scope file and record evidence before
 proposing boundaries. Do not generate new map artifacts for changed boundaries

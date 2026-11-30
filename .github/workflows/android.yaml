@@ -43,7 +43,7 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: Portal.Client/package-lock.json
+          cache-dependency-path: DigitalFortress.Client/package-lock.json
 
       - uses: actions/setup-java@v5
         with:
@@ -63,7 +63,7 @@ jobs:
           rustup target add x86_64-linux-android
 
       - name: Install client dependencies
-        run: npm ci --prefix Portal.Client
+        run: npm ci --prefix DigitalFortress.Client
 
       - name: Install Android UI automation
         run: |
@@ -71,7 +71,7 @@ jobs:
           appium driver install uiautomator2@10.4.0
 
       - name: Build x86_64 debug APK
-        working-directory: Portal.Client
+        working-directory: DigitalFortress.Client
         run: |
           npm run tauri -- android init --ci --skip-targets-install
           cp -R src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
@@ -80,8 +80,8 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4.6.2
         with:
-          name: portal-client-android-x86_64-debug-apk
-          path: Portal.Client/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          name: digital-fortress-client-android-x86_64-debug-apk
+          path: DigitalFortress.Client/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
 
       - name: Enable KVM
@@ -98,16 +98,16 @@ jobs:
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            bash Portal.Client/scripts/android-smoke.sh install
-            bash Portal.Client/scripts/android-smoke.sh smoke
-            bash Portal.Client/scripts/android-smoke.sh ui
+            bash DigitalFortress.Client/scripts/android-smoke.sh install
+            bash DigitalFortress.Client/scripts/android-smoke.sh smoke
+            bash DigitalFortress.Client/scripts/android-smoke.sh ui
 
       - name: Upload Android smoke-test evidence
         if: always()
         uses: actions/upload-artifact@v4.6.2
         with:
-          name: portal-client-android-x86_64-ui-smoke
-          path: Portal.Client/artifacts/
+          name: digital-fortress-client-android-x86_64-ui-smoke
+          path: DigitalFortress.Client/artifacts/
           if-no-files-found: warn
 
   # @spec DELIVERY-026
