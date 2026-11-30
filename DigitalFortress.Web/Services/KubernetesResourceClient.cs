@@ -10,13 +10,11 @@ public enum KubernetesResourceKind
 {
     DigitalFortressSite,
     ConfigMap,
-    Deployment,
-    StatefulSet,
-    ReplicaSet
+    Pod
 }
 
 /// <summary>
-/// Identifies one list/watch subscription: the cluster-wide site collection or one named namespaced dependency.
+/// Identifies a site, named ConfigMap, or label-selected pod list/watch subscription.
 /// </summary>
 public readonly record struct KubernetesResourceKey(KubernetesResourceKind Kind, string? Namespace = null, string? Name = null)
 {
@@ -85,15 +83,17 @@ public sealed class KubernetesResourceClient : IKubernetesResourceClient
                 await kubernetes.CoreV1.ListNamespacedConfigMapAsync(
                     key.Namespace, continueParameter: continueToken, fieldSelector: FieldSelector(key),
                     limit: PageSize, cancellationToken: cancellationToken))).RootElement,
-            _ => await kubernetes.CustomObjects.ListNamespacedCustomObjectAsync<JsonElement>(
-                "apps", "v1", key.Namespace, WorkloadPlural(key.Kind),
-                continueParameter: continueToken, fieldSelector: FieldSelector(key),
-                limit: PageSize, cancellationToken: cancellationToken)
+            KubernetesResourceKind.Pod => JsonDocument.Parse(KubernetesJson.Serialize(
+                await kubernetes.CoreV1.ListNamespacedPodAsync(
+                    key.Namespace, continueParameter: continueToken, labelSelector: key.Name,
+                    limit: PageSize, cancellationToken: cancellationToken))).RootElement,
+            _ => throw new ArgumentOutOfRangeException(nameof(key), key, null)
         };
 
         if (list.ValueKind != JsonValueKind.Object ||
             !list.TryGetProperty("items", out var items) ||
-            items.ValueKind is not (JsonValueKind.Array or JsonValueKind.Null))
+            items.ValueKind is not (JsonValueKind.Array or JsonValueKind.Null) ||
+            key.Kind == KubernetesResourceKind.Pod && items.ValueKind != JsonValueKind.Array)
         {
             throw new InvalidDataException($"Kubernetes returned an invalid {key.Kind} list.");
         }
@@ -134,11 +134,13 @@ public sealed class KubernetesResourceClient : IKubernetesResourceClient
                         resourceVersion: resourceVersion, timeoutSeconds: timeoutSeconds, watch: true,
                         cancellationToken: cancellationToken)
                     .WatchAsync<JsonElement, k8s.Models.V1ConfigMapList>(OnError, cancellationToken),
-                _ => kubernetes.CustomObjects.ListNamespacedCustomObjectWithHttpMessagesAsync<object>(
-                        "apps", "v1", key.Namespace, WorkloadPlural(key.Kind), allowWatchBookmarks: true,
-                        fieldSelector: FieldSelector(key), resourceVersion: resourceVersion,
-                        timeoutSeconds: timeoutSeconds, watch: true, cancellationToken: cancellationToken)
-                    .WatchAsync<JsonElement, object>(OnError, cancellationToken)
+                KubernetesResourceKind.Pod =>
+                    kubernetes.CoreV1.ListNamespacedPodWithHttpMessagesAsync(
+                        key.Namespace, allowWatchBookmarks: true, labelSelector: key.Name,
+                        resourceVersion: resourceVersion, timeoutSeconds: timeoutSeconds, watch: true,
+                        cancellationToken: cancellationToken)
+                    .WatchAsync<JsonElement, k8s.Models.V1PodList>(OnError, cancellationToken),
+                _ => throw new ArgumentOutOfRangeException(nameof(key), key, null)
             };
         }
         catch (HttpOperationException exception) when (exception.Response?.StatusCode == HttpStatusCode.Gone)
@@ -190,14 +192,6 @@ public sealed class KubernetesResourceClient : IKubernetesResourceClient
             return _kubernetes ??= _kubernetesFactory();
         }
     }
-
-    private static string WorkloadPlural(KubernetesResourceKind kind) => kind switch
-    {
-        KubernetesResourceKind.Deployment => "deployments",
-        KubernetesResourceKind.StatefulSet => "statefulsets",
-        KubernetesResourceKind.ReplicaSet => "replicasets",
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
-    };
 
     private static string? GetString(JsonElement element, string property) =>
         element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String

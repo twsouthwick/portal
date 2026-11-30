@@ -144,9 +144,9 @@ rules:
   - apiGroups: [""]
     resources: ["configmaps"]
     verbs: ["get", "list", "watch"]
-  - apiGroups: ["apps"]
-    resources: ["deployments", "statefulsets", "replicasets"]
-    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list", "watch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -588,7 +588,7 @@ If you keep it:
 | Destination | When | Notes |
 |---|---|---|
 | OIDC authority (`/.well-known/openid-configuration`, JWKS, token endpoint) | First sign-in and periodically after | The pod itself must resolve the authority URL and trust its TLS certificate. If Authelia is in the same cluster, the public hostname must resolve from inside it. For a private CA, mount the CA bundle and set `SSL_CERT_FILE` or `SSL_CERT_DIR`. |
-| Kubernetes API (`kubernetes.default.svc`) | Provider enabled | `list` DigitalFortressSites; `get` referenced workloads and available sites' ConfigMaps on catalog loads |
+| Kubernetes API (`kubernetes.default.svc`) | Provider enabled | `list` and `watch` DigitalFortressSites, selected pods, and referenced ConfigMaps |
 | OTLP endpoint | `OTEL_EXPORTER_OTLP_ENDPOINT` set | Optional telemetry |
 
 If the authority cannot be reached, unauthenticated requests return `500`
@@ -611,7 +611,7 @@ reachable and `500` when it is not. For rollout checks:
 ## Cross-namespace DigitalFortressSites
 
 Digital Fortress discovers `DigitalFortressSite` resources across **all** namespaces. It uses
-the cluster-wide list API; there is no watch or namespace filter to configure.
+the cluster-wide list/watch API; there is no namespace filter to configure.
 `DIGITAL_FORTRESS_KUBERNETES_NAMESPACE` no longer limits discovery. Resources can be
 placed alongside their applications.
 
@@ -620,30 +620,31 @@ the entire cluster, not just the previously configured namespace. Additional
 sites become visible, and duplicates or errors in any namespace can break the
 catalog. The service account also needs the cluster-wide permissions below.
 
-- **Minimum RBAC:** cluster-wide `list` on `digitalfortresssites.digitalfortress.swick.app`,
-  plus `get` on referenced `configmaps` and linked `apps` deployments,
-  statefulsets, or replicasets in each resource's namespace. The
+- **Minimum RBAC:** cluster-wide `list` and `watch` on `digitalfortresssites.digitalfortress.swick.app`,
+  plus `list` and `watch` on referenced `configmaps` and selected `pods` in each
+  resource's namespace. The
   chart grants these permissions cluster-wide; see
   [CRD and RBAC](#crd-and-rbac-without-helm) for a narrower ConfigMap option.
-  Digital Fortress does not use `watch` or `get` on DigitalFortressSites.
+  Digital Fortress does not use `get` on DigitalFortressSites.
 - **`contentRef`** resolves in the `DigitalFortressSite`'s own namespace, not Digital Fortress's
   namespace. Missing resource namespace metadata is an error.
-- **`workloadRef`** optionally links an `apps/v1` Deployment, StatefulSet, or
-  ReplicaSet by `kind` and `name` in the DigitalFortressSite's namespace. Zero desired
-  replicas or a missing workload hides the site from catalog and client
-  manifest, and makes content lookup return 404. Readiness is not checked.
-  Missing workloads log warnings; other API failures remain errors. Update
-  CRD and RBAC before using this feature; see the
-  [workload example](../chart/README.md#workload-references).
+- **`podSelector.matchLabels`** optionally selects pods in the DigitalFortressSite's
+  namespace. At least one Running, Ready, non-terminating pod makes the site
+  available. Otherwise it remains visible as Offline with launches disabled;
+  guides and authorized static content remain accessible. Web and native users
+  can enable Hide offline apps (off initially, remembered locally). API failures
+  remain errors, not an offline status. This replaces `workloadRef`, which is
+  explicitly rejected until migrated. Update CRD, RBAC, app, and resources
+  together; see the [pod-selector example](../chart/README.md#pod-selectors).
 - **Duplicate IDs:** two `DigitalFortressSite` resources with the same `spec.id`,
   case-insensitive, fail the whole catalog, including when they are in
-  different namespaces, one is hidden by workload status, or a file entry
+  different namespaces, one is offline, or a file entry
   overrides that ID.
 - **Errors:** API, permission, configuration, and validation errors fail the
   catalog request rather than being skipped (see
   [Failure behavior](#failure-behavior-when-site_path-is-set)).
 - **Change visibility:** a background watcher keeps an in-memory snapshot of
-  all resources, linked workloads, and available sites' referenced ConfigMaps.
+  all resources, selected pods, and referenced ConfigMaps.
   Catalog loads and content requests read that snapshot rather than the API.
   Changes appear live, without a restart: open web pages re-render, and
   signed-in native clients are notified over `/api/manifest/changes` and
@@ -770,8 +771,8 @@ Field mapping and differences:
 3. **Shadow each site.** For one site, apply its ConfigMap and a `DigitalFortressSite`
    in the application's namespace with the **same `id`**. Check it with
    `kubectl apply --dry-run=server -f site.yaml` first. Because the file entry
-   wins, users see no change. However, Digital Fortress now lists and validates the
-   resource on every load, so reload the Digital Fortress and confirm the catalog still
+   wins, users see no change. However, Digital Fortress watches and validates the
+   resource, so confirm the catalog still
    renders. A duplicate ID, schema problem, or missing ConfigMap or key breaks
    the catalog immediately. Before removing the file entry, verify the
    Kubernetes version using a separate, access-restricted staging Digital Fortress

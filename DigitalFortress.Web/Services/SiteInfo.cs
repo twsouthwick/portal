@@ -105,4 +105,7 @@ public record SiteInfo
     public bool IsPrivate { get; init; }
 
     public bool IsInternal { get; init; }
+
+    // @spec SITE-037
+    public bool IsAvailable { get; init; } = true;
 }

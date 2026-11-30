@@ -28,10 +28,15 @@ server and native-client artifacts.
 DigitalFortressSite resources across all namespaces. ConfigMap content stays in the
 referencing resource's namespace; Helm supplies cluster-wide read permissions.
 
-**Owner-approved workload-linked catalog:** A DigitalFortressSite can optionally
-reference a Deployment, StatefulSet, or ReplicaSet in its own namespace. The
-Kubernetes provider excludes the site when the workload is missing or its
-desired replica count is zero; Helm supplies the additional read permissions.
+**Owner-approved pod-linked catalog (2026-11-30):** A DigitalFortressSite can
+optionally select pods by labels in its own namespace. The Kubernetes provider
+marks the site available only when at least one matching pod is Running, Ready,
+and not terminating. Offline sites remain in the catalog and authorized content
+stays accessible. Web and native clients show muted offline cards, disable
+launches, and offer a locally remembered Hide offline apps toggle, off initially,
+in a theme-matched toolbar above the catalog.
+This replaces workload references and desired-replica checks; Helm supplies pod
+list and watch permissions instead of workload reads.
 
 The standalone Tauri client confirms an untrusted Digital Fortress origin, authenticates
 through the system browser using a public OIDC client, and consumes the
@@ -45,7 +50,7 @@ or Kubernetes resources directly.
 The owner selected a .NET `BackgroundService` that watches Kubernetes
 resources, retains an in-memory snapshot, and exposes changes through
 `IChangeToken`. The agreed scope includes site resources, referenced
-ConfigMaps and workloads, live updates for web and native clients, and
+ConfigMaps and selected pods, live updates for web and native clients, and
 fail-closed behavior when Kubernetes synchronization fails.
 
 The approved design replaces request-time Kubernetes reads with complete,
@@ -94,6 +99,12 @@ sites. Version footers remain visible outside scrolling content on every
 screen, with mobile safe-area spacing. Existing authorization and launch
 behavior are unchanged. The digital-fortress-experience and native-client LLDs own the
 navigation and layout details.
+
+**Owner-selected theme direction (2026-11-30):** The native client aligns its
+surfaces and controls with the web Digital Fortress's Fluent styling while
+retaining system light/dark selection and colored categories. It uses the
+shared concentric-walls mark introduced on main.
+The native-client LLD owns the presentation details.
 
 - **Digital Fortress users** need to find and open the sites available to their identity,
   browser, and device.

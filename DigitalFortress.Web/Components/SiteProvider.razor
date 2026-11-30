@@ -4,7 +4,7 @@
 
 @implements IDisposable
 
-@* @spec UX-017 *@
+@* @spec UX-020 *@
 @if (_unavailable)
 {
     <div class="site-provider-status" role="alert" data-catalog-state="unavailable">
@@ -59,7 +59,7 @@ else
     [Inject]
     public ILogger<SiteProvider> Logger { get; set; } = null!;
 
-    // @spec UX-015
+    // @spec UX-018
     protected override void OnInitialized()
     {
         _subscription = ChangeToken.OnChange(
@@ -88,7 +88,7 @@ else
         }
     }
 
-    // @spec UX-015 UX-016 UX-017
+    // @spec UX-018 UX-019 UX-020
     private async Task RefreshAsync()
     {
         if (_disposed || _browserInfo is not { } browserInfo)

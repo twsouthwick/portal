@@ -135,7 +135,9 @@ public sealed class DigitalFortressProviderRegistrationTests
             using var customHost = customBuilder.Build();
             await customHost.StartAsync();
             var customDetails = await WaitForCatalogAsync(customHost.Services.GetRequiredService<IDigitalFortressProvider>());
-            Assert.Equal("File shared", Assert.Single(customDetails.Sites).Name);
+            Assert.Collection(customDetails.Sites,
+                site => { Assert.Equal("File shared", site.Name); Assert.True(site.IsAvailable); },
+                site => { Assert.Equal("Cluster", site.Name); Assert.False(site.IsAvailable); });
             Assert.Equal(2, statusProvider.Calls);
             await customHost.StopAsync();
             await host.StopAsync();

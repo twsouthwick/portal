@@ -44,7 +44,13 @@ pub struct Site {
     pub is_internal: bool,
     #[serde(default)]
     pub is_private: bool,
+    #[serde(default = "available_by_default")]
+    pub is_available: bool,
     pub apps: Vec<SiteApp>,
+}
+
+fn available_by_default() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,7 +63,7 @@ pub struct SiteApp {
 }
 
 impl Manifest {
-    /// @spec CLIENT-019 CLIENT-059
+    /// @spec CLIENT-019 CLIENT-059 CLIENT-075
     pub fn parse(body: &[u8]) -> Result<Self, String> {
         let manifest: Manifest =
             serde_json::from_slice(body).map_err(|error| format!("Invalid manifest: {error}"))?;
@@ -171,6 +177,22 @@ mod tests {
         assert!(manifest.sites[0].is_internal);
         let json = serde_json::to_string(&manifest).unwrap();
         assert!(!json.contains("extra"));
+    }
+
+    // @spec CLIENT-075
+    #[test]
+    fn preserves_availability_in_cache_and_defaults_older_manifests_to_available() {
+        let older = Manifest::parse(SAMPLE.as_bytes()).unwrap();
+        assert_eq!(serde_json::to_value(older).unwrap()["sites"][0]["isAvailable"], true);
+        let mut document: serde_json::Value = serde_json::from_str(SAMPLE).unwrap();
+        document["sites"][0]["isAvailable"] = serde_json::json!(false);
+        let manifest = Manifest::parse(&serde_json::to_vec(&document).unwrap()).unwrap();
+        let cached = serde_json::to_vec(&manifest).unwrap();
+        assert_eq!(serde_json::to_value(Manifest::parse(&cached).unwrap()).unwrap()["sites"][0]["isAvailable"], false);
+        for invalid in [serde_json::json!(null), serde_json::json!("false"), serde_json::json!(0)] {
+            document["sites"][0]["isAvailable"] = invalid;
+            assert!(Manifest::parse(&serde_json::to_vec(&document).unwrap()).is_err());
+        }
     }
 
     // @spec CLIENT-019

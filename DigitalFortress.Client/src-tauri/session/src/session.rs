@@ -135,7 +135,7 @@ impl SessionManager {
 
     /// Hides and removes the account's manifest after confirmed server unavailability.
     /// If the encrypted file cannot be removed, rotating the cache key makes it unreadable.
-    /// @spec CLIENT-075
+    /// @spec CLIENT-082
     fn invalidate_active(&self, active: &mut Active) -> SessionView {
         active.cached_manifest = None;
         active.invalidated = true;
@@ -159,7 +159,7 @@ impl SessionManager {
     }
 
     /// The active session generation for `origin`, used to guard live updates.
-    /// @spec CLIENT-074
+    /// @spec CLIENT-081
     pub async fn live_generation(&self, origin: &DigitalFortressOrigin) -> Option<u64> {
         let mut state = self.state.lock().await;
         self.load(&mut state);
@@ -173,7 +173,7 @@ impl SessionManager {
     }
 
     /// Refreshes only while `generation` is still the active session.
-    /// @spec CLIENT-072 CLIENT-074
+    /// @spec CLIENT-079 CLIENT-081
     pub async fn refresh_if_current(&self, origin: &DigitalFortressOrigin, generation: u64) -> Option<SessionView> {
         let mut state = self.state.lock().await;
         self.load(&mut state);
@@ -184,7 +184,7 @@ impl SessionManager {
     }
 
     /// Applies a server `unavailable` notification only while `generation` is current.
-    /// @spec CLIENT-074 CLIENT-075
+    /// @spec CLIENT-081 CLIENT-082
     pub async fn invalidate_if_current(&self, origin: &DigitalFortressOrigin, generation: u64) -> Option<SessionView> {
         let mut state = self.state.lock().await;
         self.load(&mut state);
@@ -196,7 +196,7 @@ impl SessionManager {
     }
 
     /// Obtains a token for the live stream; the state lock is held only for this call.
-    /// @spec CLIENT-071 CLIENT-073
+    /// @spec CLIENT-078 CLIENT-080
     pub(crate) async fn live_token(
         &self,
         origin: &DigitalFortressOrigin,
@@ -321,7 +321,7 @@ impl SessionManager {
         self.refresh_locked(&mut state, origin).await
     }
 
-    /// @spec CLIENT-016 CLIENT-018 CLIENT-019 CLIENT-020 CLIENT-047 CLIENT-075
+    /// @spec CLIENT-016 CLIENT-018 CLIENT-019 CLIENT-020 CLIENT-047 CLIENT-082
     async fn refresh_locked(&self, state: &mut State, origin: &DigitalFortressOrigin) -> SessionView {
         let Some(active) = state.active.as_ref() else {
             return Self::signed_out(None);
@@ -560,6 +560,9 @@ impl SessionManager {
         }
         let manifest = self.read(active)?;
         let site = manifest.manifest.sites.iter().find(|site| site.id == site_id)?;
+        if !site.is_available {
+            return None;
+        }
         let site_url_string = site.url.as_deref()?.trim();
         if !site_url_string.get(..8).is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://")) {
             return None;
@@ -787,6 +790,25 @@ mod tests {
         assert!(manager.embedded_site(&other_origin, "media").await.is_none());
     }
 
+    // @spec CLIENT-075 CLIENT-076
+    #[tokio::test]
+    async fn offline_sites_remain_cached_but_cannot_open_embedded() {
+        let idp = mock_idp().await;
+        let digital_fortress = digital_fortress(&idp, vec![]).await;
+        let mut manifest: serde_json::Value = serde_json::from_str(MANIFEST).unwrap();
+        manifest["sites"][0]["isAvailable"] = serde_json::json!(false);
+        *digital_fortress.manifest.lock().unwrap() = manifest.to_string();
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(MemoryCredentialStore::default());
+        let session = manager(dir.path(), store.clone());
+        let origin = digital_fortress.server.origin();
+        let view = sign_in(&session, &origin).await;
+        assert_eq!(view.manifest.unwrap().sites[0].id, "media");
+        assert!(session.embedded_site(&origin, "media").await.is_none());
+        let restored = manager(dir.path(), store);
+        assert!(restored.embedded_site(&origin, "media").await.is_none());
+    }
+
     // @spec CLIENT-018 CLIENT-019
     #[tokio::test]
     async fn restart_shows_cache_then_revalidates_with_etag() {
@@ -933,7 +955,7 @@ mod tests {
         }
     }
 
-    // @spec CLIENT-071 CLIENT-072 CLIENT-073 CLIENT-075
+    // @spec CLIENT-078 CLIENT-079 CLIENT-080 CLIENT-082
     #[tokio::test]
     async fn live_updates_refresh_on_changes_and_invalidate_on_unavailable() {
         use crate::live::{LiveConnection, LiveUpdate, live_client, run_live_updates};
@@ -988,7 +1010,7 @@ mod tests {
         assert!(store.load().unwrap().is_some());
     }
 
-    // @spec CLIENT-072 CLIENT-075
+    // @spec CLIENT-079 CLIENT-082
     #[tokio::test]
     async fn unavailable_event_is_not_coalesced_away_by_following_changed_event() {
         use crate::live::{LiveUpdate, live_client, run_live_updates};
@@ -1035,7 +1057,7 @@ mod tests {
         assert!(store.load().unwrap().is_some(), "unavailability retains credentials");
     }
 
-    // @spec CLIENT-074
+    // @spec CLIENT-081
     #[tokio::test]
     async fn live_updates_stop_and_reject_events_after_sign_out() {
         let idp = mock_idp().await;

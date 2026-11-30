@@ -5,12 +5,14 @@ launch behavior in the web Digital Fortress.
 
 ## Status
 
-**MAPPED** — first reconstructed 2026-11-27. Seventeen EARS requirements describe
+**MAPPED** — first reconstructed 2026-11-27. Nineteen EARS requirements describe
 current UI behavior, including the version footer (UX-012); several have no direct component or browser tests.
 The owner approved category-first browsing and always-visible footers on
 2026-11-28; updated UX-012 and new UX-013 are implemented.
-The owner approved live catalog presentation on 2026-11-30; UX-015–017 are
+The owner approved live catalog presentation on 2026-11-30; UX-018–020 are
 implemented in `SiteProvider.razor` with renderer tests.
+Owner-approved offline cards and the persisted, default-off Hide offline apps
+switch (UX-015–016) are implemented with rendering and event regressions.
 
 ## References
 
@@ -21,14 +23,16 @@ implemented in `SiteProvider.razor` with renderer tests.
 - `docs/intent/digital-fortress-experience/digital-fortress-experience-design.md`
 
 ### EARS
-- `docs/intent/digital-fortress-experience/digital-fortress-experience-specs.md` — 17 specs
+- `docs/intent/digital-fortress-experience/digital-fortress-experience-specs.md` — 19 specs
 
 ### Tests
 - `DigitalFortress.Web.Tests/DigitalFortressExperienceTests.cs` — static component rendering
   regression for card height and heading markup (UX-009, UX-011), version
   metadata stripping, the signed-out version footer (UX-012), and category
-  rendering, selection/Back, and filtered membership events (UX-013), the brand mark
-  component and anonymously served icon/manifest assets (UX-014).
+  rendering, selection/Back, and filtered membership events (UX-013), the brand
+  mark and anonymously served icon/manifest assets (UX-014), and offline cards,
+  card and usage-modal launch controls, toolbar placement, and filter
+  persistence and restoration (UX-015–016).
 - No browser automation tests cover viewport sizing or computed layout.
 - Related server test: `DigitalFortress.Web.Tests/AuthenticationTests.cs`
 
@@ -57,7 +61,8 @@ abstraction; TypeScript launch, detection, and storage modules.
 | Version footer | UX-012 | 1 | 0 | Browser geometry checked; main-layout rendering, automated viewport, and device safe-area coverage remain missing |
 | Brand mark and icons | UX-014 | 1 | 0 | Component render and HTTP asset tests (link tags, SVG identity with client source, PNG sizes, manifest); main-layout header mark and device home-screen rendering not verified |
 | Category-first navigation | UX-013 | 1 | 0 | Rendering and event regressions cover categories, counts, selection/Back, and filtered membership; actual browser focus verification remains pending |
-| Live catalog presentation | UX-015, UX-016, UX-017 | 3 | 0 | Renderer tests cover live update, role reapplication, navigation retention, and unavailable/recovery states; real browser circuits unverified |
+| Live catalog presentation | UX-018, UX-019, UX-020 | 3 | 0 | Renderer tests cover live update, role reapplication, navigation retention, and unavailable/recovery states; real browser circuits unverified |
+| Offline cards and persisted filtering | UX-015, UX-016 | 2 | 0 | Rendering and event regressions and local browser layout checks pass; physical keyboard focus remains unverified |
 
 **Traceability:** Layout entry points cite UX-009–011; the component rendering
 test cites UX-009 and UX-011. `VersionFooter.razor` and
@@ -67,8 +72,16 @@ view selector, category component, and rendering/event tests. UX-014 is
 cited by `App.razor`, `MainLayout.razor`, `BrandMark.razor`, and
 `DigitalFortressExperienceTests.cs`.
 UX-001–008 still lack direct UI test citations.
+Site-card, usage-modal, and search entry points and rendering/event regressions
+cite UX-015–016.
 Computed layout was checked using a temporary browser preview, not automated
 viewport tests; the segment has not been audited.
+
+For UX-016, a temporary local host using sample sites and test authentication
+showed the actual web component at desktop and 320 CSS-pixel widths without
+horizontal overflow. Browser checks exercised filtering, local storage, switch
+thumb positions, and simulated Space-key events. Physical keyboard focus remains
+unverified, so UX-016 remains `[ ]`.
 
 The always-visible footer was checked at 320×640 and 800×600 using the actual
 signed-out page and the main shell's scoped CSS with synthetic long content,
@@ -86,6 +99,9 @@ not persisted viewport automation or native safe-area verification.
 4. Fluent UI v5 cards require explicit row filling; header height is automatic,
    and category/site headings use the supported text component. The repair
    preserves grid breakpoints and its 24px gap.
+5. Offline cards stay visible with muted styling and an Offline label. Launch
+   actions are disabled while guides remain available. Hide offline apps is
+   applied with search before category/frequency views and remembered locally.
 
 ## Work Required
 

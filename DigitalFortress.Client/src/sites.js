@@ -32,9 +32,9 @@ export function iconClass(icon) {
   return /^bi-[a-z0-9-]+$/.test(token ?? '') ? `bi ${token}` : 'bi bi-globe';
 }
 
-/** @spec CLIENT-042 */
+/** @spec CLIENT-042 CLIENT-076 */
 export function badges(site) {
-  return [site.isPrivate && 'Private', site.isInternal && 'Internal'].filter(Boolean);
+  return [site.isAvailable === false && 'Offline', site.isPrivate && 'Private', site.isInternal && 'Internal'].filter(Boolean);
 }
 
 function scheme(url) {
@@ -106,7 +106,7 @@ function baseStatus(view, now) {
   }
 }
 
-/** @spec CLIENT-040 CLIENT-073 CLIENT-075 */
+/** @spec CLIENT-040 CLIENT-080 CLIENT-082 */
 export function statusLine(view, now = Math.floor(Date.now() / 1000), connection = null) {
   const line = baseStatus(view, now);
   if (connection === 'reconnecting' && line.text && view.status !== 'refreshing') {

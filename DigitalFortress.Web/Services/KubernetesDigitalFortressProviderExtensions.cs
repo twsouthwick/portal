@@ -27,7 +27,7 @@ public static class KubernetesDigitalFortressProviderExtensions
             provider.GetRequiredService<KubernetesCatalogSnapshotStore>(),
             provider.GetRequiredService<IKubernetesResourceClient>(),
             provider.GetService<ISiteStatusProvider<KubernetesDigitalFortressSiteResource>>() ??
-                new KubernetesSiteStatusProvider(provider.GetRequiredService<ILogger<KubernetesSiteStatusProvider>>()),
+                new KubernetesSiteStatusProvider(),
             provider.GetRequiredService<ILogger<KubernetesCatalogWatcher>>(),
             provider.GetRequiredService<KubernetesCatalogWatcherOptions>()));
         services.AddHostedService(provider => provider.GetRequiredService<KubernetesCatalogWatcher>());

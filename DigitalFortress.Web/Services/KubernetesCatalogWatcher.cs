@@ -15,7 +15,7 @@ public sealed class KubernetesCatalogWatcherOptions
 }
 
 /// <summary>
-/// Keeps the Kubernetes catalog snapshot synchronized by listing and watching sites and their named dependencies.
+/// Keeps the catalog synchronized by listing and watching sites, selected pods, and referenced ConfigMaps.
 /// </summary>
 // @spec SITE-030 SITE-031 SITE-032 SITE-033
 public sealed class KubernetesCatalogWatcher(
@@ -30,7 +30,7 @@ public sealed class KubernetesCatalogWatcher(
     private readonly ILogger _logger = logger ?? NullLogger<KubernetesCatalogWatcher>.Instance;
     private readonly KubernetesCatalogWatcherOptions _options = options ?? new();
     private readonly ISiteStatusProvider<KubernetesDigitalFortressSiteResource> _statusProvider =
-        statusProvider ?? new KubernetesSiteStatusProvider(logger);
+        statusProvider ?? new KubernetesSiteStatusProvider();
     private readonly Channel<Signal> _signals = Channel.CreateBounded<Signal>(
         new BoundedChannelOptions(1024) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
     private readonly Dictionary<KubernetesResourceKey, Subscription> _subscriptions = [];
@@ -299,40 +299,35 @@ public sealed class KubernetesCatalogWatcher(
                 resources.Add((resource, item));
             }
 
-            var workloadKeys = resources
-                .Where(site => site.Resource.Spec!.WorkloadRef is not null)
-                .ToDictionary(site => site.Resource, site => KubernetesSiteStatusProvider.GetWorkloadKey(site.Resource));
-            foreach (var kind in WorkloadKinds)
-            {
-                Retain(kind, workloadKeys.Values.Where(key => key.Kind == kind).ToHashSet());
-            }
-            if (!DependenciesReady(workloadKeys.Values))
+            var podKeys = resources
+                .Where(site => site.Resource.Spec!.PodSelector is not null)
+                .ToDictionary(site => site.Resource, site => KubernetesSiteStatusProvider.GetPodKey(site.Resource));
+            Retain(KubernetesResourceKind.Pod, podKeys.Values.ToHashSet());
+            if (!DependenciesReady(podKeys.Values))
             {
                 PublishSynchronizing();
                 return;
             }
 
-            var available = new List<(KubernetesDigitalFortressSiteResource Resource, JsonElement Raw)>();
+            var evaluated = new List<(KubernetesDigitalFortressSiteResource Resource, JsonElement Raw, bool Available)>();
             foreach (var site in resources)
             {
                 var resource = site.Resource;
-                if (workloadKeys.TryGetValue(resource, out var workloadKey))
+                if (podKeys.TryGetValue(resource, out var podKey))
                 {
                     resource = new KubernetesDigitalFortressSiteResource
                     {
                         Metadata = resource.Metadata,
                         Spec = resource.Spec,
-                        Workload = new KubernetesWorkloadObservation(FindNamed(_subscriptions[workloadKey]))
+                        Pods = new KubernetesPodObservation(_subscriptions[podKey].Items.Values.ToArray())
                     };
                 }
 
-                if (await _statusProvider.GetSiteStatusAsync(resource, cancellationToken) == SiteStatus.Available)
-                {
-                    available.Add((resource, site.Raw));
-                }
+                var available = await _statusProvider.GetSiteStatusAsync(resource, cancellationToken) == SiteStatus.Available;
+                evaluated.Add((resource, site.Raw, available));
             }
 
-            var contentKeys = available
+            var contentKeys = evaluated
                 .Where(site => site.Resource.Spec!.ContentRef is not null)
                 .ToDictionary(site => site.Resource, site => KubernetesDigitalFortressProvider.GetContentKey(site.Resource));
             Retain(KubernetesResourceKind.ConfigMap, contentKeys.Values.ToHashSet());
@@ -342,17 +337,17 @@ public sealed class KubernetesCatalogWatcher(
                 return;
             }
 
-            var siteInfos = new List<SiteInfo>(available.Count);
+            var siteInfos = new List<SiteInfo>(evaluated.Count);
             var fingerprint = new StringBuilder();
-            foreach (var (resource, raw) in available)
+            foreach (var (resource, raw, available) in evaluated)
             {
                 JsonElement? configMap = contentKeys.TryGetValue(resource, out var contentKey)
                     ? FindNamed(_subscriptions[contentKey])
                     : null;
-                siteInfos.Add(KubernetesDigitalFortressProvider.BuildSiteInfo(resource, configMap, _logger));
+                siteInfos.Add(KubernetesDigitalFortressProvider.BuildSiteInfo(resource, configMap, _logger) with { IsAvailable = available });
                 fingerprint.Append(resource.Metadata?.NamespaceProperty).Append('\n')
                     .Append(raw.TryGetProperty("spec", out var spec) ? spec.GetRawText() : string.Empty).Append('\n')
-                    .Append(configMap?.GetRawText()).Append('\n');
+                    .Append(configMap?.GetRawText()).Append('\n').Append(available).Append('\n');
             }
 
             var next = fingerprint.ToString();
@@ -415,9 +410,6 @@ public sealed class KubernetesCatalogWatcher(
             .Where(item => GetMetadataString(item, "name") == subscription.Key.Name)
             .Select(item => (JsonElement?)item)
             .FirstOrDefault();
-
-    private static readonly KubernetesResourceKind[] WorkloadKinds =
-        [KubernetesResourceKind.Deployment, KubernetesResourceKind.StatefulSet, KubernetesResourceKind.ReplicaSet];
 
     private static string GetItemKey(JsonElement item, int index)
     {

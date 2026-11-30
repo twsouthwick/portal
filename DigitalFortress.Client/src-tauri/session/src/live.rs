@@ -24,7 +24,7 @@ pub enum ChangeEvent {
 pub struct StreamTooLarge;
 
 /// Incremental, bounded `text/event-stream` parser for catalog notifications.
-/// @spec CLIENT-072
+/// @spec CLIENT-079
 #[derive(Default)]
 pub struct SseParser {
     line: Vec<u8>,
@@ -239,7 +239,7 @@ async fn listen(
 
 /// Maintains the account's live subscription until the session generation changes
 /// or sign-in is required. Callers cancel it by dropping or aborting the future.
-/// @spec CLIENT-071 CLIENT-072 CLIENT-073 CLIENT-074 CLIENT-075
+/// @spec CLIENT-078 CLIENT-079 CLIENT-080 CLIENT-081 CLIENT-082
 pub async fn run_live_updates(
     manager: &SessionManager,
     client: &Client,
@@ -308,7 +308,7 @@ pub async fn run_live_updates(
 mod tests {
     use super::*;
 
-    // @spec CLIENT-072
+    // @spec CLIENT-079
     #[test]
     fn parses_split_events_and_ignores_heartbeats_and_unknown_types() {
         let mut parser = SseParser::default();
@@ -322,7 +322,7 @@ mod tests {
         assert_eq!(parser.push(b"data: only\n\n").unwrap(), vec![]);
     }
 
-    // @spec CLIENT-072
+    // @spec CLIENT-079
     #[test]
     fn rejects_oversized_lines() {
         let mut parser = SseParser::default();

@@ -48,3 +48,22 @@
 .subsite-card-wrapper:hover .subsite-icon {
     transform: scale(1.1);
 }
+
+/* @spec UX-015 */
+.offline ::deep .subsite-card {
+    background: var(--neutral-layer-2);
+}
+
+.offline .subsite-icon {
+    filter: grayscale(1);
+    color: var(--neutral-foreground-rest);
+}
+
+.offline:hover {
+    transform: none;
+}
+
+.offline-label {
+    color: var(--neutral-foreground-rest);
+    font-weight: 600;
+}

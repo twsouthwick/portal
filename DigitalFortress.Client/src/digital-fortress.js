@@ -28,6 +28,9 @@ const headerSignin = $('header-signin');
 const signoutButton = $('signout-button');
 const siteGroups = $('site-groups');
 const detailsPanel = $('site-details');
+const hideOfflineSwitch = $('hide-offline-apps');
+const offlineFilterStatus = $('offline-filter-status');
+const HIDE_OFFLINE_KEY = 'hideOfflineApps';
 
 let platform = 'unknown';
 let view = null;
@@ -42,6 +45,7 @@ let homeNetwork = false;
 let networkTimer = null;
 let networkSequence = 0;
 let liveConnection = null;
+let hideOffline = false;
 
 /** Records a navigation step so platform back (Android's WebView `goBack`) returns to it. */
 function pushStep(step) {
@@ -135,8 +139,9 @@ function showBanner(message, { state = 'info', cancellable = false } = {}) {
   bannerCancel.hidden = !cancellable;
 }
 
-/** @spec CLIENT-046 */
-async function openExternal(url, kind) {
+/** @spec CLIENT-046 CLIENT-076 */
+async function openExternal(url, kind, site) {
+  if (site?.isAvailable === false) return;
   try {
     await invoke('open_external', { url, kind });
   } catch (error) {
@@ -144,8 +149,9 @@ async function openExternal(url, kind) {
   }
 }
 
-/** @spec CLIENT-050 */
+/** @spec CLIENT-050 CLIENT-076 */
 async function openSiteInApp(siteId) {
+  if (!view.manifest?.sites.some(site => site.id === siteId && site.isAvailable !== false)) return;
   try {
     await invoke('open_site_in_app', { siteId });
   } catch (error) {
@@ -168,10 +174,11 @@ function renderHeader() {
 }
 
 function visibleSites() {
-  return (view?.manifest?.sites ?? []).filter(site => !site.isInternal || homeNetwork);
+  return (view?.manifest?.sites ?? []).filter(site =>
+    (!site.isInternal || homeNetwork) && (!hideOffline || site.isAvailable !== false));
 }
 
-/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 CLIENT-075 CLIENT-076 */
+/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 CLIENT-076 CLIENT-077 */
 function renderGrid() {
   const manifest = view.manifest;
   const sites = visibleSites();
@@ -211,7 +218,7 @@ function renderGrid() {
         h('i', { class: 'bi bi-arrow-left', 'aria-hidden': 'true' }), 'Back to categories'),
       h('h2', { class: 'group-title' }, selected.category),
       h('ul', { class: 'site-grid', role: 'list' }, selected.sites.map(site => h('li', {},
-        h('button', { class: 'site-card', type: 'button', 'data-site-id': site.id, 'data-tone': tone, onclick: event => showDetails(site.id, event.currentTarget) },
+        h('button', { class: 'site-card', type: 'button', 'data-site-id': site.id, 'data-tone': tone, 'data-available': String(site.isAvailable !== false), onclick: event => showDetails(site.id, event.currentTarget) },
           h('span', { class: 'site-icon' }, icon(site)),
           h('span', { class: 'site-text' },
             h('span', { class: 'site-name' }, site.name),
@@ -260,10 +267,9 @@ function instructions(markdown) {
   return container;
 }
 
-/** @spec CLIENT-043 CLIENT-044 CLIENT-045 CLIENT-058 CLIENT-061 */
+/** @spec CLIENT-043 CLIENT-044 CLIENT-045 CLIENT-058 CLIENT-061 CLIENT-076 CLIENT-077 */
 function renderDetails() {
-  const site = view.manifest?.sites.find(candidate =>
-    candidate.id === openSiteId && (!candidate.isInternal || homeNetwork));
+  const site = visibleSites().find(candidate => candidate.id === openSiteId);
   if (!site) {
     openSiteId = null;
     detailsPanel.hidden = true;
@@ -282,11 +288,11 @@ function renderDetails() {
       site.description ? h('p', { class: 'details-description' }, site.description) : null,
       h('div', { class: 'details-actions' },
       isWebUrl(site.url)
-        ? h('button', { class: 'primary-button details-open', type: 'button', onclick: () => openExternal(site.url, 'web') },
+        ? h('button', { class: 'primary-button details-open', type: 'button', disabled: site.isAvailable === false, onclick: () => openExternal(site.url, 'web', site) },
           'Open site', h('i', { class: 'bi bi-box-arrow-up-right', 'aria-hidden': 'true' }))
         : null,
       isHttpsUrl(site.url)
-        ? h('button', { class: 'secondary-button details-open-in-app', type: 'button', onclick: () => openSiteInApp(site.id) },
+        ? h('button', { class: 'secondary-button details-open-in-app', type: 'button', disabled: site.isAvailable === false, onclick: () => openSiteInApp(site.id) },
           'Open in app', h('i', { class: 'bi bi-window', 'aria-hidden': 'true' }))
         : null),
       apps.length ? h('section', { class: 'details-section' },
@@ -294,7 +300,7 @@ function renderDetails() {
         h('ul', { class: 'app-list', role: 'list' }, apps.map(app => h('li', { class: 'app-row' },
           h('span', { class: 'app-name' }, app.name),
           h('span', { class: 'app-actions' },
-            app.launch ? h('button', { class: 'chip-button', type: 'button', onclick: () => openExternal(app.launch, 'app') }, 'Open') : null,
+            app.launch ? h('button', { class: 'chip-button', type: 'button', disabled: site.isAvailable === false, onclick: () => openExternal(app.launch, 'app', site) }, 'Open') : null,
             app.storeUrl ? h('button', { class: 'chip-button', type: 'button', onclick: () => openExternal(app.storeUrl, 'web') }, 'Get app') : null))))) : null,
       site.usageInstructions ? h('section', { class: 'details-section' },
         h('h3', {}, 'How to use'),
@@ -378,6 +384,7 @@ async function refresh() {
 
 /** @spec CLIENT-015 CLIENT-034 CLIENT-035 CLIENT-036 */
 async function signIn() {
+  if (signingIn) return;
   signingIn = true;
   render();
   showBanner('Finish signing in with your browser…', { state: 'info', cancellable: true });
@@ -411,11 +418,9 @@ async function signOut() {
   }
 }
 
-/** @spec CLIENT-018 CLIENT-067 CLIENT-068 CLIENT-069 */
-async function showDigitalFortress(origin) {
+/** @spec CLIENT-018 CLIENT-067 CLIENT-068 CLIENT-069 CLIENT-071 */
+async function showDigitalFortress(origin, { autoSignIn = false } = {}) {
   if (!invoke) return;
-  addressFromDigitalFortress = false;
-  discardSteps(0);
   stopNetworkChecks();
   bootstrapView.hidden = false;
   onboardingView.hidden = true;
@@ -428,10 +433,16 @@ async function showDigitalFortress(origin) {
   } catch (error) {
     setView({ status: 'signedOut', manifest: null, refreshedAt: null, warning: String(error) });
   }
+  addressFromDigitalFortress = false;
+  discardSteps(0);
   showBanner(view.warning, { state: 'warn' });
   render();
   bootstrapView.hidden = true;
   digitalFortressView.hidden = false;
+  if (autoSignIn) {
+    void signIn();
+    return;
+  }
   await startNetworkChecks();
   if (view.status !== 'signedOut') await refresh();
 }
@@ -440,6 +451,27 @@ signinButton.addEventListener('click', signIn);
 headerSignin.addEventListener('click', signIn);
 bannerCancel.addEventListener('click', () => invoke('cancel_sign_in'));
 refreshButton.addEventListener('click', refresh);
+/** @spec CLIENT-077 */
+hideOfflineSwitch.addEventListener('change', () => {
+  hideOffline = hideOfflineSwitch.checked;
+  try {
+    window.localStorage.setItem(HIDE_OFFLINE_KEY, JSON.stringify(hideOffline));
+    offlineFilterStatus.hidden = true;
+  } catch (error) {
+    offlineFilterStatus.textContent = `Could not remember Hide offline apps: ${String(error)}`;
+    offlineFilterStatus.hidden = false;
+  }
+  if (view) render();
+});
+try {
+  const saved = window.localStorage.getItem(HIDE_OFFLINE_KEY);
+  if (saved !== null && saved !== 'true' && saved !== 'false') throw new Error('Invalid Hide offline apps preference.');
+  hideOffline = saved === 'true';
+} catch (error) {
+  offlineFilterStatus.textContent = `Could not restore Hide offline apps: ${String(error)}`;
+  offlineFilterStatus.hidden = false;
+}
+hideOfflineSwitch.checked = hideOffline;
 signoutButton.addEventListener('click', signOut);
 changeAddress.addEventListener('click', () => {
   if (signingIn) return;
@@ -459,7 +491,7 @@ function closeAddress() {
   changeAddress.focus();
 }
 
-/** @spec CLIENT-049 */
+/** @spec CLIENT-028 CLIENT-049 CLIENT-072 */
 window.addEventListener('popstate', event => {
   if (ignoredPops > 0) {
     ignoredPops--;
@@ -467,7 +499,13 @@ window.addEventListener('popstate', event => {
   }
   const state = event.state;
   navDepth = state?.depth ?? 0;
-  if (addressFromDigitalFortress && state?.step !== 'address') closeAddress();
+  if (addressFromDigitalFortress && state?.step !== 'address') {
+    if (!window.digitalFortressOnboarding.leave()) {
+      pushStep('address');
+      return;
+    }
+    closeAddress();
+  }
   if (openSiteId !== null && (state?.siteId ?? null) === null) closeDetails();
   if (selectedCategory !== null && (state?.category ?? null) === null) closeCategory();
 });
@@ -481,7 +519,7 @@ document.addEventListener('keydown', event => {
 });
 
 /** Applies a host-pushed catalog view; navigation that is no longer valid is dropped by `render`.
- * @spec CLIENT-072 CLIENT-075 CLIENT-076 */
+ * @spec CLIENT-079 CLIENT-082 CLIENT-083 */
 function applyLiveView(next) {
   if (view === null || view.status === 'signedOut' || !next) return;
   setView(next);
@@ -491,7 +529,7 @@ function applyLiveView(next) {
   startNetworkChecks();
 }
 
-/** @spec CLIENT-073 */
+/** @spec CLIENT-080 */
 function applyLiveConnection(state) {
   liveConnection = state === 'stopped' ? null : state;
   if (view && !digitalFortressView.hidden && !sitesPanel.hidden) renderHeader();

@@ -27,14 +27,25 @@ production build cover the shared UI; Android-device startup remains unverified.
 The owner approved an embedded navigation frame for Android, Windows, and
 Linux (CLIENT-063–066). Its design and requirements are approved, and the
 trusted frame and history-aware Back behavior are implemented. Frontend and
-Rust regressions and Linux, Windows, and Android Rust compilation pass;
-Android APK compilation and Robolectric Back, Return to Digital Fortress, cookie
-retention, narrow layout, and safe-area tests pass. Native-device validation
-remains pending.
+Rust regressions and Linux, Windows, and Android Rust compilation passed before
+the theme update, as did Android APK compilation and Robolectric Back, Return
+to Digital Fortress, cookie retention, narrow layout, and safe-area tests.
+The owner selected system light/dark Fluent-style neutral surfaces and blue
+controls while keeping colored category tiles and the shared concentric-walls
+mark. Shared webview contrast regressions and the Android frame's four
+Robolectric API 35 tests passed in an isolated library build after merging
+main, along with six embedded-activity tests. The full Tauri Android APK has
+not been rebuilt for this update; native-device validation remains pending.
+Owner-approved offline availability (CLIENT-075–077) is implemented with Rust
+DTO/cache and embedded-opening regressions, shared DOM tests, a frontend
+production build, and mocked-host browser previews. After merging the theme,
+the filter boundary has contrast regression coverage in both themes and the
+dark preview was checked at 520 CSS pixels. Native-device validation remains
+pending.
 
 The owner approved live catalog subscriptions on 2026-11-30, preserving ordinary
 offline cache behavior but invalidating cache on confirmed server unavailability.
-CLIENT-071–076 and revised CLIENT-018 are implemented with session-crate and DOM tests;
+CLIENT-078–083 and revised CLIENT-018 are implemented with session-crate and DOM tests;
 the Tauri wiring compiles but native-device streaming is unverified.
 
 The owner-approved Android return repair (CLIENT-070) replaces the second
@@ -47,6 +58,23 @@ Eight Android Robolectric tests, a release library build, the Android Rust host
 check, five desktop frame/policy tests, and 33 frontend regressions pass after rebasing onto the Digital Fortress
 rename. Full-APK and native-device reproduction and verification remain pending.
 
+Owner-approved one-action onboarding (2026-11-30, CLIENT-071–073) replaces
+the introduction and separate check/save/sign-in controls with a compact,
+centered Connect form. Connect checks asynchronously, displays and saves the
+resolved origin (including discovery aliases), and automatically starts the
+existing browser sign-in. DOM regressions cover sequencing, stale checks,
+duplicate submissions, save errors, cancellation, retry, and catalog display.
+The frontend production build passes; browser geometry at 320 and 800 CSS
+pixels shows no horizontal overflow and keeps the version footer visible.
+Real-provider and native-device validation remain pending.
+The desktop WebDriver adapter now checks visible buttons as well as paragraphs
+for text queries; a regression covers the Connect assertion that failed on
+both Windows CI architectures. A new hosted CI run remains pending.
+Platform Back during an address check invalidates the attempt; during saving
+and handoff it preserves the address flow. Cross-module regressions cover late
+results, repeated Back, and save failure; Android-device validation remains
+pending.
+
 ## References
 
 ### HLD
@@ -56,14 +84,16 @@ rename. Full-APK and native-device reproduction and verification remain pending.
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 77 specs
+- `docs/intent/native-client/native-client-specs.md` — 83 specs
 
 ### Tests
 - `DigitalFortress.Client/tests/client.test.js`
+- `DigitalFortress.Client/tests/desktop-tauri.test.js`
 - `DigitalFortress.Client/tests/footer-layout.js`
 - `DigitalFortress.Client/tests/onboarding.test.js`
 - `DigitalFortress.Client/tests/sites.test.js`
 - `DigitalFortress.Client/tests/embedded-frame.test.js`
+- `DigitalFortress.Client/tests/theme.test.js`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/test/java/app/swick/digitalfortress/client/EmbeddedFrameTest.kt`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/test/java/app/swick/digitalfortress/client/EmbeddedSiteActivityTest.kt`
 - `DigitalFortress.Client/tests/android-plugin-config.test.js`
@@ -84,6 +114,7 @@ rename. Full-APK and native-device reproduction and verification remain pending.
 - `DigitalFortress.Client/src/digital-fortress.js`
 - `DigitalFortress.Client/src/sites.js`
 - `DigitalFortress.Client/src/style.css`
+- `DigitalFortress.Client/src/theme.css`
 - `DigitalFortress.Client/src-tauri/onboarding/`
 - `DigitalFortress.Client/src-tauri/session/`
 - `DigitalFortress.Client/src-tauri/src/lib.rs` — Tauri commands and live subscription wiring
@@ -126,16 +157,18 @@ smoke scripts.
 | Authenticated startup and manifest cache | CLIENT-014 to CLIENT-022, CLIENT-047 | 10 | 0 | Unit-tested against a mock IdP; Authelia and platform credential stores remain unverified |
 | Optional well-known discovery | CLIENT-023 to CLIENT-026 | 4 | 0 | Native UI flow lacks end-to-end coverage |
 | Onboarding presentation | CLIENT-027 to CLIENT-029 | 3 | 0 | Automated viewport, native UI, and screen-reader verification remain unverified |
-| Version footer | CLIENT-030 to CLIENT-033, CLIENT-077 | 5 | 0 | Browser geometry regression covers alignment; native UI and device safe-area validation remain pending |
+| Version footer | CLIENT-030 to CLIENT-033, CLIENT-074 | 5 | 0 | Browser geometry regression covers alignment; native UI and device safe-area validation remain pending |
 | Sign-in, encrypted cache, and site list | CLIENT-034 to CLIENT-040, CLIENT-042 to CLIENT-046 | 12 | 0 | Real Authelia, Android deep link/keystore, and native UI E2E remain unverified |
 | Category navigation | CLIENT-041, CLIENT-048, CLIENT-049 | 3 | 0 | DOM regression covers drill-down, Back/focus, refresh membership, sign-out reset, and a mocked WebView history for platform back; Android device validation remains pending |
 | Embedded site browsing | CLIENT-050 to CLIENT-054 | 5 | 0 | Host-side resolution, navigation policy, sign-out cleanup, and Android cookie bridge are implemented; Android build rerun, target webview, and device behavior remain unverified |
-| Embedded navigation frame | CLIENT-063 to CLIENT-066 | 4 | 0 | Frontend, Rust, and Android history/control/layout/safe-area regressions and native compilation pass; native-device validation pending |
+| Embedded navigation frame | CLIENT-063 to CLIENT-066 | 4 | 0 | Frontend and isolated Android Robolectric regressions pass after merging main; full Tauri Android APK rebuild and native-device validation pending |
 | Android embedded return lifecycle | CLIENT-070 | 1 | 0 | Dedicated-activity regressions cover repeated return, original content, cookie retention, host close, and URL restrictions; native-device validation pending |
-| Visual identity | CLIENT-055 to CLIENT-058 | 4 | 0 | Mocked-host screenshots checked in dark, light, 390 and 320 CSS pixels; WebView rendering, contrast audit, and the CI Android icon copy remain unverified |
+| Visual identity | CLIENT-055 to CLIENT-058 | 4 | 0 | Shared theme and Android frame contrast regressions pass; mocked-host dark/light screenshots predate the merge, and native WebView rendering and the CI Android icon copy remain unverified |
 | Home-network presentation | CLIENT-059 to CLIENT-062 | 4 | 0 | Authenticated native UI and Windows/Android network detection remain unverified |
 | Startup bootstrap | CLIENT-067 to CLIENT-069 | 3 | 0 | DOM tests cover delayed restoration, network-independent cached display, destinations, and errors; Android-device startup remains unverified |
-| Live catalog subscription | CLIENT-071 to CLIENT-076 | 6 | 0 | Session-crate and DOM tests cover streaming, reconnects, invalidation, and sign-out; Tauri event wiring and native devices unverified |
+| Live catalog subscription | CLIENT-078 to CLIENT-083 | 6 | 0 | Session-crate and DOM tests cover streaming, reconnects, invalidation, and sign-out; Tauri event wiring and native devices unverified |
+| Offline availability and persisted filtering | CLIENT-075 to CLIENT-077 | 3 | 0 | Rust and shared DOM regressions plus mocked-host toolbar checks pass; native-device validation pending |
+| One-action connection | CLIENT-071 to CLIENT-073 | 3 | 0 | DOM regressions and browser geometry cover the compact form and automatic login handoff; real-provider and native-device validation remain pending |
 
 **Traceability:** Android signing, ABI, versioning, and release workflow tests
 cite the approved EARS IDs. CLIENT-014 to CLIENT-022, CLIENT-034 to CLIENT-039,
@@ -148,7 +181,7 @@ CLIENT-032; UI tests cite CLIENT-030, CLIENT-032, and CLIENT-033; the Tauri comm
 and UI cite the applicable IDs at entry points. CLIENT-027 has been checked at
 320 and 800 CSS pixels in a browser but has no automated viewport test.
 
-CLIENT-077 is cited by the footer stylesheet and the shared native WebView
+CLIENT-074 is cited by the footer stylesheet and the shared native WebView
 regression. That regression has been run in a browser with injected version
 labels, including narrow, missing, and wrapped versions; native-device
 verification remains pending.
@@ -182,7 +215,8 @@ compilation relies on CI. These checks do not validate embedded webview
 behavior or Android cookie clearing.
 
 CLIENT-056 and CLIENT-058 are cited by `sites.test.js`, `sites.js`, and
-`digital-fortress.js`; CLIENT-055 and CLIENT-057 are cited in `style.css`, `index.html`,
+`digital-fortress.js`. CLIENT-055 is cited by `theme.css`, the Android frame,
+`theme.test.js`, and `EmbeddedFrameTest.kt`; CLIENT-057 is cited in `index.html`
 and `native-release.yaml`. App icons are regenerated with
 `npx tauri icon icon-source/icon.json` from `DigitalFortress.Client/src-tauri`, and the
 Android workflows copy `icons/android` into the generated project after
@@ -193,6 +227,20 @@ command, and UI tests. The pre-rebase Linux native WebDriver check invoked the
 real Tauri network command; it did not exercise an authenticated catalog. The
 network module was cross-compiled for Windows and Android before the rebase,
 but their network detection and native foreground behavior remain unverified.
+
+CLIENT-075–077 are cited by the manifest/cache, embedded-opening, shared UI,
+and filter tests and entry points. Absent availability defaults to true;
+offline cards retain details/guides but disable launches. Hide offline apps
+defaults off, persists in WebView-local storage, reports storage failures,
+combines with internal filtering, and reconciles removed destinations.
+The shared UI tests also cover the saved offline filter after the one-action
+Connect flow signs in and loads the catalog.
+The toolbar was checked in a mocked-host browser at 320 CSS pixels and a wider
+viewport before the theme update. After merging the theme, a 520 CSS pixel
+dark preview covered the toolbar and offline details, and a token regression
+checked switch boundaries in both themes. These checks do not establish
+native-device keyboard or theme rendering.
+These requirements remain `[ ]` pending native-target validation.
 
 ## Key Findings
 
@@ -205,8 +253,8 @@ Android launch-theme or device rendering behavior.
    sign-in/cancel, sign-out, validated external opening, and app-version and
    saved-Digital Fortress-version commands
    (`DigitalFortress.Client/src-tauri/src/lib.rs`).
-2. The Digital Fortress onboarding page presents the address check, its
-   outcome, and explicit save confirmation (`DigitalFortress.Client/index.html`,
+2. The Digital Fortress onboarding page presents a compact Connect form,
+   asynchronous checking, and automatic save and browser sign-in (`DigitalFortress.Client/index.html`,
    `DigitalFortress.Client/src/main.js`, `DigitalFortress.Client/src/style.css`).
 3. Without a usable OS credential store, the session falls back to memory
    only and the cache is not persisted (`credential_store()` in
@@ -231,6 +279,8 @@ Android launch-theme or device rendering behavior.
    on native targets (CLIENT-027 and CLIENT-028).
 4. Verify home-network detection on Windows and Android and authenticated
    presentation and foreground checks on native targets (CLIENT-059–062).
+5. Rebuild the full Tauri Android APK and verify system themes, contrast, and
+   focus on native targets (CLIENT-055).
 
 ### Nice to Have
 1. Review release packaging behavior on additional physical devices after the

@@ -208,16 +208,16 @@ public sealed class KubernetesDigitalFortressSiteResource
     public KubernetesDigitalFortressSiteSpec? Spec { get; init; }
 
     /// <summary>
-    /// The synchronized linked workload, attached by the catalog watcher before status evaluation.
+    /// The synchronized matching pods, attached by the catalog watcher before status evaluation.
     /// </summary>
     [JsonIgnore]
-    public KubernetesWorkloadObservation? Workload { get; init; }
+    public KubernetesPodObservation? Pods { get; init; }
 }
 
 /// <summary>
-/// The synchronized state of a referenced workload; <see cref="Resource"/> is null when it does not exist.
+/// The synchronized state of pods matching a site's selector.
 /// </summary>
-public sealed record KubernetesWorkloadObservation(JsonElement? Resource);
+public sealed record KubernetesPodObservation(IReadOnlyCollection<JsonElement> Resources);
 
 public sealed class KubernetesDigitalFortressSiteSpec
 {
@@ -233,13 +233,15 @@ public sealed class KubernetesDigitalFortressSiteSpec
     public bool IsInternal { get; init; }
     public IReadOnlyList<KubernetesDigitalFortressAppSpec> Apps { get; init; } = [];
     public KubernetesDigitalFortressContentRef? ContentRef { get; init; }
-    public KubernetesDigitalFortressWorkloadRef? WorkloadRef { get; init; }
+    public KubernetesDigitalFortressPodSelector? PodSelector { get; init; }
+
+    [JsonPropertyName("workloadRef")]
+    public JsonElement LegacyWorkloadRef { get; init; }
 }
 
-public sealed class KubernetesDigitalFortressWorkloadRef
+public sealed class KubernetesDigitalFortressPodSelector
 {
-    public string Kind { get; init; } = string.Empty;
-    public string Name { get; init; } = string.Empty;
+    public IReadOnlyDictionary<string, string>? MatchLabels { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalProperties { get; init; }

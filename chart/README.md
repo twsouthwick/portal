@@ -80,7 +80,7 @@ its entries are combined with these resources and win on duplicate site IDs.
 
 With `rbac.create=true` (the default), the chart creates a ClusterRole and
 ClusterRoleBinding granting the release's service account `list` and `watch`
-on DigitalFortressSites and `get`, `list`, and `watch` on ConfigMaps across all
+on DigitalFortressSites and pods, and `get`, `list`, and `watch` on ConfigMaps across all
 namespaces. The watcher only reads referenced ConfigMaps, by name, but the role
 lets the service account list and watch every ConfigMap in the cluster. No
 Secret access or write verbs are granted. Installing or upgrading requires
@@ -90,40 +90,42 @@ managed RBAC with the `list` and `watch` verbs before upgrading to a watching
 release, because missing permissions fail the catalog.
 `DIGITAL_FORTRESS_KUBERNETES_NAMESPACE` no longer limits discovery.
 
-### Workload references
+### Pod selectors
 
-Optionally link a DigitalFortressSite to a workload in the same namespace:
+Optionally track pods by labels in the DigitalFortressSite's namespace:
 
 ```yaml
 spec:
   id: home
   name: Home
   url: https://home.example.com
-  workloadRef:
-    kind: Deployment
-    name: home
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: home
 ```
 
-`kind` must be `Deployment`, `StatefulSet`, or `ReplicaSet` from `apps/v1`;
-`name` is the workload's Kubernetes name. Namespace overrides are rejected.
-The site appears only when the workload's desired `spec.replicas` is greater
-than zero (omitted means one). This is a scaling check, not a readiness or
-health check: a starting workload with desired replicas still appears.
-Sites without `workloadRef` retain their existing behavior.
+`matchLabels` must be a nonempty map of valid Kubernetes labels; all entries
+must match a pod. Namespace overrides are rejected; selector expressions are
+not supported. A site is available only when at least one matching pod has
+phase `Running`, condition `Ready=True`, and no deletion timestamp. Desired
+replicas do not determine availability, and pod readiness is not an end-to-end
+URL health check. Sites without a selector remain available.
 
-A zero replica count or missing workload hides the site from the web catalog
-and client manifest; individual lookup returns no site and static-content
-requests return 404. A missing workload also logs a warning. Other API errors
-fail the catalog closed. Workloads are watched, so scaling one to or from zero
-updates open pages and native clients live; ConfigMap content is watched only
-for available sites. Hidden sites still
-participate in duplicate-ID validation.
+Offline sites remain in the catalog and client manifest (`isAvailable: false`).
+Web and native clients show muted cards and an Offline label, disable launches,
+and keep guides accessible. **Hide offline apps** defaults off and remembers
+the user's browser/device choice. Authorized static content stays accessible.
+API errors still fail requests rather than marking every app offline.
+Pod changes update open pages and native clients live. Offline sites still participate in
+duplicate-ID validation.
 
-Chart RBAC additionally grants cluster-wide `get`, `list`, and `watch` on
-`apps` deployments, statefulsets, and replicasets, with no write access.
-With `rbac.create=false`, supply these permissions for referenced workloads
-externally. Upgrade the CRD and RBAC before adding references to an existing
-installation. Undeclared reference fields follow Kubernetes schema pruning.
+Chart RBAC adds cluster-wide core `pods` `list` and `watch`, with no pod get or
+write access, and removes the former `apps` workload reads.
+With `rbac.create=false`, supply pod list and watch permissions externally.
+**Breaking migration:** replace every `workloadRef` with `podSelector.matchLabels`
+and upgrade CRD, RBAC, and app together. Legacy references fail explicitly,
+including on stored resources, until migrated. Other undeclared selector fields
+follow Kubernetes schema pruning; runtime validation rejects unsupported fields.
 
 ## CRD lifecycle
 

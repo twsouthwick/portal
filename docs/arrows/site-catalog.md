@@ -12,9 +12,10 @@ owner-approved client manifest contract and issue #7 endpoint behavior
 remain owner decisions.
 The owner-approved all-namespace Kubernetes scope (SITE-005, SITE-007,
 SITE-020) is implemented with targeted provider and registration coverage.
-Owner-approved workload linkage and the injectable status abstraction
-(SITE-021–026) are implemented with provider and DI coverage; live cluster
-behavior remains unverified.
+Owner-approved pod-label linkage and the injectable status abstraction
+(SITE-021–026), with retained offline sites and additive manifest availability
+(SITE-037), are implemented with provider, DI, manifest, ETag, and
+content-authorization coverage; live cluster pod reads remain unverified.
 The owner-approved home-network manifest extension (SITE-027–029) is
 implemented with provider, endpoint, and authorization tests. ZIP-backed
 CIDR configuration has been checked manually; automated coverage is pending.
@@ -32,13 +33,14 @@ with fake-API watcher tests; live cluster watch behavior remains unverified.
 - `docs/intent/site-catalog/site-catalog-design.md`
 
 ### EARS
-- `docs/intent/site-catalog/site-catalog-specs.md` — 36 specs
+- `docs/intent/site-catalog/site-catalog-specs.md` — 37 specs
 
 ### Tests
 - `DigitalFortress.Web.Tests/ClientManifestTests.cs`
 - `DigitalFortress.Web.Tests/ClientManifestEndpointTests.cs`
 - `DigitalFortress.Web.Tests/CompositeDigitalFortressProviderTests.cs`
 - `DigitalFortress.Web.Tests/KubernetesDigitalFortressProviderTests.cs`
+- `DigitalFortress.Web.Tests/KubernetesPodStatusTests.cs`
 - `DigitalFortress.Web.Tests/DigitalFortressProviderRegistrationTests.cs`
 - `DigitalFortress.Web.Tests/SiteContentTests.cs`
 
@@ -57,7 +59,8 @@ model and supply resources to the UI and content endpoint.
 ConfigMap provider; `CompositeDigitalFortressProvider`; common `SiteInfo` model;
 authenticated static-content endpoint; versioned client manifest projection.
 `ISiteStatusProvider<TSite>` separates availability evaluation from catalog
-mapping; `KubernetesSiteStatusProvider` checks linked workload desired replicas.
+mapping; `KubernetesSiteStatusProvider` checks same-namespace labeled pods for
+Running, Ready=True, and a missing deletion timestamp.
 
 ## Spec Coverage
 
@@ -66,9 +69,10 @@ mapping; `KubernetesSiteStatusProvider` checks linked workload desired replicas.
 | File/ZIP loading, composition, Kubernetes mapping, content | SITE-001, SITE-002, SITE-003, SITE-004, SITE-005, SITE-006, SITE-007, SITE-008, SITE-009 | 9 | 0 | 0 known implementation gaps |
 | Client manifest contract | SITE-010, SITE-011, SITE-012, SITE-013, SITE-014, SITE-015, SITE-016, SITE-017, SITE-018, SITE-019 | 10 | 0 | 0 known implementation gaps |
 | Cross-namespace duplicate rejection | SITE-020 | 1 | 0 | 0 known implementation gaps |
-| Workload availability and status abstraction | SITE-021, SITE-022, SITE-023, SITE-024, SITE-025, SITE-026 | 6 | 0 | Live cluster behavior unverified |
+| Pod availability and status abstraction | SITE-021, SITE-022, SITE-023, SITE-024, SITE-025, SITE-026 | 6 | 0 | Live cluster pod reads unverified |
 | Home-network manifest configuration | SITE-027, SITE-028, SITE-029 | 3 | 0 | ZIP-backed configuration checked manually; automated regression pending |
 | Live snapshots and change tokens | SITE-030, SITE-031, SITE-032, SITE-033, SITE-034, SITE-035, SITE-036 | 7 | 0 | Fake-API tests cover relist, resource-version expiry, dependency subscriptions, and fail-closed states; live cluster unverified |
+| Retained offline sites and additive availability | SITE-037 | 1 | 0 | Provider, projection, ETag, and authorization regressions pass |
 
 **Traceability:** Provider and content tests cover portions of SITE-001–009,
 with citations for SITE-005 and SITE-007; the other requirements in that range
@@ -76,8 +80,9 @@ still lack annotations. Cross-namespace duplicate tests and provider entry
 points cite SITE-020. Client manifest code and tests cite SITE-010–019 with
 `@spec`. The counts reflect source reconstruction, not
 mechanically checked test coverage.
-Workload status code and tests cite SITE-021–026; DI registration tests cite
-SITE-026.
+Pod status code and tests cite SITE-021–026; DI registration tests cite
+SITE-026. Catalog, manifest, ETag, and content-authorization regressions cite
+SITE-037.
 Home-network file loading, projection, endpoint, and authorization tests cite
 SITE-027–029; loading, validation, and projection entry points cite the
 corresponding requirements.
@@ -95,10 +100,12 @@ corresponding requirements.
 4. Kubernetes catalog loading and individual lookup use the cluster-wide list
    endpoint. Content references resolve in each DigitalFortressSite's namespace, and
    duplicate IDs across namespaces are rejected.
-5. Optional workload references resolve in each DigitalFortressSite's namespace.
-   Desired replicas greater than zero keep a site available; zero or missing
-   workloads remove it from catalog and individual lookup before content reads.
-   The client manifest uses that same filtered catalog.
+5. Optional `podSelector.matchLabels` resolves in each DigitalFortressSite's
+   namespace. At least one Running, Ready, non-terminating pod makes the site
+   available; otherwise the catalog, manifest, lookup, and role-authorized
+   content retain it with availability false. Legacy `workloadRef` is rejected
+   with migration guidance. Pod API failures remain errors rather than an
+   offline result.
 
 ## Work Required
 

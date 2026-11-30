@@ -35,35 +35,37 @@ first site for a case-insensitive duplicate ID. `Program.cs` registers file
 before Kubernetes, so a file entry wins a duplicate. Provider errors are not
 silently treated as empty results.
 
-## Workload-linked Sites (Owner-approved)
+## Pod-linked Sites (Owner-approved 2026-11-30)
 
-The owner selected an optional `spec.workloadRef` with `kind` and `name`.
-Supported kinds are exactly `Deployment`, `StatefulSet`, and `ReplicaSet`
-from `apps/v1`. The reference resolves only in the DigitalFortressSite's
-`metadata.namespace`; there is no cross-namespace reference field.
+The owner selected optional `spec.podSelector.matchLabels`, a nonempty map of
+Kubernetes label keys to values, replacing `workloadRef` entirely. All labels
+must match a pod in the DigitalFortressSite's `metadata.namespace`; namespace
+overrides and other selector fields are unsupported. Label values may be empty
+as Kubernetes permits; label keys and values must satisfy Kubernetes syntax.
 
-On each catalog load or individual lookup, the provider reads the named
-workload and checks `spec.replicas > 0`, not observed or ready replicas.
-An omitted replica count uses the Kubernetes default of one. Sites without a
-reference retain their existing behavior and cause no workload reads.
-Zero replicas or a workload GET returning 404 make the site unavailable:
-catalog loading omits it and individual lookup returns null. This also makes
-its static-content endpoint return 404, while the shared catalog ensures the
-Blazor UI and client manifest omit it without introducing availability fields.
-Availability is evaluated before fetching ConfigMap content.
+The watcher lists and watches pods with that label selector in the resource
+namespace. At least one matching pod must have
+`status.phase: Running`, a `Ready` condition with `status: "True"`, and no
+`metadata.deletionTimestamp`. Pending, unready, terminating, failed, and completed pods do not make a site
+available. Initial paginated lists must be complete before publication.
+Sites without a selector retain existing behavior and cause no pod reads.
+No qualifying pods marks the site unavailable, but does not remove it from the
+catalog or individual lookup. The provider sets `SiteInfo.IsAvailable` from its
+status provider and still loads ConfigMap content. Role-authorized static
+content remains accessible while the app is offline.
 
-Invalid references, unsupported kinds, missing namespace metadata, malformed
-workload responses, and negative replica counts are explicit errors.
-Only a 404 from the named workload read means unavailable; permission,
-connectivity, and other API errors continue to propagate. A missing workload
-is logged as a warning with the site and reference identity.
+Empty or malformed selectors, invalid labels, missing namespace metadata, and
+malformed pod-list responses are explicit errors. Legacy `workloadRef` is
+rejected with migration guidance, rather than silently ignored. All pod API
+errors, including 404, propagate; zero matches is a normal unavailable state,
+not an API error or warning.
 Duplicate DigitalFortressSite IDs remain errors even if one duplicate is unavailable.
-Each request reads current state; no watch, cache, scaling action, or health
-probe is introduced. Desired replicas express operator intent, not readiness.
+Each request reads a synchronized snapshot; no scaling action or application
+health probe is introduced. Pod readiness is not proof of end-to-end URL health.
 
 The Kubernetes Deployment segment owns the matching optional CRD schema and
-cluster-wide `get` permissions for these three workload kinds. The runtime
-validates the reference as well, so older CRDs or direct provider inputs cannot
+cluster-wide `list` and `watch` permissions for pods, removing the former workload reads.
+The runtime validates selectors as well, so older CRDs or direct provider inputs cannot
 silently bypass validation.
 
 ### Status Abstraction (Owner-approved)
@@ -71,19 +73,24 @@ silently bypass validation.
 `ISiteStatusProvider<TSite>` exposes asynchronous
 `GetSiteStatusAsync(TSite, CancellationToken)` returning a shared `SiteStatus`
 enum (`Available`, `Unavailable`). The Kubernetes implementation accepts
-`KubernetesDigitalFortressSiteResource` and owns reference validation, workload reads,
-and missing-workload logging. Errors remain exceptions, not status values.
+`KubernetesDigitalFortressSiteResource` and owns selector validation and evaluation
+of synchronized pod observations.
+Errors remain exceptions, not status values.
 `KubernetesDigitalFortressProvider` accepts an injectable implementation, with a default
-using the same Kubernetes client, and uses it before mapping content in both
-catalog and individual lookup paths. No status field is added to `SiteInfo`,
-no public status endpoint is introduced, and no other provider changes.
+using the watcher, and uses its result for both catalog and individual lookup
+paths. `SiteInfo.IsAvailable` defaults to true for file/ZIP and unselected
+sites. The client manifest projects additive boolean `isAvailable` per site,
+keeping schema version 1. Older manifests/caches without the field mean
+available. Status changes affect ETags through the existing representation hash;
+role filtering is unchanged. No public status endpoint is introduced.
 
 ## Live Kubernetes Snapshots (owner-approved design, 2026-11-30)
 
 **Confirmed direction:** the owner selected a `BackgroundService`, in-memory
 snapshots, and `IChangeToken` propagation. Watches include DigitalFortressSites,
-referenced ConfigMaps, and linked workloads. Both client experiences update
-live, and synchronization failures fail closed. The owner approved the
+referenced ConfigMaps, and selected pods. Both client experiences update
+live, and synchronization failures fail closed. The owner approved selector-based
+pod watches during the merge with main. The owner approved the
 architecture below, which is implemented and replaces the request-time
 behavior above.
 
@@ -105,19 +112,19 @@ timeouts reconnect without declaring an otherwise synchronized snapshot failed.
 Transport, authorization, decoding, and API errors are logged, mark the source
 unavailable, and retry with bounded exponential backoff and jitter.
 
-Referenced ConfigMaps and supported workloads have deduplicated, namespaced
-list/watch subscriptions filtered by `metadata.name`. Adding or changing a
+Referenced ConfigMaps have deduplicated namespaced list/watch subscriptions
+filtered by `metadata.name`; selected pods use deduplicated subscriptions keyed
+by namespace and canonical label selector. Adding or changing a
 reference starts its subscription before publishing the dependent site;
 removing the last reference retires it. Subscription generations prevent
-retired watchers from publishing late events. Missing workloads retain their
-existing unavailable-site meaning; missing required ConfigMap content remains
+retired watchers from publishing late events. No ready matching pod marks the
+site offline without removing it; missing required ConfigMap content remains
 an error. Watches also observe later creation of an initially missing object.
-Content subscriptions are required only for sites that pass status evaluation;
-an unavailable workload omits its site without fetching ConfigMap content.
+Content subscriptions remain required for offline sites.
 
 The service builds fully materialized, read-only snapshots containing site
-metadata, workload-derived availability, and ConfigMap-backed content bytes.
-The default workload evaluator uses synchronized workload data, while the
+metadata, pod-derived availability, and ConfigMap-backed content bytes.
+The default status evaluator uses synchronized pod data, while the
 existing injectable `ISiteStatusProvider<TSite>` extension point is preserved
 for background evaluation. No request path performs Kubernetes API reads.
 Initial publication waits for all required dependency lists; later rebuilds
@@ -151,7 +158,7 @@ fresh complete snapshot and signals subscribers. An authoritative empty site
 list remains a successful empty catalog.
 
 File-source precedence, duplicate-ID rejection, namespace boundaries, role
-filtering, desired-replica semantics, and file-source refresh behavior remain
+filtering, offline-site semantics, and file-source refresh behavior remain
 unchanged. A failing Kubernetes source prevents a partial composite catalog;
 an independently resolved file-backed content request keeps its existing
 precedence. Web and native presentation behavior is specified in their LLDs.
@@ -187,6 +194,7 @@ Kubernetes directly.
 | Site | `url` | `SiteInfo.Url` after validation; omitted (null) when invalid or empty |
 | Site | `usageInstructions` | `SiteInfo.UsageInstructions` as raw Markdown |
 | Site | `isInternal`, `isPrivate` | Same-named `SiteInfo` flags |
+| Site | `isAvailable` | Current pod availability; defaults to true without a selector |
 | Site | `apps` | Valid `SiteInfo.Apps` entries |
 | App | `name`, `scheme`, `storeId` | Same-named `SiteApp` fields |
 | App | `store` | `SiteApp.Store` as a lowercase string, e.g. `google` |

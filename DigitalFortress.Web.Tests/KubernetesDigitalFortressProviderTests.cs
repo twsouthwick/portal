@@ -268,15 +268,15 @@ public class KubernetesDigitalFortressProviderTests
     [InlineData(false)]
     public async Task DependencyReferenceChange_HidesOldSnapshotUntilDependencySyncCompletes(bool workloadDependency)
     {
-        var oldWorkload = new KubernetesResourceKey(KubernetesResourceKind.Deployment, "site-ns", "old-workload");
-        var newWorkload = new KubernetesResourceKey(KubernetesResourceKind.Deployment, "site-ns", "new-workload");
+        var oldWorkload = new KubernetesResourceKey(KubernetesResourceKind.Pod, "site-ns", "app=old");
+        var newWorkload = new KubernetesResourceKey(KubernetesResourceKind.Pod, "site-ns", "app=new");
         var oldContent = ConfigMap("site-ns", "old-content");
         var newContent = ConfigMap("site-ns", "new-content");
         var client = new FakeResourceClient();
         client.Set(KubernetesResourceKey.Sites, workloadDependency
-            ? """{"metadata":{"name":"home","namespace":"site-ns"},"spec":{"id":"home","name":"Home","roles":["old"],"workloadRef":{"kind":"Deployment","name":"old-workload"}}}"""
+            ? """{"metadata":{"name":"home","namespace":"site-ns"},"spec":{"id":"home","name":"Home","roles":["old"],"podSelector":{"matchLabels":{"app":"old"}}}}"""
             : """{"metadata":{"name":"home","namespace":"site-ns"},"spec":{"id":"home","name":"Home","roles":["old"],"contentRef":{"name":"old-content"}}}""");
-        client.Set(oldWorkload, """{"metadata":{"name":"old-workload","namespace":"site-ns"},"spec":{"replicas":1}}""");
+        client.Set(oldWorkload, """{"metadata":{"name":"old-pod","namespace":"site-ns"},"status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"}]}}""");
         client.Set(oldContent, """{"metadata":{"name":"old-content","namespace":"site-ns"},"data":{"old.txt":"old"}}""");
         client.Set(newContent, """{"metadata":{"name":"new-content","namespace":"site-ns"},"data":{"new.txt":"new"}}""");
 
@@ -302,7 +302,7 @@ public class KubernetesDigitalFortressProviderTests
         }
 
         client.Send(KubernetesResourceKey.Sites, WatchEventType.Modified, workloadDependency
-            ? """{"metadata":{"name":"home","namespace":"site-ns"},"spec":{"id":"home","name":"Home","roles":["new"],"workloadRef":{"kind":"Deployment","name":"new-workload"}}}"""
+            ? """{"metadata":{"name":"home","namespace":"site-ns"},"spec":{"id":"home","name":"Home","roles":["new"],"podSelector":{"matchLabels":{"app":"new"}}}}"""
             : """{"metadata":{"name":"home","namespace":"site-ns"},"spec":{"id":"home","name":"Home","roles":["new"],"contentRef":{"name":"new-content"}}}""");
 
         try
@@ -320,7 +320,9 @@ public class KubernetesDigitalFortressProviderTests
         var updated = await catalog.WaitForAsync(_ => true);
         if (workloadDependency)
         {
-            Assert.Empty(updated.Sites);
+            var site = Assert.Single(updated.Sites);
+            Assert.False(site.IsAvailable);
+            Assert.Equal(["new"], site.Roles);
         }
         else
         {
@@ -384,63 +386,89 @@ public class KubernetesDigitalFortressProviderTests
         Assert.Single((await catalog.WaitForAsync(_ => true)).Sites);
     }
 
-    // @spec SITE-022 SITE-023 SITE-032
+    // @spec SITE-022 SITE-023 SITE-032 SITE-037
     [Fact]
-    public async Task LinkedSite_TracksWorkloadAndOnlySubscribesContentWhenAvailable()
+    public async Task SelectedSite_TracksPodReadinessAndRetainsContent()
     {
-        var workload = new KubernetesResourceKey(KubernetesResourceKind.Deployment, "site-ns", "workload");
+        var pods = new KubernetesResourceKey(KubernetesResourceKind.Pod, "site-ns", "app=home");
         var content = ConfigMap("site-ns", "content");
         var client = new FakeResourceClient();
         client.Set(KubernetesResourceKey.Sites, """
             {"metadata":{"name":"home","namespace":"site-ns"},"spec":{"id":"home","name":"Home",
-            "workloadRef":{"kind":"Deployment","name":"workload"},"contentRef":{"name":"content"}}}
+            "podSelector":{"matchLabels":{"app":"home"}},"contentRef":{"name":"content"}}}
             """);
-        client.Set(workload, """{"metadata":{"name":"workload","namespace":"site-ns","uid":"w1"},"spec":{"replicas":0}}""");
         client.Set(content, """{"metadata":{"name":"content","namespace":"site-ns"},"data":{"file.txt":"content"}}""");
-        var logger = new TestLogger<KubernetesSiteStatusProvider>();
-        await using var catalog = await CatalogHarness.StartAsync(client, statusProvider: new KubernetesSiteStatusProvider(logger));
+        await using var catalog = await CatalogHarness.StartAsync(client);
 
-        Assert.Empty((await catalog.Provider.GetSiteDetailsAsync()).Sites);
-        Assert.DoesNotContain(content, client.Lists);
+        var offline = Assert.Single((await catalog.Provider.GetSiteDetailsAsync()).Sites);
+        Assert.False(offline.IsAvailable);
+        Assert.True(offline.Content?.GetFileInfo("file.txt").Exists);
+        Assert.False((await catalog.Provider.GetSiteAsync("home"))!.IsAvailable);
 
-        client.Send(workload, WatchEventType.Modified,
-            """{"metadata":{"name":"workload","namespace":"site-ns","uid":"w1"},"spec":{"replicas":1},"status":{"readyReplicas":0}}""");
-        var site = Assert.Single((await catalog.WaitForAsync(details => details.Sites.Any())).Sites);
-        Assert.True(site.Content?.GetFileInfo("file.txt").Exists);
-
-        client.Send(content, WatchEventType.Modified,
-            """{"metadata":{"name":"content","namespace":"site-ns"},"data":{"changed.txt":"content"}}""");
-        await catalog.WaitForAsync(details =>
-            details.Sites.SingleOrDefault()?.Content?.GetFileInfo("changed.txt").Exists == true);
-
-        client.Send(workload, WatchEventType.Deleted, """{"metadata":{"name":"workload","namespace":"site-ns","uid":"w1"}}""");
-        await catalog.WaitForAsync(details => !details.Sites.Any());
-        Assert.Contains(logger.Warnings, warning =>
-            warning.Contains("home") && warning.Contains("site-ns") && warning.Contains("Deployment") && warning.Contains("workload"));
-        await Eventually(() => !client.IsWatching(content));
-
-        client.Send(workload, WatchEventType.Added,
-            """{"metadata":{"name":"workload","namespace":"site-ns","uid":"w2"},"spec":{}}""");
-        await catalog.WaitForAsync(details => details.Sites.Any());
+        client.Send(pods, WatchEventType.Added,
+            """{"metadata":{"name":"pod","namespace":"site-ns","uid":"p1"},"status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"}]}}""");
+        await catalog.WaitForAsync(details => details.Sites.Single().IsAvailable);
+        client.Send(pods, WatchEventType.Deleted, """{"metadata":{"name":"pod","namespace":"site-ns","uid":"p1"}}""");
+        var updated = await catalog.WaitForAsync(details => !details.Sites.Single().IsAvailable);
+        Assert.True(updated.Sites.Single().Content?.GetFileInfo("file.txt").Exists);
 
         client.Send(KubernetesResourceKey.Sites, WatchEventType.Deleted, """{"metadata":{"name":"home","namespace":"site-ns"}}""");
         await catalog.WaitForAsync(details => !details.Sites.Any());
-        await Eventually(() => !client.IsWatching(workload) && !client.IsWatching(content));
+        await Eventually(() => !client.IsWatching(pods) && !client.IsWatching(content));
     }
 
-    // @spec SITE-024 SITE-032
+    // @spec SITE-022 SITE-031 SITE-032
     [Fact]
-    public async Task LinkedSite_RejectsNamespaceOverrideWithoutWorkloadSubscription()
+    public async Task SelectedSites_ShareCanonicalPodSubscriptionAndFollowAllPages()
+    {
+        var pods = new KubernetesResourceKey(KubernetesResourceKind.Pod, "site-ns", "app=home,tier=web");
+        var client = new FakeResourceClient { PageSize = 1 };
+        client.Set(KubernetesResourceKey.Sites,
+            """{"metadata":{"name":"first","namespace":"site-ns"},"spec":{"id":"first","name":"First","podSelector":{"matchLabels":{"tier":"web","app":"home"}}}}""",
+            """{"metadata":{"name":"second","namespace":"site-ns"},"spec":{"id":"second","name":"Second","podSelector":{"matchLabels":{"app":"home","tier":"web"}}}}""");
+        client.Set(pods,
+            """{"metadata":{"name":"unready","namespace":"site-ns"},"status":{"phase":"Pending"}}""",
+            """{"metadata":{"name":"ready","namespace":"site-ns"},"status":{"phase":"Running","conditions":[{"type":"Ready","status":"True"}]}}""");
+        await using var catalog = await CatalogHarness.StartAsync(client);
+
+        Assert.All((await catalog.Provider.GetSiteDetailsAsync()).Sites, site => Assert.True(site.IsAvailable));
+        Assert.Equal(2, client.Lists.Count(key => key == pods));
+        Assert.Single(client.Lists.Where(key => key.Kind == KubernetesResourceKind.Pod).Distinct());
+    }
+
+    // @spec SITE-024 SITE-033 SITE-035
+    [Fact]
+    public async Task PodListFailure_FailsClosedAndRecovers()
+    {
+        var client = new FakeResourceClient
+        {
+            ListFailure = key => key.Kind == KubernetesResourceKind.Pod
+                ? new HttpRequestException("forbidden", null, HttpStatusCode.Forbidden)
+                : null
+        };
+        client.Set(KubernetesResourceKey.Sites,
+            """{"metadata":{"name":"home","namespace":"site-ns"},"spec":{"id":"home","name":"Home","podSelector":{"matchLabels":{"app":"home"}}}}""");
+        await using var catalog = await CatalogHarness.StartAsync(client, KubernetesCatalogStatus.Unavailable);
+        var error = await AssertUnavailableAsync<InvalidOperationException>(catalog.Provider);
+        Assert.IsType<HttpRequestException>(error.InnerException);
+
+        client.ListFailure = null;
+        var recovered = await catalog.WaitForAsync(_ => true);
+        Assert.False(Assert.Single(recovered.Sites).IsAvailable);
+    }
+
+    // @spec SITE-024
+    [Theory]
+    [InlineData("null")]
+    [InlineData("""{"kind":"Deployment","name":"old"}""")]
+    public async Task LegacyWorkloadReference_IsRejected(string reference)
     {
         var client = new FakeResourceClient();
-        client.Set(KubernetesResourceKey.Sites, """
-            {"metadata":{"name":"home","namespace":"site-ns"},"spec":{"id":"home","name":"Home",
-            "workloadRef":{"kind":"Deployment","name":"workload","namespace":"other-ns"}}}
+        client.Set(KubernetesResourceKey.Sites, $$$"""
+            {"metadata":{"name":"home","namespace":"site-ns"},"spec":{"id":"home","name":"Home","workloadRef":{{{reference}}}}}
             """);
         await using var catalog = await CatalogHarness.StartAsync(client, KubernetesCatalogStatus.Unavailable);
-
-        await AssertUnavailableAsync<InvalidDataException>(catalog.Provider);
-        Assert.Equal([KubernetesResourceKey.Sites], client.Lists.Distinct());
+        Assert.Contains("podSelector", (await AssertUnavailableAsync<InvalidDataException>(catalog.Provider)).Message);
     }
 
     // @spec SITE-026
@@ -451,117 +479,17 @@ public class KubernetesDigitalFortressProviderTests
         client.Set(KubernetesResourceKey.Sites, """{"metadata":{"name":"home"},"spec":{"id":"home","name":"Home"}}""");
         var statusProvider = new StubSiteStatusProvider();
         await using var catalog = await CatalogHarness.StartAsync(client, statusProvider: statusProvider);
-
-        Assert.Empty((await catalog.Provider.GetSiteDetailsAsync()).Sites);
+        Assert.False(Assert.Single((await catalog.Provider.GetSiteDetailsAsync()).Sites).IsAvailable);
         Assert.Equal("home", statusProvider.LastResource?.Spec?.Id);
 
         statusProvider.Status = SiteStatus.Available;
         client.Send(KubernetesResourceKey.Sites, WatchEventType.Modified, """{"metadata":{"name":"home"},"spec":{"id":"home","name":"Home"}}""");
-        await catalog.WaitForAsync(details => details.Sites.Any());
+        await catalog.WaitForAsync(details => details.Sites.Single().IsAvailable);
 
         statusProvider.Error = new InvalidOperationException("status failed");
         client.Send(KubernetesResourceKey.Sites, WatchEventType.Modified, """{"metadata":{"name":"home"},"spec":{"id":"home","name":"Home 2"}}""");
         await catalog.WaitForStatusAsync(KubernetesCatalogStatus.Unavailable);
         Assert.Same(statusProvider.Error, await AssertUnavailableAsync<InvalidOperationException>(catalog.Provider));
-    }
-
-    // @spec SITE-021 SITE-022
-    [Theory]
-    [InlineData("Deployment", 0, SiteStatus.Unavailable)]
-    [InlineData("Deployment", 1, SiteStatus.Available)]
-    [InlineData("StatefulSet", 0, SiteStatus.Unavailable)]
-    [InlineData("StatefulSet", 2, SiteStatus.Available)]
-    [InlineData("ReplicaSet", 0, SiteStatus.Unavailable)]
-    [InlineData("ReplicaSet", 3, SiteStatus.Available)]
-    [InlineData("Deployment", null, SiteStatus.Available)]
-    public async Task SiteStatus_UsesDesiredReplicas(string kind, int? replicas, SiteStatus expected)
-    {
-        var statusProvider = new KubernetesSiteStatusProvider();
-        var resource = CreateLinkedResource(kind, replicas is null
-            ? """{"spec":{},"status":{"readyReplicas":0}}"""
-            : $$$"""{"spec":{"replicas":{{{replicas}}}},"status":{"readyReplicas":99}}""");
-
-        Assert.Equal(expected, await statusProvider.GetSiteStatusAsync(resource));
-        Assert.Equal(SiteStatus.Available, await statusProvider.GetSiteStatusAsync(
-            new KubernetesDigitalFortressSiteResource { Spec = new() { Id = "unlinked", Name = "Unlinked" } }));
-    }
-
-    // @spec SITE-023 SITE-024
-    [Fact]
-    public async Task SiteStatus_TreatsMissingWorkloadAsUnavailableAndRequiresSynchronization()
-    {
-        var logger = new TestLogger<KubernetesSiteStatusProvider>();
-        var statusProvider = new KubernetesSiteStatusProvider(logger);
-
-        Assert.Equal(SiteStatus.Unavailable, await statusProvider.GetSiteStatusAsync(CreateLinkedResource("StatefulSet", null)));
-        Assert.Contains(logger.Warnings, warning =>
-            warning.Contains("home") && warning.Contains("site-ns") &&
-            warning.Contains("StatefulSet") && warning.Contains("workload"));
-
-        var linked = CreateLinkedResource("StatefulSet", null);
-        var unsynchronized = new KubernetesDigitalFortressSiteResource { Metadata = linked.Metadata, Spec = linked.Spec };
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await statusProvider.GetSiteStatusAsync(unsynchronized));
-        using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
-            await statusProvider.GetSiteStatusAsync(CreateLinkedResource("StatefulSet", "{}"), cancellation.Token));
-    }
-
-    // @spec SITE-024
-    [Theory]
-    [InlineData("Job", "workload", "site-ns")]
-    [InlineData("deployment", "workload", "site-ns")]
-    [InlineData("Deployment", "", "site-ns")]
-    [InlineData("Deployment", "../workload", "site-ns")]
-    [InlineData("Deployment", "Workload", "site-ns")]
-    [InlineData("Deployment", "workload\n", "site-ns")]
-    [InlineData("Deployment", "workload", null)]
-    [InlineData("Deployment", "workload", " ")]
-    public async Task SiteStatus_RejectsInvalidReferences(string kind, string name, string? resourceNamespace)
-    {
-        var resource = new KubernetesDigitalFortressSiteResource
-        {
-            Metadata = new() { NamespaceProperty = resourceNamespace },
-            Spec = new() { Id = "home", Name = "Home", WorkloadRef = new() { Kind = kind, Name = name } },
-            Workload = new(null)
-        };
-
-        Assert.Throws<InvalidDataException>(() => KubernetesSiteStatusProvider.GetWorkloadKey(resource));
-        await Assert.ThrowsAsync<InvalidDataException>(async () =>
-            await new KubernetesSiteStatusProvider().GetSiteStatusAsync(resource));
-    }
-
-    // @spec SITE-024
-    [Theory]
-    [InlineData(253, true)]
-    [InlineData(254, false)]
-    public void SiteStatus_ValidatesWorkloadNameLength(int length, bool valid)
-    {
-        var resource = new KubernetesDigitalFortressSiteResource
-        {
-            Metadata = new() { NamespaceProperty = "site-ns" },
-            Spec = new() { Id = "home", Name = "Home", WorkloadRef = new() { Kind = "Deployment", Name = new string('a', length) } }
-        };
-        if (valid)
-        {
-            Assert.Equal(new string('a', length), KubernetesSiteStatusProvider.GetWorkloadKey(resource).Name);
-        }
-        else
-        {
-            Assert.Throws<InvalidDataException>(() => KubernetesSiteStatusProvider.GetWorkloadKey(resource));
-        }
-    }
-
-    // @spec SITE-024
-    [Theory]
-    [InlineData("{}")]
-    [InlineData("null")]
-    [InlineData("""{"spec":{"replicas":-1}}""")]
-    [InlineData("""{"spec":{"replicas":"invalid"}}""")]
-    public async Task SiteStatus_RejectsMalformedWorkload(string workload)
-    {
-        await Assert.ThrowsAsync<InvalidDataException>(async () =>
-            await new KubernetesSiteStatusProvider().GetSiteStatusAsync(CreateLinkedResource("ReplicaSet", workload)));
     }
 
     // @spec SITE-034
@@ -603,15 +531,15 @@ public class KubernetesDigitalFortressProviderTests
         var configMap = await client.ListAsync(ConfigMap("ns", "cm"), null, default);
         Assert.Equal("AQID", configMap.Items[0].GetProperty("binaryData").GetProperty("a").GetString());
         Assert.Null(configMap.ContinueToken);
-        await client.ListAsync(new KubernetesResourceKey(KubernetesResourceKind.StatefulSet, "ns", "db"), null, default);
+        await client.ListAsync(new KubernetesResourceKey(KubernetesResourceKind.Pod, "ns", "app=web"), null, default);
 
         Assert.Equal("/apis/digitalfortress.swick.app/v1alpha1/digitalfortresssites", handler.Requests[0].AbsolutePath);
         Assert.Contains("continue=token", handler.Requests[0].Query);
         Assert.Contains("limit=500", handler.Requests[0].Query);
         Assert.Equal("/api/v1/namespaces/ns/configmaps", handler.Requests[1].AbsolutePath);
         Assert.Contains("fieldSelector=metadata.name%3Dcm", handler.Requests[1].Query);
-        Assert.Equal("/apis/apps/v1/namespaces/ns/statefulsets", handler.Requests[2].AbsolutePath);
-        Assert.Contains("fieldSelector=metadata.name%3Ddb", handler.Requests[2].Query);
+        Assert.Equal("/api/v1/namespaces/ns/pods", handler.Requests[2].AbsolutePath);
+        Assert.Contains("labelSelector=app%3Dweb", handler.Requests[2].Query);
     }
 
     // @spec SITE-031 SITE-033
@@ -640,6 +568,22 @@ public class KubernetesDigitalFortressProviderTests
         Assert.Equal(2, factoryCalls);
     }
 
+    // @spec SITE-024 SITE-031
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"items":null}""")]
+    [InlineData("""{"items":"invalid"}""")]
+    public async Task ResourceClient_RejectsMalformedPodList(string body)
+    {
+        var handler = new KubernetesHandler();
+        handler.Responses.Enqueue(body);
+        using var kubernetes = CreateClient(handler);
+        var client = new KubernetesResourceClient(kubernetes);
+
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            client.ListAsync(new KubernetesResourceKey(KubernetesResourceKind.Pod, "ns", "app=web"), null, default));
+    }
+
     // @spec SITE-031
     [Fact]
     public async Task ResourceClient_StreamsWatchEventsAndReportsExpiry()
@@ -650,7 +594,7 @@ public class KubernetesDigitalFortressProviderTests
             "{\"type\":\"BOOKMARK\",\"object\":{\"metadata\":{\"resourceVersion\":\"9\"}}}\n");
         using var kubernetes = CreateClient(handler);
         var client = new KubernetesResourceClient(kubernetes);
-        var key = new KubernetesResourceKey(KubernetesResourceKind.Deployment, "ns", "web");
+        var key = new KubernetesResourceKey(KubernetesResourceKind.Pod, "ns", "app=web");
 
         var events = new List<KubernetesResourceEvent>();
         await foreach (var change in client.WatchAsync(key, "7", 30, default))
@@ -660,11 +604,11 @@ public class KubernetesDigitalFortressProviderTests
 
         Assert.Equal([WatchEventType.Added, WatchEventType.Bookmark], events.Select(change => change.Type));
         var query = handler.Requests[0].Query;
-        Assert.Equal("/apis/apps/v1/namespaces/ns/deployments", handler.Requests[0].AbsolutePath);
+        Assert.Equal("/api/v1/namespaces/ns/pods", handler.Requests[0].AbsolutePath);
         Assert.Contains("watch=true", query);
         Assert.Contains("resourceVersion=7", query);
         Assert.Contains("allowWatchBookmarks=true", query);
-        Assert.Contains("fieldSelector=metadata.name%3Dweb", query);
+        Assert.Contains("labelSelector=app%3Dweb", query);
 
         handler.Status = HttpStatusCode.Gone;
         await Assert.ThrowsAsync<KubernetesResourceExpiredException>(async () =>
@@ -696,13 +640,6 @@ public class KubernetesDigitalFortressProviderTests
 
     private static Kubernetes CreateClient(KubernetesHandler handler) =>
         new(new KubernetesClientConfiguration { Host = "http://localhost" }, handler);
-
-    private static KubernetesDigitalFortressSiteResource CreateLinkedResource(string kind, string? workload) => new()
-    {
-        Metadata = new() { NamespaceProperty = "site-ns" },
-        Spec = new() { Id = "home", Name = "Home", WorkloadRef = new() { Kind = kind, Name = "workload" } },
-        Workload = new(workload is null ? null : JsonDocument.Parse(workload).RootElement.Clone())
-    };
 
     internal sealed class CatalogHarness : IAsyncDisposable
     {
