@@ -78,6 +78,12 @@ screen, with mobile safe-area spacing. Existing authorization and launch
 behavior are unchanged. The digital-fortress-experience and native-client LLDs own the
 navigation and layout details.
 
+**Owner-selected theme direction (2026-11-30):** The native client aligns its
+surfaces and controls with the web Digital Fortress's Fluent styling while
+retaining system light/dark selection and colored categories. It uses the
+shared concentric-walls mark introduced on main.
+The native-client LLD owns the presentation details.
+
 - **Digital Fortress users** need to find and open the sites available to their identity,
   browser, and device.
 - **Digital Fortress operators** configure OIDC, site manifests or Kubernetes resources,

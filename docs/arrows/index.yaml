@@ -74,20 +74,22 @@ arrows:
       - Validate CLIENT-071–073 one-action onboarding against a real provider on native targets.
       - Validate CLIENT-070 dedicated Android activity return on a device.
       - Validate startup bootstrap and CLIENT-063–066 embedded frame history, return navigation, and safe areas on native targets.
-      - Retain pending provider, home-network, and visual-identity validation.
+      - Rebuild the full Tauri Android APK and validate light/dark rendering and contrast on native targets.
+      - Retain pending provider and home-network validation.
     drift:
       - CLIENT-028/049/072 have cross-module regressions for platform Back during checking, saving, handoff, and save failure; Android-device navigation remains unverified.
       - CLIENT-003 desktop WebDriver text lookup includes buttons, with a regression for the Connect smoke assertion; Windows and Linux CI verification remains pending.
       - CLIENT-071–073 have DOM regression coverage and a production frontend build; browser geometry at 320 and 800 CSS pixels passes, while real-provider and native-device validation remain pending.
       - CLIENT-070's dedicated Android activity has Robolectric regression coverage, a release library build, an Android Rust host check, and shared frontend coverage; full-APK and device lifecycle validation remain pending.
-      - CLIENT-063–066 have frontend, Rust, and Android Robolectric history/control/layout/safe-area coverage, Linux and Windows/Android Rust compilation, and an Android x86_64 APK build.
+      - Before the theme update, CLIENT-063–066 had frontend, Rust, and Android Robolectric history/control/layout/safe-area coverage, Linux and Windows/Android Rust compilation, and an Android x86_64 APK build.
       - Native-device frame validation remains pending.
       - CLIENT-067–069 have DOM bootstrap regression coverage and a frontend production build, but Android-device startup remains unverified.
       - CLIENT-030/CLIENT-041/CLIENT-048/CLIENT-049 have DOM navigation and mocked-host browser geometry checks.
       - CLIENT-074 has a browser-rendered geometry regression with injected version labels; native-device verification remains pending.
       - CLIENT-050–053 have host/UI tests.
       - CLIENT-054 has Android plugin namespace regression coverage.
-      - CLIENT-055–058 (visual identity, concentric-walls app icon) have DOM tests and mocked-host screenshots.
+      - CLIENT-055–058 have frontend theme/contrast and DOM regressions, mocked-host screenshots before merging main, and Android frame Robolectric API 35 theme/contrast coverage in an isolated library build after the merge.
+      - The full Tauri Android APK has not been rebuilt after the theme update.
       - CLIENT-059–062 have Rust and DOM coverage plus pre-rebase Linux Tauri IPC and Windows and Android network-module cross-compilation.
       - Embedded webview behavior, Android cookie clearing, WebView theme/contrast rendering, the Android icon copy step, Windows and Android network detection, authenticated native UI, provider, credential-store, viewport, and device safe-area coverage remain unverified.
   runtime-services:

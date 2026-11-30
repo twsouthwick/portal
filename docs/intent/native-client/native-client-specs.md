@@ -57,9 +57,9 @@ workflow and local-test coverage; hosted builds and signing remain unverified.
 - [ ] **CLIENT-072** While a Connect operation is active, the client shall prevent duplicate submissions; it shall permit edits to invalidate a pending check and shall disable address editing and prevent platform Back from restoring the previous screen during saving and sign-in handoff. On failure it shall restore the controls needed to retry.
 - [ ] **CLIENT-073** When onboarding is displayed, the client shall use one compact centered form with the existing header brand and version footer, the `Add your Digital Fortress` heading, labeled address field, Connect button, and `Connect to open sign-in in your browser.` helper text. It shall omit the separate marketing introduction, large illustration, save-confirmation panel, saved-address summary, and password notice; progress and error content shall appear only when applicable.
 
-### Visual identity (owner-selected 2026-11-29)
+### Visual identity (owner-selected 2026-11-29, updated 2026-11-30)
 
-- [ ] **CLIENT-055** The client shall follow the system light or dark color-scheme preference, with text and controls meeting WCAG AA contrast in both themes. Evidence: `DigitalFortress.Client/src/style.css`.
+- [ ] **CLIENT-055** When an app-owned screen or embedded navigation frame is displayed, the client shall follow the system light or dark color-scheme preference and use Fluent-style neutral surfaces and blue primary actions, links, and focus indicators. In each theme, normal text shall contrast with its background by at least 4.5:1 and essential control boundaries and focus indicators shall contrast with adjacent colors by at least 3:1. Remote site styling shall not be changed. Evidence: `DigitalFortress.Client/src/theme.css`, `DigitalFortress.Client/src/style.css`, `DigitalFortress.Client/src/embedded-frame.css`, and the Android plugin's `EmbeddedFrame.kt`; tests: `DigitalFortress.Client/tests/theme.test.js` and the Android plugin's `EmbeddedFrameTest.kt`. Native-target rendering remains unverified.
 - [ ] **CLIENT-056** When rendering categories, the client shall give each category tile a color from a fixed palette by display order, repeating after the palette ends, and shall show the icons of up to three of its sites; that category's site cards shall use the same color. Evidence: `DigitalFortress.Client/src/sites.js`, `DigitalFortress.Client/src/digital-fortress.js`; test: `DigitalFortress.Client/tests/sites.test.js`.
 - [ ] **CLIENT-057** The client shall use one concentric-walls mark (a paper tile with a solid charcoal outer wall gated at the bottom, a solid charcoal keep, and a red core) as its in-app brand and its packaged app icon, generating every bundled icon size from one checked-in SVG source. Evidence: `DigitalFortress.Client/index.html`, `DigitalFortress.Client/src-tauri/icon-source/app-icon.svg`, `DigitalFortress.Client/src-tauri/icons/`.
 - [ ] **CLIENT-058** When site details offer both Open site and Open in app, the client shall present Open site as the primary action and Open in app as a secondary action. Evidence: `DigitalFortress.Client/src/digital-fortress.js`; test: `DigitalFortress.Client/tests/sites.test.js`.
@@ -103,7 +103,7 @@ workflow and local-test coverage; hosted builds and signing remain unverified.
 
 ### Embedded navigation frame (owner-approved design 2026-11-29)
 
-- [ ] **CLIENT-063** While an embedded site is displayed on Android, Windows, or Linux, the client shall display a persistent, trusted app-owned frame outside the remote document showing the manifest site's name, Back, and Return to Digital Fortress; the controls shall remain visible without obscuring site content, respect mobile safe-area insets, and follow the system light/dark theme. The remote document shall not gain Tauri IPC capabilities or Digital Fortress API tokens.
+- [ ] **CLIENT-063** While an embedded site is displayed on Android, Windows, or Linux, the client shall display a persistent, trusted app-owned frame outside the remote document showing the manifest site's name, Back, and Return to Digital Fortress; the controls shall remain visible without obscuring site content, respect mobile safe-area insets, and follow the client theme in CLIENT-055. The remote document shall not gain Tauri IPC capabilities or Digital Fortress API tokens.
 - [ ] **CLIENT-064** When the user activates the embedded frame's Back action, or invokes Android platform back while the embedded view is active, the client shall traverse that remote webview's history if a previous page exists; otherwise it shall close the embedded view and restore the launching Digital Fortress site details without exiting the app or navigating the hidden Digital Fortress view.
 - [ ] **CLIENT-065** When the user activates Return to Digital Fortress, the client shall close the embedded view and restore the launching Digital Fortress site details regardless of remote history; returning shall preserve the embedded cookie session for subsequent authorized visits, while Digital Fortress sign-out shall still clear that session under CLIENT-053.
 - [ ] **CLIENT-066** When opening the embedded frame or performing its navigation fails, the client shall report an actionable error; an incomplete frame shall not leave the user trapped in a remote page without working Digital Fortress navigation.
@@ -113,11 +113,15 @@ CLIENT-063–066 implementation: `DigitalFortress.Client/embedded-frame.html`,
 `DigitalFortress.Client/src/embedded-frame.js`, `DigitalFortress.Client/src/embedded-frame.css`,
 `DigitalFortress.Client/src-tauri/src/embedded.rs`, and the Android plugin's
 `EmbeddedFrame.kt`. Coverage: `DigitalFortress.Client/tests/embedded-frame.test.js`,
-the Rust host's frame tests, the session's authorized-site lookup test, and
-the Android plugin's `EmbeddedFrameTest.kt`. Frontend and Rust tests,
+`DigitalFortress.Client/tests/theme.test.js`, the Rust host's frame tests,
+the session's authorized-site lookup test, and the Android plugin's
+`EmbeddedFrameTest.kt`. Before the theme update, frontend and Rust tests,
 Android Robolectric history/control/layout/safe-area tests, native Rust
 compilation on Linux and for Windows/Android, and an Android x86_64 APK build
-pass. Embedded browsing on native devices remains unverified.
+passed. After the theme update and merge, the four Android frame tests and six
+embedded-activity tests passed on Robolectric API 35 in an isolated library
+build. The full Tauri Android APK has not been rebuilt for this update, and
+embedded browsing on native devices remains unverified.
 
 CLIENT-070 adds `EmbeddedSiteActivity.kt` and `EmbeddedSiteActivityTest.kt`.
 After rebasing onto the Digital Fortress rename, the eight Android Robolectric
