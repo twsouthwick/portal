@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -229,12 +230,138 @@ public class KubernetesDigitalFortressProviderTests
         await using var catalog = await CatalogHarness.StartAsync(client);
         Assert.Equal(["a", "b"], (await catalog.Provider.GetSiteDetailsAsync()).Sites.Select(site => site.Id));
 
+        var relistStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishRelist = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var siteLists = 0;
+        client.BeforeListAsync = (key, _) =>
+        {
+            if (key == KubernetesResourceKey.Sites && Interlocked.Increment(ref siteLists) == 1)
+            {
+                relistStarted.TrySetResult();
+                return finishRelist.Task;
+            }
+            return Task.CompletedTask;
+        };
         client.Set(KubernetesResourceKey.Sites, """{"metadata":{"name":"b"},"spec":{"id":"b","name":"B"}}""");
         client.Send(KubernetesResourceKey.Sites, WatchEventType.Error, """{"kind":"Status","code":410}""");
+
+        try
+        {
+            await relistStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await catalog.WaitForStatusAsync(KubernetesCatalogStatus.Unavailable);
+            await Assert.ThrowsAsync<DigitalFortressCatalogUnavailableException>(
+                async () => await catalog.Provider.GetSiteDetailsAsync());
+        }
+        finally
+        {
+            finishRelist.TrySetResult();
+        }
 
         var details = await catalog.WaitForAsync(details => details.Sites.Count() == 1);
         Assert.Equal("b", Assert.Single(details.Sites).Id);
         Assert.Equal(KubernetesCatalogStatus.Available, catalog.Store.Current.Status);
+    }
+
+    // @spec SITE-032 SITE-033 SITE-035
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DependencyReferenceChange_HidesOldSnapshotUntilDependencySyncCompletes(bool workloadDependency)
+    {
+        var oldWorkload = new KubernetesResourceKey(KubernetesResourceKind.Deployment, "site-ns", "old-workload");
+        var newWorkload = new KubernetesResourceKey(KubernetesResourceKind.Deployment, "site-ns", "new-workload");
+        var oldContent = ConfigMap("site-ns", "old-content");
+        var newContent = ConfigMap("site-ns", "new-content");
+        var client = new FakeResourceClient();
+        client.Set(KubernetesResourceKey.Sites, workloadDependency
+            ? """{"metadata":{"name":"home","namespace":"site-ns"},"spec":{"id":"home","name":"Home","roles":["old"],"workloadRef":{"kind":"Deployment","name":"old-workload"}}}"""
+            : """{"metadata":{"name":"home","namespace":"site-ns"},"spec":{"id":"home","name":"Home","roles":["old"],"contentRef":{"name":"old-content"}}}""");
+        client.Set(oldWorkload, """{"metadata":{"name":"old-workload","namespace":"site-ns"},"spec":{"replicas":1}}""");
+        client.Set(oldContent, """{"metadata":{"name":"old-content","namespace":"site-ns"},"data":{"old.txt":"old"}}""");
+        client.Set(newContent, """{"metadata":{"name":"new-content","namespace":"site-ns"},"data":{"new.txt":"new"}}""");
+
+        var pendingDependency = workloadDependency ? newWorkload : newContent;
+        var dependencyListStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishDependencyList = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.BeforeListAsync = (key, _) =>
+        {
+            if (key == pendingDependency)
+            {
+                dependencyListStarted.TrySetResult();
+                return finishDependencyList.Task;
+            }
+            return Task.CompletedTask;
+        };
+        await using var catalog = await CatalogHarness.StartAsync(client);
+
+        var original = Assert.Single((await catalog.Provider.GetSiteDetailsAsync()).Sites);
+        Assert.Equal(["old"], original.Roles);
+        if (!workloadDependency)
+        {
+            Assert.True(original.Content?.GetFileInfo("old.txt").Exists);
+        }
+
+        client.Send(KubernetesResourceKey.Sites, WatchEventType.Modified, workloadDependency
+            ? """{"metadata":{"name":"home","namespace":"site-ns"},"spec":{"id":"home","name":"Home","roles":["new"],"workloadRef":{"kind":"Deployment","name":"new-workload"}}}"""
+            : """{"metadata":{"name":"home","namespace":"site-ns"},"spec":{"id":"home","name":"Home","roles":["new"],"contentRef":{"name":"new-content"}}}""");
+
+        try
+        {
+            await dependencyListStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await catalog.WaitForStatusAsync(KubernetesCatalogStatus.Synchronizing);
+            await Assert.ThrowsAsync<DigitalFortressCatalogUnavailableException>(
+                async () => await catalog.Provider.GetSiteDetailsAsync());
+        }
+        finally
+        {
+            finishDependencyList.TrySetResult();
+        }
+
+        var updated = await catalog.WaitForAsync(_ => true);
+        if (workloadDependency)
+        {
+            Assert.Empty(updated.Sites);
+        }
+        else
+        {
+            var site = Assert.Single(updated.Sites);
+            Assert.Equal(["new"], site.Roles);
+            Assert.True(site.Content?.GetFileInfo("new.txt").Exists);
+            Assert.False(site.Content?.GetFileInfo("old.txt").Exists);
+        }
+    }
+
+    // @spec SITE-033
+    [Fact]
+    public async Task WatchRetry_PreservesBackoffWhenListingSucceedsButWatchingFails()
+    {
+        var client = new FakeResourceClient
+        {
+            WatchFailure = key => key == KubernetesResourceKey.Sites ? new IOException("watch denied") : null
+        };
+        var attempts = new ConcurrentQueue<DateTimeOffset>();
+        client.BeforeListAsync = (key, _) =>
+        {
+            if (key == KubernetesResourceKey.Sites)
+            {
+                attempts.Enqueue(DateTimeOffset.UtcNow);
+            }
+            return Task.CompletedTask;
+        };
+        await using var catalog = await CatalogHarness.StartAsync(
+            client,
+            KubernetesCatalogStatus.Unavailable,
+            options: new KubernetesCatalogWatcherOptions
+            {
+                InitialRetryDelay = TimeSpan.FromMilliseconds(80),
+                MaxRetryDelay = TimeSpan.FromMilliseconds(500)
+            });
+
+        await Eventually(() => attempts.Count >= 3);
+        var times = attempts.ToArray();
+        var firstDelay = times[1] - times[0];
+        var secondDelay = times[2] - times[1];
+        Assert.True(secondDelay > firstDelay, $"Expected retry delay to increase; got {firstDelay} then {secondDelay}.");
     }
 
     // @spec SITE-033 SITE-035
@@ -487,6 +614,32 @@ public class KubernetesDigitalFortressProviderTests
         Assert.Contains("fieldSelector=metadata.name%3Ddb", handler.Requests[2].Query);
     }
 
+    // @spec SITE-031 SITE-033
+    [Fact]
+    public async Task ResourceClient_RetriesClientInitializationAfterFailure()
+    {
+        var handler = new KubernetesHandler();
+        handler.Responses.Enqueue("""{"metadata":{"resourceVersion":"5"},"items":[]}""");
+        using var kubernetes = CreateClient(handler);
+        var factoryCalls = 0;
+        var client = new KubernetesResourceClient(() =>
+        {
+            if (Interlocked.Increment(ref factoryCalls) == 1)
+            {
+                throw new InvalidOperationException("Configuration is temporarily unavailable.");
+            }
+
+            return kubernetes;
+        });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => client.ListAsync(KubernetesResourceKey.Sites, null, default));
+        var page = await client.ListAsync(KubernetesResourceKey.Sites, null, default);
+
+        Assert.Empty(page.Items);
+        Assert.Equal(2, factoryCalls);
+    }
+
     // @spec SITE-031
     [Fact]
     public async Task ResourceClient_StreamsWatchEventsAndReportsExpiry()
@@ -569,14 +722,16 @@ public class KubernetesDigitalFortressProviderTests
             IKubernetesResourceClient client,
             KubernetesCatalogStatus expected = KubernetesCatalogStatus.Available,
             ISiteStatusProvider<KubernetesDigitalFortressSiteResource>? statusProvider = null,
-            ILogger<KubernetesCatalogWatcher>? logger = null)
+            ILogger<KubernetesCatalogWatcher>? logger = null,
+            KubernetesCatalogWatcherOptions? options = null)
         {
             var store = new KubernetesCatalogSnapshotStore();
-            var watcher = new KubernetesCatalogWatcher(store, client, statusProvider, logger, new KubernetesCatalogWatcherOptions
-            {
-                InitialRetryDelay = TimeSpan.FromMilliseconds(20),
-                MaxRetryDelay = TimeSpan.FromMilliseconds(100)
-            });
+            var watcher = new KubernetesCatalogWatcher(
+                store, client, statusProvider, logger, options ?? new KubernetesCatalogWatcherOptions
+                {
+                    InitialRetryDelay = TimeSpan.FromMilliseconds(20),
+                    MaxRetryDelay = TimeSpan.FromMilliseconds(100)
+                });
             var harness = new CatalogHarness(watcher, store);
             await watcher.StartAsync(default);
             await harness.WaitForStatusAsync(expected);
@@ -625,6 +780,8 @@ public class KubernetesDigitalFortressProviderTests
 
         public int PageSize { get; init; } = int.MaxValue;
         public Func<KubernetesResourceKey, Exception?>? ListFailure { get; set; }
+        public Func<KubernetesResourceKey, Exception?>? WatchFailure { get; set; }
+        public Func<KubernetesResourceKey, CancellationToken, Task>? BeforeListAsync { get; set; }
 
         public IReadOnlyList<KubernetesResourceKey> Lists
         {
@@ -658,22 +815,29 @@ public class KubernetesDigitalFortressProviderTests
             }
         }
 
-        public Task<KubernetesResourcePage> ListAsync(
+        public async Task<KubernetesResourcePage> ListAsync(
             KubernetesResourceKey key, string? continueToken, CancellationToken cancellationToken)
         {
             lock (_lock)
             {
                 _lists.Add(key);
+            }
+            if (BeforeListAsync is { } beforeList)
+            {
+                await beforeList(key, cancellationToken);
+            }
+
+            lock (_lock)
+            {
                 if (ListFailure?.Invoke(key) is { } failure)
                 {
-                    return Task.FromException<KubernetesResourcePage>(failure);
+                    throw failure;
                 }
-
                 var items = _items.GetValueOrDefault(key) ?? [];
                 var offset = continueToken is null ? 0 : int.Parse(continueToken);
                 var page = items.Skip(offset).Take(PageSize).ToArray();
                 var next = offset + page.Length < items.Length ? (offset + page.Length).ToString() : null;
-                return Task.FromResult(new KubernetesResourcePage(page, "1", next));
+                return new KubernetesResourcePage(page, "1", next);
             }
         }
 
@@ -681,6 +845,10 @@ public class KubernetesDigitalFortressProviderTests
             KubernetesResourceKey key, string resourceVersion, int timeoutSeconds,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {
+            if (WatchFailure?.Invoke(key) is { } failure)
+            {
+                throw failure;
+            }
             var channel = Watch(key);
             lock (_lock)
             {

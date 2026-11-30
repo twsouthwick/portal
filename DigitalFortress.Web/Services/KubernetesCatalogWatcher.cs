@@ -46,12 +46,24 @@ public sealed class KubernetesCatalogWatcher(
         {
             while (await _signals.Reader.WaitToReadAsync(stoppingToken))
             {
+                List<TaskCompletionSource>? reconciled = null;
                 while (_signals.Reader.TryRead(out var signal))
                 {
                     Apply(signal);
+                    if (signal.Reconciled is { } completion)
+                    {
+                        (reconciled ??= []).Add(completion);
+                    }
                 }
 
                 await ReconcileAsync(stoppingToken);
+                if (reconciled is not null)
+                {
+                    foreach (var completion in reconciled)
+                    {
+                        completion.TrySetResult();
+                    }
+                }
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -137,7 +149,6 @@ public sealed class KubernetesCatalogWatcher(
                 }
 
                 await _signals.Writer.WriteAsync(new Signal(subscription, SignalKind.Synced, Items: items), cancellationToken);
-                delay = _options.InitialRetryDelay;
 
                 while (true)
                 {
@@ -165,9 +176,13 @@ public sealed class KubernetesCatalogWatcher(
                             }
                         }
                     }
-                    catch (KubernetesResourceExpiredException)
+                    catch (KubernetesResourceExpiredException exception)
                     {
                         _logger.LogInformation("The {Resource} watch expired; relisting.", subscription.Key);
+                        var reconciled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                        await _signals.Writer.WriteAsync(
+                            new Signal(subscription, SignalKind.Failed, Error: exception, Reconciled: reconciled), cancellationToken);
+                        await reconciled.Task.WaitAsync(cancellationToken);
                         break;
                     }
 
@@ -293,6 +308,7 @@ public sealed class KubernetesCatalogWatcher(
             }
             if (!DependenciesReady(workloadKeys.Values))
             {
+                PublishSynchronizing();
                 return;
             }
 
@@ -322,6 +338,7 @@ public sealed class KubernetesCatalogWatcher(
             Retain(KubernetesResourceKind.ConfigMap, contentKeys.Values.ToHashSet());
             if (!DependenciesReady(contentKeys.Values))
             {
+                PublishSynchronizing();
                 return;
             }
 
@@ -384,6 +401,15 @@ public sealed class KubernetesCatalogWatcher(
         }
     }
 
+    private void PublishSynchronizing()
+    {
+        _fingerprint = null;
+        if (store.Current.Status != KubernetesCatalogStatus.Synchronizing)
+        {
+            store.Publish(KubernetesCatalogState.Synchronizing);
+        }
+    }
+
     private static JsonElement? FindNamed(Subscription subscription) =>
         subscription.Items.Values
             .Where(item => GetMetadataString(item, "name") == subscription.Key.Name)
@@ -425,7 +451,8 @@ public sealed class KubernetesCatalogWatcher(
         IReadOnlyList<JsonElement>? Items = null,
         WatchEventType Type = default,
         JsonElement Object = default,
-        Exception? Error = null);
+        Exception? Error = null,
+        TaskCompletionSource? Reconciled = null);
 
     private sealed class Subscription(KubernetesResourceKey key, CancellationTokenSource cancellation)
     {

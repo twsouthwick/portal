@@ -5,7 +5,7 @@ namespace DigitalFortress.Web.Services;
 
 public static class KubernetesDigitalFortressProviderExtensions
 {
-    // @spec SITE-005 SITE-026 SITE-030
+    // @spec SITE-005 SITE-026 SITE-030 SITE-033
     public static DigitalFortressProviderBuilder AddKubernetes(this DigitalFortressProviderBuilder digitalFortress)
     {
         if (!HasKubernetesConfiguration())
@@ -16,13 +16,13 @@ public static class KubernetesDigitalFortressProviderExtensions
         var services = digitalFortress.Host.Services;
         services.TryAddSingleton<KubernetesCatalogSnapshotStore>();
         services.TryAddSingleton<KubernetesCatalogWatcherOptions>();
-        services.TryAddSingleton<IKubernetesResourceClient>(_ =>
+        services.TryAddSingleton<IKubernetesResourceClient>(_ => new KubernetesResourceClient(() =>
         {
             var configuration = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KUBERNETES_SERVICE_HOST"))
                 ? KubernetesClientConfiguration.InClusterConfig()
                 : KubernetesClientConfiguration.BuildDefaultConfig();
-            return new KubernetesResourceClient(new Kubernetes(configuration));
-        });
+            return new Kubernetes(configuration);
+        }));
         services.TryAddSingleton(provider => new KubernetesCatalogWatcher(
             provider.GetRequiredService<KubernetesCatalogSnapshotStore>(),
             provider.GetRequiredService<IKubernetesResourceClient>(),

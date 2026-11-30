@@ -148,6 +148,52 @@ public sealed class DigitalFortressProviderRegistrationTests
         }
     }
 
+    // @spec SITE-030 SITE-033 SITE-035
+    [Fact]
+    public async Task InvalidKubeconfig_DoesNotPreventHostStartupAndPublishesUnavailable()
+    {
+        var oldConfig = Environment.GetEnvironmentVariable("KUBECONFIG");
+        var oldHost = Environment.GetEnvironmentVariable("KUBERNETES_SERVICE_HOST");
+        var directory = Path.Combine(Path.GetTempPath(), $"digital-fortress-provider-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+
+        try
+        {
+            var kubeconfig = Path.Combine(directory, "invalid-kubeconfig");
+            await File.WriteAllTextAsync(kubeconfig, "apiVersion: [");
+            Environment.SetEnvironmentVariable("KUBERNETES_SERVICE_HOST", null);
+            Environment.SetEnvironmentVariable("KUBECONFIG", kubeconfig);
+            var builder = Host.CreateApplicationBuilder();
+            builder.AddDigitalFortressProvider(digitalFortress => digitalFortress.AddKubernetes());
+            using var host = builder.Build();
+
+            await host.StartAsync();
+
+            var provider = host.Services.GetRequiredService<IDigitalFortressProvider>();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (true)
+            {
+                try
+                {
+                    await provider.GetSiteDetailsAsync(timeout.Token);
+                }
+                catch (DigitalFortressCatalogUnavailableException)
+                {
+                    break;
+                }
+                await Task.Delay(20, timeout.Token);
+            }
+
+            await host.StopAsync();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("KUBECONFIG", oldConfig);
+            Environment.SetEnvironmentVariable("KUBERNETES_SERVICE_HOST", oldHost);
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     // @spec SITE-027
     [Theory]
     [InlineData("""["172.20.12.34/20","fd42::1/48"]""")]

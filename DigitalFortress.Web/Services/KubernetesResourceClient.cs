@@ -51,17 +51,30 @@ public sealed class KubernetesWatchException(string message) : Exception(message
 /// </summary>
 public sealed class KubernetesResourceExpiredException(string message) : Exception(message);
 
-// @spec SITE-031 SITE-032
-public sealed class KubernetesResourceClient(IKubernetes kubernetes) : IKubernetesResourceClient
+// @spec SITE-031 SITE-032 SITE-033
+public sealed class KubernetesResourceClient : IKubernetesResourceClient
 {
     internal const string Group = "digitalfortress.swick.app";
     internal const string Version = "v1alpha1";
     internal const string Plural = "digitalfortresssites";
     private const int PageSize = 500;
+    private readonly object _clientLock = new();
+    private readonly Func<IKubernetes> _kubernetesFactory;
+    private IKubernetes? _kubernetes;
+
+    public KubernetesResourceClient(IKubernetes kubernetes) : this(() => kubernetes)
+    {
+    }
+
+    public KubernetesResourceClient(Func<IKubernetes> kubernetesFactory)
+    {
+        _kubernetesFactory = kubernetesFactory;
+    }
 
     public async Task<KubernetesResourcePage> ListAsync(
         KubernetesResourceKey key, string? continueToken, CancellationToken cancellationToken)
     {
+        var kubernetes = GetClient();
         JsonElement list = key.Kind switch
         {
             KubernetesResourceKind.DigitalFortressSite =>
@@ -102,6 +115,7 @@ public sealed class KubernetesResourceClient(IKubernetes kubernetes) : IKubernet
         KubernetesResourceKey key, string resourceVersion, int timeoutSeconds,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        var kubernetes = GetClient();
         IAsyncEnumerable<(WatchEventType, JsonElement)> events;
         Exception? error = null;
         void OnError(Exception exception) => error ??= exception;
@@ -168,6 +182,14 @@ public sealed class KubernetesResourceClient(IKubernetes kubernetes) : IKubernet
     }
 
     private static string FieldSelector(KubernetesResourceKey key) => $"metadata.name={key.Name}";
+
+    private IKubernetes GetClient()
+    {
+        lock (_clientLock)
+        {
+            return _kubernetes ??= _kubernetesFactory();
+        }
+    }
 
     private static string WorkloadPlural(KubernetesResourceKind kind) => kind switch
     {

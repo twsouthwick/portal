@@ -129,16 +129,24 @@ enum Connect {
     Failed,
 }
 
-async fn connect(client: &Client, origin: &DigitalFortressOrigin, token: &str) -> Connect {
-    let response = match client
-        .get(origin.join(CHANGES_PATH))
-        .header(ACCEPT, "text/event-stream")
-        .header(AUTHORIZATION, format!("Bearer {token}"))
-        .send()
-        .await
+async fn connect(
+    client: &Client,
+    origin: &DigitalFortressOrigin,
+    token: &str,
+    header_timeout: Duration,
+) -> Connect {
+    let response = match tokio::time::timeout(
+        header_timeout,
+        client
+            .get(origin.join(CHANGES_PATH))
+            .header(ACCEPT, "text/event-stream")
+            .header(AUTHORIZATION, format!("Bearer {token}"))
+            .send(),
+    )
+    .await
     {
-        Ok(response) => response,
-        Err(_) => return Connect::Failed,
+        Ok(Ok(response)) => response,
+        _ => return Connect::Failed,
     };
     match response.status() {
         StatusCode::OK => {}
@@ -212,7 +220,18 @@ async fn listen(
             }
         };
         match parser.push(&bytes) {
-            Ok(events) => pending = events.last().copied().or(pending),
+            Ok(events) => {
+                for event in events {
+                    if event == ChangeEvent::Unavailable {
+                        pending = None;
+                        if !apply(manager, origin, generation, event, publish).await {
+                            return StreamEnd::Stale;
+                        }
+                    } else {
+                        pending = Some(event);
+                    }
+                }
+            }
             Err(StreamTooLarge) => return StreamEnd::Reconnect,
         }
     }
@@ -251,7 +270,7 @@ pub async fn run_live_updates(
             }
         };
         force_token = false;
-        match connect(client, origin, &token).await {
+        match connect(client, origin, &token, PROBE_TIMEOUT).await {
             Connect::Stream(response) => {
                 retried_unauthorized = false;
                 backoff = options.initial_backoff;
@@ -308,5 +327,38 @@ mod tests {
     fn rejects_oversized_lines() {
         let mut parser = SseParser::default();
         assert_eq!(parser.push(&vec![b'a'; MAX_LINE_BYTES + 1]), Err(StreamTooLarge));
+    }
+
+    #[tokio::test]
+    async fn bounds_wait_for_stream_response_headers() {
+        use digital_fortress_onboarding::OriginPolicy;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0; 1024];
+            let _ = socket.read(&mut request).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let _ = socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 0\r\n\r\n")
+                .await;
+        });
+        let origin = DigitalFortressOrigin::parse(
+            &format!("http://{address}"),
+            OriginPolicy::AllowHttpLoopback,
+        )
+        .unwrap();
+
+        let result = connect(
+            &live_client().unwrap(),
+            &origin,
+            "access-token",
+            Duration::from_millis(20),
+        )
+        .await;
+        assert!(matches!(result, Connect::Failed));
+        server.await.unwrap();
     }
 }

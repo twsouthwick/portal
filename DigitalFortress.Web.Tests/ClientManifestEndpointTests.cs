@@ -427,8 +427,11 @@ public sealed class ClientManifestEndpointTests
         Assert.Equal("event: changed", await reader.ReadLineAsync(timeout.Token));
         Assert.Equal("data: changed", await reader.ReadLineAsync(timeout.Token));
         Assert.Equal("", await reader.ReadLineAsync(timeout.Token));
-        Assert.Equal(": heartbeat", await reader.ReadLineAsync(timeout.Token));
-        Assert.Equal("", await reader.ReadLineAsync(timeout.Token));
+        for (var heartbeat = 0; heartbeat < 3; heartbeat++)
+        {
+            Assert.Equal(": heartbeat", await reader.ReadLineAsync(timeout.Token));
+            Assert.Equal("", await reader.ReadLineAsync(timeout.Token));
+        }
 
         provider.Failure = new DigitalFortressCatalogUnavailableException("down");
         provider.Signal();

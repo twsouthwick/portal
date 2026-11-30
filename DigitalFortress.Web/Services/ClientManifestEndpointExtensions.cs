@@ -142,19 +142,30 @@ public static class ClientManifestEndpointExtensions
             try
             {
                 await WriteStateAsync(context, digitalFortress, logger, cancellationToken);
+                using var heartbeatTimer = new PeriodicTimer(heartbeat);
+                var changed = pending.Reader.WaitToReadAsync(cancellationToken).AsTask();
+                var heartbeatElapsed = heartbeatTimer.WaitForNextTickAsync(cancellationToken).AsTask();
                 while (!cancellationToken.IsCancellationRequested)
                 {
-                    var changed = pending.Reader.WaitToReadAsync(cancellationToken).AsTask();
-                    if (await Task.WhenAny(changed, Task.Delay(heartbeat, cancellationToken)) == changed)
+                    if (await Task.WhenAny(changed, heartbeatElapsed) == changed)
                     {
-                        await changed;
+                        if (!await changed)
+                        {
+                            break;
+                        }
                         pending.Reader.TryRead(out _);
                         await WriteStateAsync(context, digitalFortress, logger, cancellationToken);
+                        changed = pending.Reader.WaitToReadAsync(cancellationToken).AsTask();
                     }
                     else
                     {
+                        if (!await heartbeatElapsed)
+                        {
+                            break;
+                        }
                         await context.Response.WriteAsync(": heartbeat\n\n", cancellationToken);
                         await context.Response.Body.FlushAsync(cancellationToken);
+                        heartbeatElapsed = heartbeatTimer.WaitForNextTickAsync(cancellationToken).AsTask();
                     }
                 }
             }

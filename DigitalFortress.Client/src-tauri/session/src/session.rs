@@ -988,6 +988,53 @@ mod tests {
         assert!(store.load().unwrap().is_some());
     }
 
+    // @spec CLIENT-072 CLIENT-075
+    #[tokio::test]
+    async fn unavailable_event_is_not_coalesced_away_by_following_changed_event() {
+        use crate::live::{LiveUpdate, live_client, run_live_updates};
+
+        let idp = mock_idp().await;
+        let digital_fortress = digital_fortress(
+            &idp,
+            vec![(200, Some("\"v1\"")), (200, Some("\"v2\"")), (500, None)],
+        )
+        .await;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(MemoryCredentialStore::default());
+        let manager = manager(dir.path(), store.clone());
+        let origin = digital_fortress.server.origin();
+        sign_in(&manager, &origin).await;
+        let account = store.load().unwrap().unwrap().account;
+        digital_fortress.changes.lock().unwrap().push(sse(
+            "event: unavailable\ndata: unavailable\n\nevent: changed\ndata: changed\n\n",
+        ));
+        let generation = manager.live_generation(&origin).await.unwrap();
+        let updates = Arc::new(StdMutex::new(Vec::new()));
+        let published = updates.clone();
+
+        let _ = tokio::time::timeout(
+            Duration::from_millis(300),
+            run_live_updates(&manager, &live_client().unwrap(), &origin, generation, live_options(), move |update| {
+                published.lock().unwrap().push(update)
+            }),
+        )
+        .await;
+
+        let views: Vec<SessionView> = updates
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|update| match update {
+                LiveUpdate::View(view) => Some(view.clone()),
+                LiveUpdate::Connection(_) => None,
+            })
+            .collect();
+        assert!(views.iter().any(|view| view.status == SessionStatus::Unavailable && view.manifest.is_none()));
+        assert!(views.last().is_some_and(|view| view.manifest.is_none()));
+        assert!(!crate::cache::cache_path(dir.path(), &account).exists());
+        assert!(store.load().unwrap().is_some(), "unavailability retains credentials");
+    }
+
     // @spec CLIENT-074
     #[tokio::test]
     async fn live_updates_stop_and_reject_events_after_sign_out() {
