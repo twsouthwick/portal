@@ -3,9 +3,6 @@
 ###############################################################################
 * text=auto
 
-# Preserve independent edits when multiple branches update the LID map index.
-docs/arrows/index.yaml merge=union
-
 ###############################################################################
 # Set default behavior for command prompt diff.
 #

@@ -11,8 +11,10 @@ Copilot. It complements the always-on instructions in `AGENTS.md`; read
 
 ## Before changing code
 
-1. Start at `docs/arrows/index.yaml`. Read the selected segment's arrow
-   document, then follow its HLD, LLD, EARS, tests, and implementation
+1. Start from the GitHub issue for the work (Epic → Feature → User Story/Task
+   sub-issues; check its "blocked by" links). If there is no issue, ask
+   whether to create one. Use `docs/arrows/index.yaml` to find the owning
+   segment, then follow its HLD, LLD, EARS, tests, and implementation
    references.
 2. Check that the HLD, LLD, EARS specifications, and tests are coherent for the
    proposed change. Treat the design and specifications as the source of
@@ -35,8 +37,10 @@ Copilot. It complements the always-on instructions in `AGENTS.md`; read
 4. Implement the approved behavior and put `@spec` citations at the behavior's
    owning entry point, not every helper.
 5. Run the existing relevant tests/builds. Verify the documents, tests, and
-   implementation agree. Update the segment arrow and `index.yaml` in the same
-   change when references, coverage, or status change.
+   implementation agree. Update the segment arrow only when references or spec
+   ranges move. Do not record status, next steps, verification gaps, or coverage
+   counts in `docs/`; file or update an issue instead, and link the issue from
+   the pull request (`Closes #N`).
 
 For bugs, locate where behavior diverges from intent and cascade from that
 point. Do not short-circuit directly to a code-only fix.
@@ -45,8 +49,7 @@ point. Do not short-circuit directly to a code-only fix.
 
 Digital Fortress's maps describe observed behavior, not an assertion that every current
 behavior is desired. Preserve evidence and distinguish implementation from
-planned work. Do not mark a segment `AUDITED` or `OK` merely because its map
-exists. Copilot does not run LID's upstream Claude Code `/map-codebase`
+planned work; planned work belongs in issues. Copilot does not run LID's upstream Claude Code `/map-codebase`
 command or enforce its automatic review stops; follow the manual review gates
 in `docs/lid/workflow.md`.
 

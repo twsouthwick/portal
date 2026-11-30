@@ -51,6 +51,8 @@ HLD → LLDs → EARS → Tests → Code
 
 Treat design documents as the source of truth. Inspect and approve each phase before continuing; do not make a judgment call for the owner when a decision or interpretation is ambiguous. For brownfield mapping, read every in-scope source and configuration file, present distinct segmentation lenses and granularity options, and obtain approval of the final component boundaries before creating maps. Do not claim coverage for files that were not inspected.
 
-Start map navigation at `docs/arrows/index.yaml`, then follow the selected segment's arrow document to its design, EARS specifications, tests, and implementation. Keep the arrow index and cross-links current when maps are introduced or changed. Code and tests should cite applicable EARS IDs with `@spec` annotations.
+Track work in GitHub Issues, not in repository documents: Epic → Feature → User Story/Task via native sub-issues, Bug for defects, "blocked by" links for dependencies, and the [project board](https://github.com/users/twsouthwick/projects/1) for status. Put acceptance criteria in the issue (EARS wording and spec IDs when normative) and link the issue from the pull request. Never add status, next steps, drift, verification gaps, coverage counts, or audit dates to `docs/arrows/` or `docs/intent/`; file or update an issue instead.
+
+Use `docs/arrows/index.yaml` to find the owning segment, then follow its arrow document to the design, EARS specifications, tests, and implementation. Update arrow documents only when references, spec ranges, or segments change. Code and tests should cite applicable EARS IDs with `@spec` annotations.
 
 Copilot does not run LID's Claude Code `/map-codebase` command. Follow the documented manual phase gates instead; do not imply that the plugin command or its automatic stops are available in Copilot.

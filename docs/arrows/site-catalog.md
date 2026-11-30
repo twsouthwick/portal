@@ -3,21 +3,11 @@
 Loads, composes, maps, and serves site metadata and content from file, ZIP, and
 Kubernetes sources.
 
-## Status
+## Work Tracking
 
-**MAPPED** — first reconstructed 2026-11-27. Nine EARS requirements describe
-observed behavior; precedence and refresh policy remain owner decisions. The
-owner-approved client manifest contract and issue #7 endpoint behavior
-(SITE-010–SITE-019) are implemented; provider precedence and runtime refresh
-remain owner decisions.
-The owner-approved all-namespace Kubernetes scope (SITE-005, SITE-007,
-SITE-020) is implemented with targeted provider and registration coverage.
-Owner-approved workload linkage and the injectable status abstraction
-(SITE-021–026) are implemented with provider and DI coverage; live cluster
-behavior remains unverified.
-The owner-approved home-network manifest extension (SITE-027–029) is
-implemented with provider, endpoint, and authorization tests. ZIP-backed
-CIDR configuration has been checked manually; automated coverage is pending.
+Status, next steps, and verification gaps are tracked in GitHub Issues under
+[#108](https://github.com/twsouthwick/portal/issues/108). This page is
+navigation only; update it when references or spec ranges change.
 
 ## References
 
@@ -57,25 +47,13 @@ mapping; `KubernetesSiteStatusProvider` checks linked workload desired replicas.
 
 ## Spec Coverage
 
-| Category | Spec IDs | Implemented | Deferred | Gaps |
-|---|---|---:|---:|---:|
-| File/ZIP loading, composition, Kubernetes mapping, content | SITE-001, SITE-002, SITE-003, SITE-004, SITE-005, SITE-006, SITE-007, SITE-008, SITE-009 | 9 | 0 | 0 known implementation gaps |
-| Client manifest contract | SITE-010, SITE-011, SITE-012, SITE-013, SITE-014, SITE-015, SITE-016, SITE-017, SITE-018, SITE-019 | 10 | 0 | 0 known implementation gaps |
-| Cross-namespace duplicate rejection | SITE-020 | 1 | 0 | 0 known implementation gaps |
-| Workload availability and status abstraction | SITE-021, SITE-022, SITE-023, SITE-024, SITE-025, SITE-026 | 6 | 0 | Live cluster behavior unverified |
-| Home-network manifest configuration | SITE-027, SITE-028, SITE-029 | 3 | 0 | ZIP-backed configuration checked manually; automated regression pending |
-
-**Traceability:** Provider and content tests cover portions of SITE-001–009,
-with citations for SITE-005 and SITE-007; the other requirements in that range
-still lack annotations. Cross-namespace duplicate tests and provider entry
-points cite SITE-020. Client manifest code and tests cite SITE-010–019 with
-`@spec`. The counts reflect source reconstruction, not
-mechanically checked test coverage.
-Workload status code and tests cite SITE-021–026; DI registration tests cite
-SITE-026.
-Home-network file loading, projection, endpoint, and authorization tests cite
-SITE-027–029; loading, validation, and projection entry points cite the
-corresponding requirements.
+| Category | Spec IDs |
+|---|---|
+| File/ZIP loading, composition, Kubernetes mapping, content | SITE-001, SITE-002, SITE-003, SITE-004, SITE-005, SITE-006, SITE-007, SITE-008, SITE-009 |
+| Client manifest contract | SITE-010, SITE-011, SITE-012, SITE-013, SITE-014, SITE-015, SITE-016, SITE-017, SITE-018, SITE-019 |
+| Cross-namespace duplicate rejection | SITE-020 |
+| Workload availability and status abstraction | SITE-021, SITE-022, SITE-023, SITE-024, SITE-025, SITE-026 |
+| Home-network manifest configuration | SITE-027, SITE-028, SITE-029 |
 
 ## Key Findings
 
@@ -94,17 +72,3 @@ corresponding requirements.
    Desired replicas greater than zero keep a site available; zero or missing
    workloads remove it from catalog and individual lookup before content reads.
    The client manifest uses that same filtered catalog.
-
-## Work Required
-
-### Must Fix
-1. No confirmed implementation defect is asserted by this mapping.
-
-### Should Fix
-1. Confirm duplicate precedence, source refresh, error, and content-size
-   expectations.
-2. Add `@spec` citations when corresponding code or tests are next changed.
-3. Add an automated regression for ZIP-backed home-network configuration.
-
-### Nice to Have
-1. Add targeted tests for malformed manifests and ConfigMap key edge cases.

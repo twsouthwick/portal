@@ -216,4 +216,4 @@ satisfaction.
 - Shared runtime defaults: `DigitalFortress.ServiceDefaults/Extensions.cs`
 - Kubernetes deployment: `chart/`
 - Native-client state: `DigitalFortress.Client/`
-- LID navigation: `docs/arrows/index.yaml`
+- LID navigation: `docs/arrows/index.yaml`; work tracking: GitHub Issues
