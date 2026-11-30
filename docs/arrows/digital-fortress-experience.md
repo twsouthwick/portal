@@ -18,7 +18,7 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/digital-fortress-experience/digital-fortress-experience-design.md`
 
 ### EARS
-- `docs/intent/digital-fortress-experience/digital-fortress-experience-specs.md` — 16 specs
+- `docs/intent/digital-fortress-experience/digital-fortress-experience-specs.md` — 20 specs
 
 ### Tests
 - `DigitalFortress.Web.Tests/DigitalFortressExperienceTests.cs` — static component rendering
@@ -27,7 +27,8 @@ navigation only; update it when references or spec ranges change.
   rendering, selection/Back, and filtered membership events (UX-013), the brand
   mark and anonymously served icon/manifest assets (UX-014), and offline cards,
   card and usage-modal launch controls, toolbar placement, and filter
-  persistence and restoration (UX-015–016).
+  persistence and restoration (UX-015–016), and live catalog invalidation of
+  open usage dialogs (UX-021).
 - No browser automation tests cover viewport sizing or computed layout.
 - Related server test: `DigitalFortress.Web.Tests/AuthenticationTests.cs`
 
@@ -57,6 +58,7 @@ abstraction; TypeScript launch, detection, and storage modules.
 | Brand mark and icons | UX-014 |
 | Category-first navigation | UX-013 |
 | Offline cards and persisted filtering | UX-015, UX-016 |
+| Live catalog presentation | UX-018, UX-019, UX-020, UX-021 |
 
 ## Key Findings
 

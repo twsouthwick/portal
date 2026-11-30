@@ -1,14 +1,12 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using k8s;
-
 namespace DigitalFortress.Web.Services;
 
-public sealed partial class KubernetesSiteStatusProvider(IKubernetes kubernetes)
+public sealed partial class KubernetesSiteStatusProvider
     : ISiteStatusProvider<KubernetesDigitalFortressSiteResource>
 {
     // @spec SITE-021 SITE-022 SITE-023 SITE-024 SITE-026
-    public async ValueTask<SiteStatus> GetSiteStatusAsync(
+    public ValueTask<SiteStatus> GetSiteStatusAsync(
         KubernetesDigitalFortressSiteResource site, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -21,9 +19,25 @@ public sealed partial class KubernetesSiteStatusProvider(IKubernetes kubernetes)
 
         if (spec.PodSelector is not { } selector)
         {
-            return SiteStatus.Available;
+            return ValueTask.FromResult(SiteStatus.Available);
         }
 
+        GetPodKey(site);
+        var pods = site.Pods ?? throw new InvalidOperationException(
+            $"DigitalFortressSite '{spec.Id}' pods have not been synchronized.");
+        return ValueTask.FromResult(pods.Resources.Any(IsReady) ? SiteStatus.Available : SiteStatus.Unavailable);
+    }
+
+    // @spec SITE-024 SITE-032
+    public static KubernetesResourceKey GetPodKey(KubernetesDigitalFortressSiteResource site)
+    {
+        var spec = site.Spec ?? throw new InvalidDataException("DigitalFortressSite is missing its spec.");
+        if (spec.LegacyWorkloadRef.ValueKind != JsonValueKind.Undefined)
+        {
+            throw new InvalidDataException(
+                $"DigitalFortressSite '{spec.Id}' uses removed workloadRef; migrate to podSelector.matchLabels.");
+        }
+        var selector = spec.PodSelector ?? throw new InvalidOperationException("DigitalFortressSite has no podSelector.");
         if (selector.MatchLabels is not { Count: > 0 } labels ||
             selector.AdditionalProperties?.Count > 0 ||
             labels.Any(label => !IsValidLabel(label.Key, label.Value)))
@@ -37,37 +51,34 @@ public sealed partial class KubernetesSiteStatusProvider(IKubernetes kubernetes)
             throw new InvalidDataException($"DigitalFortressSite '{spec.Id}' is missing its namespace for podSelector.");
         }
 
-        var labelSelector = string.Join(",", labels.Select(label => $"{label.Key}={label.Value}"));
-        string? continuation = null;
-        do
-        {
-            var pods = await kubernetes.CoreV1.ListNamespacedPodAsync(
-                resourceNamespace, labelSelector: labelSelector, continueParameter: continuation,
-                cancellationToken: cancellationToken);
-            if (pods?.Items is null)
-            {
-                throw new InvalidDataException($"Kubernetes returned an invalid pod list for DigitalFortressSite '{spec.Id}'.");
-            }
-
-            if (pods.Items.Any(pod =>
-                pod.Metadata?.DeletionTimestamp is null &&
-                pod.Status?.Phase == "Running" &&
-                pod.Status.Conditions?.Any(condition => condition.Type == "Ready" && condition.Status == "True") == true))
-            {
-                return SiteStatus.Available;
-            }
-
-            continuation = pods.Metadata?.ContinueProperty;
-        } while (!string.IsNullOrEmpty(continuation));
-
-        return SiteStatus.Unavailable;
+        var labelSelector = string.Join(",", labels.OrderBy(label => label.Key, StringComparer.Ordinal)
+            .Select(label => $"{label.Key}={label.Value}"));
+        return new KubernetesResourceKey(KubernetesResourceKind.Pod, resourceNamespace, labelSelector);
     }
+
+    private static bool IsReady(JsonElement pod) =>
+        pod.ValueKind == JsonValueKind.Object &&
+        (!pod.TryGetProperty("metadata", out var metadata) ||
+            metadata.ValueKind == JsonValueKind.Object &&
+            (!metadata.TryGetProperty("deletionTimestamp", out var deletion) || deletion.ValueKind == JsonValueKind.Null)) &&
+        pod.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.Object &&
+        status.TryGetProperty("phase", out var phase) && phase.ValueKind == JsonValueKind.String &&
+        phase.GetString() == "Running" &&
+        status.TryGetProperty("conditions", out var conditions) && conditions.ValueKind == JsonValueKind.Array &&
+        conditions.EnumerateArray().Any(condition =>
+            condition.ValueKind == JsonValueKind.Object &&
+            condition.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String &&
+            type.GetString() == "Ready" &&
+            condition.TryGetProperty("status", out var ready) && ready.ValueKind == JsonValueKind.String &&
+            ready.GetString() == "True");
 
     private static bool IsValidLabel(string key, string? value)
     {
         var parts = key.Split('/');
         if (parts.Length > 2 ||
-            (parts.Length == 2 && (parts[0].Length is 0 or > 253 || !DnsSubdomainPattern().IsMatch(parts[0]))))
+            (parts.Length == 2 && (parts[0].Length is 0 or > 253 ||
+                parts[0].Split('.').Any(part => part.Length > 63) ||
+                !DnsSubdomainPattern().IsMatch(parts[0]))))
         {
             return false;
         }

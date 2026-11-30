@@ -18,7 +18,7 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/kubernetes-deployment/kubernetes-deployment-design.md`
 
 ### EARS
-- `docs/intent/kubernetes-deployment/kubernetes-deployment-specs.md` — 10 specs
+- `docs/intent/kubernetes-deployment/kubernetes-deployment-specs.md` — 11 specs
 
 ### Tests
 - `DigitalFortress.Web.Tests/KubernetesDigitalFortressProviderTests.cs`
@@ -48,7 +48,8 @@ Operator guide: `docs/deployment.md`.
 | Chart, runtime values, RBAC, CRD, examples | K8S-001, K8S-002, K8S-003, K8S-004, K8S-005, K8S-006 |
 | Approved release image pinning | K8S-007 |
 | Reverse-proxy forwarded headers | K8S-008 |
-| Pod selector schema and list permissions | K8S-009, K8S-010 |
+| Pod selector schema and list/watch permissions | K8S-009, K8S-010 |
+| Watch permission boundaries and upgrade guidance | K8S-011 |
 
 ## Key Findings
 
@@ -56,11 +57,11 @@ Operator guide: `docs/deployment.md`.
    8081) and defaults to one replica. Before 2026-11-27 it targeted 8081,
    where the image does not listen
    (`chart/templates/deployment.yaml:1-35`, `chart/values.yaml:1-19`).
-2. RBAC allows cluster-wide `list` on DigitalFortressSites and `get` on ConfigMaps,
+2. RBAC allows cluster-wide list/watch on DigitalFortressSites, pods, and ConfigMaps,
    bound to the release's service account (`chart/templates/rbac.yaml`).
 3. The CRD constrains site metadata and app/content references
    (`chart/templates/crds/digitalfortresssites.digitalfortress.swick.app.yaml:1-86`).
 4. Pod selectors require valid nonempty `matchLabels` in the resource's own
-   namespace. The chart grants core `pods` `list` instead of apps workload
+   namespace. The chart grants core `pods` list/watch instead of apps workload
    permissions; the CRD rejects namespace overrides and removed `workloadRef`,
    including explicit null.

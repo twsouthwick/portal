@@ -100,6 +100,9 @@ token whose issuer matches `Oidc:Authority`, whose audience matches
 user's Digital Fortress roles. The `digital-fortress-web` client uses ID-token claims for web
 sign-in. The local `digital-fortress-native` client's access JWT satisfies this contract;
 Authelia 4.39.16 or later is required for the `access_token` claims policy.
+`GET /api/manifest/changes` accepts the same token and streams `changed` and
+`unavailable` server-sent events, with heartbeat comments, until the token
+expires.
 
 To check the bundled site roles, sign in as `admin` and verify Site 1 and
 `/site1/content/icon.png` are accessible. In a separate browser session, sign
@@ -286,6 +289,12 @@ builds receive the callback on `http://127.0.0.1:49152/oidc-callback`; Android u
 in the OS credential store (Secret Service, Windows Credential Manager, or the
 Android keystore); the manifest is cached encrypted in the app data directory
 so the site list appears immediately on the next launch while a refresh runs.
+While signed in, the Rust host keeps one `GET /api/manifest/changes`
+server-sent-event subscription open with the same bearer token. A `changed`
+event or reconnect revalidates the manifest and pushes the new view to the
+UI; `unavailable` or a manifest `503` hides the catalog and deletes its cache
+until a successful refresh. The header reports reconnection, and manual
+Refresh stays available.
 The site list starts with category buttons and site counts, then shows only
 the selected category's cards. Details return to that category; Back to
 categories returns to the chooser. The version footer stays outside the

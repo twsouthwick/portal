@@ -18,13 +18,14 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/site-catalog/site-catalog-design.md`
 
 ### EARS
-- `docs/intent/site-catalog/site-catalog-specs.md` — 30 specs
+- `docs/intent/site-catalog/site-catalog-specs.md` — 37 specs
 
 ### Tests
 - `DigitalFortress.Web.Tests/ClientManifestTests.cs`
 - `DigitalFortress.Web.Tests/ClientManifestEndpointTests.cs`
 - `DigitalFortress.Web.Tests/CompositeDigitalFortressProviderTests.cs`
 - `DigitalFortress.Web.Tests/KubernetesDigitalFortressProviderTests.cs`
+- `DigitalFortress.Web.Tests/KubernetesPodStatusTests.cs`
 - `DigitalFortress.Web.Tests/DigitalFortressProviderRegistrationTests.cs`
 - `DigitalFortress.Web.Tests/SiteContentTests.cs`
 
@@ -55,7 +56,8 @@ Running, Ready=True, and a missing deletion timestamp.
 | Cross-namespace duplicate rejection | SITE-020 |
 | Pod availability and status abstraction | SITE-021, SITE-022, SITE-023, SITE-024, SITE-025, SITE-026 |
 | Home-network manifest configuration | SITE-027, SITE-028, SITE-029 |
-| Retained offline sites and additive availability | SITE-030 |
+| Live snapshots and change tokens | SITE-030, SITE-031, SITE-032, SITE-033, SITE-034, SITE-035, SITE-036 |
+| Retained offline sites and additive availability | SITE-037 |
 
 ## Key Findings
 
@@ -64,12 +66,11 @@ Running, Ready=True, and a missing deletion timestamp.
    `DigitalFortress.Web/Services/CompositeDigitalFortressProvider.cs:10-45`).
 2. Kubernetes metadata and referenced ConfigMap entries map into `SiteInfo`
    (`DigitalFortress.Web/Services/KubernetesDigitalFortressProvider.cs`).
-3. File loading is cached by the provider instance; Kubernetes calls are
-   performed by the provider at read time. Refresh/caching expectations are
-   not specified.
-4. Kubernetes catalog loading and individual lookup use the cluster-wide list
-   endpoint. Content references resolve in each DigitalFortressSite's namespace, and
-   duplicate IDs across namespaces are rejected.
+3. File loading is cached by the provider instance; Kubernetes catalog reads
+   use snapshots maintained by a background watcher.
+4. The Kubernetes watcher uses cluster-wide list/watch endpoints. Content
+   references resolve in each DigitalFortressSite's namespace, and duplicate
+   IDs across namespaces are rejected.
 5. Optional `podSelector.matchLabels` resolves in each DigitalFortressSite's
    namespace. At least one Running, Ready, non-terminating pod makes the site
    available; otherwise the catalog, manifest, lookup, and role-authorized

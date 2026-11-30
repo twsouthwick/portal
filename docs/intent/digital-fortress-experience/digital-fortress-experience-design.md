@@ -123,6 +123,31 @@ configured protocol and opens the corresponding store URL if it fails. Click
 frequency is stored in browser local storage. Browser detection and app launch
 are implemented in `DigitalFortress.Web/ts/` and called through `IClientBrowserSession`.
 
+## Live Catalog Presentation (owner-approved design, 2026-11-30)
+
+The owner selected live web updates backed by the server's Kubernetes snapshot
+and `IChangeToken` contract. `SiteProvider` subscribes with `ChangeToken.OnChange`
+before its initial catalog read and disposes the registration with the
+component. Notifications marshal onto the Blazor renderer with `InvokeAsync`;
+no additional browser polling or browser-to-Kubernetes connection is added.
+
+Each update reads the latest complete catalog and reapplies current
+authentication, private-browser, and platform filtering. Browser detection
+remains initialization work, not a side effect of every catalog update.
+Existing category/search selection is retained while valid and otherwise
+returns to a valid parent using existing navigation behavior. Initial loading
+and synchronization failures have explicit visible states. An unavailable
+catalog clears previously displayed site data and launch actions rather than
+leaving stale sites interactive; a recovery notification restores the filtered
+catalog. The owner approved this design, and it is implemented.
+
+An open usage dialog is also closed on any catalog change. The dialog is
+rendered outside the `SiteProvider` subtree, so it cannot safely inherit the
+newly filtered catalog; closing it prevents stale instructions or launch
+actions from surviving removal, authorization changes, availability changes,
+or synchronization failure. The user can reopen the guide from the refreshed
+catalog.
+
 ## Decisions & Alternatives
 
 | Decision | Current approach | Alternatives considered | Rationale |

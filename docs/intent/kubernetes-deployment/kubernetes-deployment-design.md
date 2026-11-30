@@ -58,13 +58,28 @@ explicitly rejects legacy references to prevent schema pruning from silently
 removing availability filtering; the runtime likewise reports migration errors.
 Operators must replace references with labels already present on their pods.
 
-Chart RBAC adds cluster-wide core `pods` `list` permission and removes
+Chart RBAC adds cluster-wide core `pods` `list` and `watch` permissions and removes
 `apps` deployment, statefulset, and replicaset reads. It adds no pod get,
-watch, or write permissions. With RBAC disabled, operators must supply pod lists
+or write permissions. With RBAC disabled, operators must supply pod list/watch
 externally. Existing DigitalFortressSite list and ConfigMap get permissions remain
 unchanged. Upgrading existing installations requires updating CRD, RBAC, and
 site resources together; existing stored legacy resources fail loading until
 migrated.
+
+## Watch Permissions (owner-approved design, 2026-11-30)
+
+The owner selected watching site resources, their referenced ConfigMaps, and
+pods matching their selectors. The approved ClusterRole grants `list` and
+`watch` on DigitalFortressSites, ConfigMaps, and pods. No Secret or write
+permissions are introduced.
+
+Dependency subscriptions use same-namespace, name-filtered ConfigMap reads and
+label-filtered pod reads, but the chart role grants these verbs cluster-wide;
+selectors do not narrow the RBAC grant. This expands permission to list
+and watch ConfigMap data, an operational consideration for chart upgrades.
+Externally managed RBAC needs matching updates before deploying the watcher.
+Permission failures are explicit synchronization failures, not an empty
+catalog. The CRD rejects legacy workload references.
 
 ## Decisions & Alternatives
 
@@ -73,7 +88,7 @@ migrated.
 | Deployment format | Helm chart packages the web deployment and Kubernetes catalog resources. **[inferred]** | Raw manifests or an operator. | The tracked chart templates define this interface. |
 | Service exposure | ClusterIP service on port 8081 targeting container port 8080. **[proposed 2026-11-27]** | Override `ASPNETCORE_HTTP_PORTS` to 8081. | The image listens on 8080 by default; targeting it avoids a chart-only port override and matches the Docker example. |
 | Forwarded headers | Enabled by default through `ASPNETCORE_FORWARDEDHEADERS_ENABLED`. **[proposed 2026-11-27]** | Configure explicit known proxies in code. | Digital Fortress is expected behind an ingress that terminates TLS. The ASP.NET Core switch trusts forwarded headers from any source, so Digital Fortress must be reachable only through that proxy. |
-| Kubernetes permissions | **Owner-approved:** cluster-wide DigitalFortressSite list and ConfigMap get, bound to the release's service account. | Restrict catalog discovery to the release namespace. | The web catalog discovers resources in every namespace and resolves content in each resource's namespace; no extra verbs are needed. |
+| Kubernetes permissions | **Owner-approved:** cluster-wide list/watch for DigitalFortressSites, ConfigMaps, and pods, bound to the release's service account. | Restrict catalog discovery to the release namespace. | The web catalog discovers resources in every namespace and maintains live dependency snapshots. |
 | Secret handling | OIDC secret is supplied by a pre-existing Kubernetes Secret. **[inferred]** | Store secret material in chart values. | The deployment references secret keys rather than embedding a value. |
 | Default image tag | **Owner-approved:** use chart `appVersion` unless `image.tag` is explicitly overridden. | Default to floating `latest`. | A chart installation resolves to the image version packaged by that chart, while allowing intentional overrides. |
 
@@ -83,8 +98,7 @@ migrated.
 
 1. Should production deployments expose probes, resource requests/limits,
    autoscaling, disruption budgets, ingress, or image-pull secrets?
-2. Should RBAC include `watch` or `get` for DigitalFortressSites for the provider's
-   intended update behavior?
+2. Resolved: DigitalFortressSite discovery uses list/watch rather than get.
 3. The chart's CRD permits an empty app store value while the chart README
    describes a fixed set of values; which contract is intended?
 4. Resolved 2026-11-27: the image listens on 8080; the chart now targets it.

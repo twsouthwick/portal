@@ -100,7 +100,7 @@ public sealed class ClientManifestTests
         Assert.Equal("windows", site.GetProperty("apps")[0].GetProperty("store").GetString());
     }
 
-    // @spec SITE-030
+    // @spec SITE-037
     [Fact]
     public void Create_RetainsOfflineAuthorizedSitesAndDefaultsUnconfiguredSitesToAvailable()
     {

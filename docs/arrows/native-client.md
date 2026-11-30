@@ -17,7 +17,7 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 77 specs
+- `docs/intent/native-client/native-client-specs.md` — 84 specs
 
 ### Tests
 - `DigitalFortress.Client/tests/client.test.js`
@@ -50,6 +50,7 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Client/src/theme.css`
 - `DigitalFortress.Client/src-tauri/onboarding/`
 - `DigitalFortress.Client/src-tauri/session/`
+- `DigitalFortress.Client/src-tauri/src/lib.rs` — Tauri commands and live subscription wiring
 - `DigitalFortress.Client/src-tauri/src/embedded.rs`
 - `DigitalFortress.Client/embedded-frame.html`
 - `DigitalFortress.Client/src/embedded-frame.js`
@@ -100,6 +101,7 @@ smoke scripts.
 | Startup bootstrap | CLIENT-067 to CLIENT-069 |
 | Offline availability and persisted filtering | CLIENT-075 to CLIENT-077 |
 | One-action connection | CLIENT-071 to CLIENT-073 |
+| Live catalog subscription | CLIENT-078 to CLIENT-084 |
 
 ## Key Findings
 

@@ -106,6 +106,6 @@ public record SiteInfo
 
     public bool IsInternal { get; init; }
 
-    // @spec SITE-030
+    // @spec SITE-037
     public bool IsAvailable { get; init; } = true;
 }

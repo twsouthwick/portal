@@ -1,21 +1,48 @@
 ﻿@using System.Security.Claims
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.Primitives
 
-@if (_filtered is { })
+@implements IDisposable
+
+@* @spec UX-020 *@
+@if (_unavailable)
 {
-    @if (ChildContent is { } && _browserInfo is { })
-    {
-        <CascadingValue TValue="BrowserInfo" Value="_browserInfo">
-            <CascadingValue TValue="DigitalFortressDetails" Value="_filtered">
-                @ChildContent(_filtered)
-            </CascadingValue>
+    <div class="site-provider-status" role="alert" data-catalog-state="unavailable">
+        <FluentCard>
+            <FluentStack Orientation="Orientation.Vertical" HorizontalAlignment="HorizontalAlignment.Center" Style="padding: 2rem;">
+                <FluentIcon Value="@(new Icons.Regular.Size48.CloudOff())" Color="Color.Warning" Style="font-size: 48px;" />
+                <FluentLabel Typo="Typography.H3" Style="text-align: center;">Sites Unavailable</FluentLabel>
+                <FluentLabel Typo="Typography.Body" Style="text-align: center; color: var(--neutral-foreground-rest);">
+                    The site catalog is temporarily unavailable. This page will update automatically when it recovers.
+                </FluentLabel>
+            </FluentStack>
+        </FluentCard>
+    </div>
+}
+else if (_filtered is { } && ChildContent is { } && _browserInfo is { })
+{
+    <CascadingValue TValue="BrowserInfo" Value="_browserInfo">
+        <CascadingValue TValue="DigitalFortressDetails" Value="_filtered">
+            @ChildContent(_filtered)
         </CascadingValue>
-    }
+    </CascadingValue>
+}
+else
+{
+    <div class="site-provider-status" role="status" aria-live="polite" data-catalog-state="loading"
+         style="display: flex; justify-content: center; align-items: center; padding: 2rem;">
+        <FluentSpinner IsActive="true" />
+        <span style="margin-left: 0.75rem;">Loading sites…</span>
+    </div>
 }
 
 @code {
     private DigitalFortressDetails? _filtered;
     private BrowserInfo? _browserInfo;
+    private bool _unavailable;
+    private IDisposable? _subscription;
+    private int _version;
+    private bool _disposed;
 
     [Parameter]
     public RenderFragment<DigitalFortressDetails>? ChildContent { get; set; }
@@ -32,30 +59,70 @@
     [Inject]
     public ILogger<SiteProvider> Logger { get; set; } = null!;
 
+    // @spec UX-018
+    protected override void OnInitialized()
+    {
+        _subscription = ChangeToken.OnChange(
+            DigitalFortressProvider.GetChangeToken,
+            () => _ = InvokeAsync(RefreshAsync));
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
-            var digitalFortress = await DigitalFortressProvider.GetSiteDetailsAsync(default);
-            var state = await AuthStateProvider.GetAuthenticationStateAsync();
-            _browserInfo = await BrowserSession.GetBrowserInfoAsync();
+            var browserInfo = await BrowserSession.GetBrowserInfoAsync();
 
             Logger.LogInformation(
                 "Browser Info - Browser: {Browser} [{BrowserVersion}], Platform: {Platform}, Version: {PlatformVersion}, Architecture: {Architecture}, IsMobile: {IsMobile}, IsPrivate: {IsPrivate}",
-                _browserInfo.Browser,
-                _browserInfo.BrowserVersion,
-                _browserInfo.Platform,
-                _browserInfo.PlatformVersion,
-                _browserInfo.Architecture,
-                _browserInfo.IsMobile,
-                _browserInfo.IsPrivate);
+                browserInfo.Browser,
+                browserInfo.BrowserVersion,
+                browserInfo.Platform,
+                browserInfo.PlatformVersion,
+                browserInfo.Architecture,
+                browserInfo.IsMobile,
+                browserInfo.IsPrivate);
 
-            var filteredSites = Filter(digitalFortress.Sites, state.User, _browserInfo);
-
-            _filtered = digitalFortress with { Sites = [.. filteredSites] };
-
-            StateHasChanged();
+            _browserInfo = browserInfo;
+            await RefreshAsync();
         }
+    }
+
+    // @spec UX-018 UX-019 UX-020
+    private async Task RefreshAsync()
+    {
+        if (_disposed || _browserInfo is not { } browserInfo)
+        {
+            return;
+        }
+
+        var version = ++_version;
+        DigitalFortressDetails? filtered = null;
+        try
+        {
+            var digitalFortress = await DigitalFortressProvider.GetSiteDetailsAsync(default);
+            var state = await AuthStateProvider.GetAuthenticationStateAsync();
+            filtered = digitalFortress with { Sites = [.. Filter(digitalFortress.Sites, state.User, browserInfo)] };
+        }
+        catch (Exception exception)
+        {
+            Logger.LogWarning(exception, "The site catalog is unavailable.");
+        }
+
+        if (_disposed || version != _version)
+        {
+            return;
+        }
+
+        _filtered = filtered;
+        _unavailable = filtered is null;
+        StateHasChanged();
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _subscription?.Dispose();
     }
 
     private IEnumerable<SiteInfo> Filter(IEnumerable<SiteInfo> other, ClaimsPrincipal user, BrowserInfo browserInfo)

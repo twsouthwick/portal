@@ -71,16 +71,23 @@ spec:
 `contentRef` is optional and refers to a ConfigMap in the DigitalFortressSite's namespace. Its
 `data` and `binaryData` keys are served at `/<id>/content/<key>` under the
 site's role policy. `key` restricts access to one key; omit it to expose all
-keys. ConfigMap keys are filenames, not nested paths. Resource and content
-changes are reflected on subsequent requests; API and configuration errors
-are surfaced rather than silently ignored. If `SITE_PATH` is also configured,
+keys. ConfigMap keys are filenames, not nested paths. Digital Fortress watches
+these resources and their referenced ConfigMaps, so changes appear live in open
+pages and signed-in native clients. Synchronization, API, permission, and
+configuration errors fail the catalog closed (manifest and content `503`)
+rather than being silently ignored. If `SITE_PATH` is also configured,
 its entries are combined with these resources and win on duplicate site IDs.
 
 With `rbac.create=true` (the default), the chart creates a ClusterRole and
-ClusterRoleBinding granting the release's service account `list` on DigitalFortressSites
-and `get` on ConfigMaps across all namespaces. Installing or upgrading requires
+ClusterRoleBinding granting the release's service account `list` and `watch`
+on DigitalFortressSites and pods, and `get`, `list`, and `watch` on ConfigMaps across all
+namespaces. The watcher only reads referenced ConfigMaps, by name, but the role
+lets the service account list and watch every ConfigMap in the cluster. No
+Secret access or write verbs are granted. Installing or upgrading requires
 permission to manage these cluster-scoped resources. Set `rbac.create=false`
-only when equivalent permissions are provided externally.
+only when equivalent permissions are provided externally; update externally
+managed RBAC with the `list` and `watch` verbs before upgrading to a watching
+release, because missing permissions fail the catalog.
 `DIGITAL_FORTRESS_KUBERNETES_NAMESPACE` no longer limits discovery.
 
 ### Pod selectors
@@ -109,13 +116,12 @@ Web and native clients show muted cards and an Offline label, disable launches,
 and keep guides accessible. **Hide offline apps** defaults off and remembers
 the user's browser/device choice. Authorized static content stays accessible.
 API errors still fail requests rather than marking every app offline.
-Availability is reevaluated on subsequent loads/requests; an already-open web
-page does not refresh automatically. Offline sites still participate in
+Pod changes update open pages and native clients live. Offline sites still participate in
 duplicate-ID validation.
 
-Chart RBAC adds cluster-wide core `pods` `list`, with no pod get, watch, or
+Chart RBAC adds cluster-wide core `pods` `list` and `watch`, with no pod get or
 write access, and removes the former `apps` workload reads.
-With `rbac.create=false`, supply pod list permission externally.
+With `rbac.create=false`, supply pod list and watch permissions externally.
 **Breaking migration:** replace every `workloadRef` with `podSelector.matchLabels`
 and upgrade CRD, RBAC, and app together. Legacy references fail explicitly,
 including on stored resources, until migrated. Other undeclared selector fields
