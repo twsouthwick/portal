@@ -7,7 +7,10 @@ import { appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWeb
 const settle = () => new Promise(resolve => setTimeout(resolve));
 const site = (id, categories = [], extra = {}) => ({ id, name: id, categories, apps: [], ...extra });
 
-async function catalogPage(manifest, { windowsLineEndings = false, homeNetwork = true, waitForStartup = true } = {}) {
+async function catalogPage(manifest, {
+  windowsLineEndings = false, homeNetwork = true, waitForStartup = true,
+  commands = {}, startPortal = true, nativeHost = true,
+} = {}) {
   let activeElement;
   const nodes = [];
   const listeners = {};
@@ -52,9 +55,14 @@ async function catalogPage(manifest, { windowsLineEndings = false, homeNetwork =
     'onboarding-view', 'portal-view', 'portal-banner', 'portal-banner-text', 'portal-banner-cancel',
     'signin-panel', 'signin-title', 'signin-origin', 'signin-button', 'change-address', 'sites-panel',
     'manifest-name', 'manifest-description', 'refresh-status', 'refresh-button', 'header-signin',
-    'signout-button', 'site-groups', 'site-details', 'network-status',
+    'signout-button', 'site-groups', 'site-details', 'network-status', 'bootstrap-view', 'portal-status',
   ];
   const elements = Object.fromEntries(ids.map(id => [id, element()]));
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  for (const id of ids) {
+    const tag = html.match(new RegExp(`<[^>]+id="${id}"[^>]*>`))?.[0];
+    elements[id].hidden = /\bhidden\b/.test(tag ?? '');
+  }
   const calls = [];
   let currentManifest = manifest;
   const entries = [null];
@@ -78,6 +86,7 @@ async function catalogPage(manifest, { windowsLineEndings = false, homeNetwork =
     clearInterval(id) { timers.delete(id); },
     __TAURI__: { core: { invoke: async (command, args) => {
     calls.push({ command, args });
+    if (Object.hasOwn(commands, command)) return commands[command](args);
     if (command === 'saved_portal_url') return null;
     if (command === 'platform') return 'android';
     if (command === 'sign_out') return { status: 'signedOut', manifest: null };
@@ -92,6 +101,7 @@ async function catalogPage(manifest, { windowsLineEndings = false, homeNetwork =
     }
     throw new Error(`Unexpected command: ${command}`);
   } } } };
+  if (!nativeHost) delete window.__TAURI__;
   const source = await readFile(new URL('../src/portal.js', import.meta.url), 'utf8');
   const script = (windowsLineEndings ? source.replace(/\r?\n/g, '\r\n') : source).replace(/^import .*;\r?\n/gm, '');
   const document = {
@@ -107,7 +117,8 @@ async function catalogPage(manifest, { windowsLineEndings = false, homeNetwork =
     document,
     window,
   });
-  const startup = window.portalApp.showPortal('https://portal.example');
+  await settle();
+  const startup = startPortal ? window.portalApp.showPortal('https://portal.example') : undefined;
   if (waitForStartup) await startup;
   return {
     elements, nodes, calls, startup, showPortal: window.portalApp.showPortal,
@@ -129,6 +140,91 @@ async function catalogPage(manifest, { windowsLineEndings = false, homeNetwork =
     },
   };
 }
+
+// @spec CLIENT-063 CLIENT-064
+it('shows only bootstrap until the saved origin and session resolve, then displays cached sites without a network wait', async () => {
+  let resolveOrigin;
+  let resolveSession;
+  let resolveNetwork;
+  let resolveRefresh;
+  const origin = new Promise(resolve => { resolveOrigin = resolve; });
+  const session = new Promise(resolve => { resolveSession = resolve; });
+  const network = new Promise(resolve => { resolveNetwork = resolve; });
+  const refresh = new Promise(resolve => { resolveRefresh = resolve; });
+  const manifest = { name: 'Cached Fortress', sites: [site('media', ['Entertainment'])] };
+  const page = await catalogPage(manifest, {
+    startPortal: false,
+    homeNetwork: () => network,
+    commands: {
+      saved_portal_url: () => origin,
+      session_startup: () => session,
+      refresh_manifest: () => refresh,
+    },
+  });
+  const assertBootstrapping = () => {
+    assert.equal(page.elements['bootstrap-view'].hidden, false);
+    assert.equal(page.elements['onboarding-view'].hidden, true);
+    assert.equal(page.elements['portal-view'].hidden, true);
+  };
+  assertBootstrapping();
+  resolveOrigin('https://portal.example');
+  await settle();
+  assertBootstrapping();
+  resolveSession({ status: 'refreshing', manifest });
+  await settle();
+  assert.equal(page.elements['bootstrap-view'].hidden, true);
+  assert.equal(page.elements['portal-view'].hidden, false);
+  assert.equal(page.elements['signin-panel'].hidden, true);
+  assert.equal(page.elements['sites-panel'].hidden, false);
+  assert.equal(page.elements['manifest-name'].textContent, 'Cached Fortress');
+  assert.equal(page.calls.some(call => call.command === 'refresh_manifest'), false);
+  resolveNetwork(true);
+  await settle();
+  assert.equal(page.elements['portal-view'].hidden, false);
+  assert.equal(page.elements['signin-panel'].hidden, true);
+  assert.equal(page.calls.some(call => call.command === 'refresh_manifest'), true);
+  resolveRefresh({ status: 'upToDate', manifest });
+  await settle();
+});
+
+// @spec CLIENT-064
+it('dismisses bootstrap for a missing origin, a signed-out session, or a non-native preview', async () => {
+  for (const options of [
+    {},
+    { commands: { saved_portal_url: () => 'https://portal.example', session_startup: () => ({ status: 'signedOut', manifest: null }) } },
+    { nativeHost: false },
+  ]) {
+    const page = await catalogPage(null, { ...options, startPortal: false });
+    await settle();
+    assert.equal(page.elements['bootstrap-view'].hidden, true);
+    const signedOut = Boolean(options.commands);
+    assert.equal(page.elements['onboarding-view'].hidden, signedOut);
+    assert.equal(page.elements['portal-view'].hidden, !signedOut);
+    if (signedOut) {
+      assert.equal(page.elements['signin-panel'].hidden, false);
+      assert.equal(page.elements['sites-panel'].hidden, true);
+      assert.equal(page.calls.some(call => call.command === 'refresh_manifest'), false);
+    }
+  }
+});
+
+// @spec CLIENT-065
+it('dismisses bootstrap and shows saved-origin or session restoration failures', async () => {
+  for (const failure of ['saved_portal_url', 'session_startup']) {
+    const page = await catalogPage(null, {
+      startPortal: false,
+      commands: {
+        saved_portal_url: () => 'https://portal.example',
+        [failure]: () => { throw new Error(`${failure} failed`); },
+      },
+    });
+    await settle();
+    assert.equal(page.elements['bootstrap-view'].hidden, true);
+    const status = page.elements[failure === 'saved_portal_url' ? 'portal-status' : 'portal-banner-text'];
+    assert.match(status.textContent, new RegExp(`${failure} failed`));
+    assert.equal(page.elements[failure === 'saved_portal_url' ? 'onboarding-view' : 'portal-view'].hidden, false);
+  }
+});
 
 // @spec CLIENT-050
 it('offers Open in app only for HTTPS sites and sends the site ID to the host', async () => {

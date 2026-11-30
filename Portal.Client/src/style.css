@@ -150,6 +150,15 @@ button:focus-visible {
   flex: none;
 }
 
+/* @spec CLIENT-063 */
+.bootstrap {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  text-align: center;
+  color: var(--muted);
+}
+
 /* Onboarding */
 
 .onboarding {
