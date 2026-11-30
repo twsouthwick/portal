@@ -13,7 +13,9 @@ Copilot. It complements the always-on instructions in `AGENTS.md`; read
 
 1. Start from the GitHub issue for the work (Epic → Feature → User Story/Task
    sub-issues; check its "blocked by" links). If there is no issue, ask
-   whether to create one. Use `docs/arrows/index.yaml` to find the owning
+   whether to create one. When you start, mark it In Progress with
+   `node .github/scripts/issue-status.mjs <N> "In Progress"` (set `Todo` if
+   you stop without finishing). Use `docs/arrows/index.yaml` to find the owning
    segment, then follow its HLD, LLD, EARS, tests, and implementation
    references.
 2. Check that the HLD, LLD, EARS specifications, and tests are coherent for the

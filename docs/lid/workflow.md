@@ -11,7 +11,12 @@ open verification gaps. Repository documents record durable intent only.
   User Story or Task. File defects with the Bug type under the affected Feature.
 - **Dependencies:** use issue "blocked by" relationships, not prose.
 - **Status:** use the [Digital Fortress project](https://github.com/users/twsouthwick/projects/1)
-  (Todo, In Progress, Done). A closed issue is done.
+  (Todo, In Progress, Done). A closed issue is done. When an agent or person
+  starts work on an issue, set it to In Progress with
+  `node .github/scripts/issue-status.mjs <N> "In Progress"`, which adds the
+  issue to the project if needed and requires a `gh` token with the `project`
+  scope. If work stops unfinished, set it back to `Todo`. The project's
+  built-in workflows move closed issues and merged pull requests to Done.
 - **Acceptance criteria:** write them in the issue body. Use EARS wording and
   cite spec IDs (for example `SITE-027`) when the behavior is normative.
 - **Pull requests:** link the issue (`Closes #N`). When work leaves a gap,
