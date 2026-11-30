@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { isVisible } from './adapters/android-uiautomator2.js';
+import { createSession, isVisible } from './adapters/android-uiautomator2.js';
 
 function driverFor(attributes, text = '') {
   const element = {
@@ -33,4 +33,33 @@ it('records matching native visibility when an assertion fails', async () => {
     observation => observations.push(observation),
   ), false);
   assert.deepEqual(observations, ['Matched requested text "Digital Fortress": displayed=false']);
+});
+
+// @spec DELIVERY-030
+it('retries session creation once after adb reports the device unavailable', async () => {
+  for (const message of ["Error executing adbExec. Original error: 'adb: device offline'", "error: device 'emulator-5554' not found"]) {
+    const events = [];
+    let attempts = 0;
+    const session = await createSession(async () => {
+      if (++attempts === 1) throw new Error(message);
+      return 'driver';
+    }, async () => events.push('wait'), observation => events.push(observation));
+    assert.equal(session, 'driver');
+    assert.equal(attempts, 2);
+    assert.equal(events[1], 'wait');
+    assert.match(events[0], /Retrying Android session creation/);
+  }
+});
+
+// @spec DELIVERY-030
+it('does not retry other or repeated session failures', async () => {
+  let attempts = 0;
+  let waits = 0;
+  await assert.rejects(createSession(async () => { attempts++; throw new Error('An unknown server-side error occurred'); }, async () => { waits++; }), /unknown server-side/);
+  assert.equal(attempts, 1);
+  assert.equal(waits, 0);
+  attempts = 0;
+  await assert.rejects(createSession(async () => { attempts++; throw new Error('adb: device offline'); }, async () => { waits++; }), /device offline/);
+  assert.equal(attempts, 2);
+  assert.equal(waits, 1);
 });

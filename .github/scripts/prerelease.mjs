@@ -69,6 +69,14 @@ export function validateArtifact(expected, contents, checksums, provenance) {
   return hash;
 }
 
+export function selectArtifact(artifacts, target, sha, attempt) {
+  const suffix = `-client-${target.os}-${target.arch}-${sha}-attempt-${attempt}`;
+  const matches = artifacts.filter(artifact => !artifact.expired && artifact.name.endsWith(suffix) &&
+    /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(artifact.name.slice(0, -suffix.length)));
+  if (matches.length !== 1) throw new Error(`Expected one native artifact ending in ${suffix}; found ${matches.length}`);
+  return matches[0].name;
+}
+
 function provenanceValues(provenance) {
   return Object.fromEntries(provenance.trim().split(/\r?\n/).map(line => {
     const index = line.indexOf('=');
@@ -77,7 +85,7 @@ function provenanceValues(provenance) {
   }));
 }
 
-// @spec DELIVERY-008 DELIVERY-009 DELIVERY-010 DELIVERY-011 DELIVERY-012 DELIVERY-017 DELIVERY-018 DELIVERY-020 DELIVERY-021 DELIVERY-022
+// @spec DELIVERY-008 DELIVERY-009 DELIVERY-010 DELIVERY-011 DELIVERY-012 DELIVERY-017 DELIVERY-018 DELIVERY-020 DELIVERY-021 DELIVERY-022 DELIVERY-031
 export async function publish({ event, repository, repositoryId, apiUrl, token, publisherRunId, request = fetch, download = execFileSync, tempRoot = tmpdir() }) {
   const trigger = event.workflow_run;
   const sha = trigger.head_sha;
@@ -155,9 +163,16 @@ export async function publish({ event, repository, repositoryId, apiUrl, token, 
 
   const root = join(tempRoot, `digital-fortress-release-${publisherRunId}`);
   await mkdir(root, { recursive: true });
+  const nativeArtifacts = [];
+  for (let page = 1; ; page++) {
+    const result = await api(`/actions/runs/${runId}/artifacts?per_page=100&page=${page}`);
+    nativeArtifacts.push(...result.artifacts);
+    if (result.artifacts.length < 100) break;
+  }
+  const artifactNames = targets.map(target => selectArtifact(nativeArtifacts, target, sha, attempt));
   const downloaded = [];
-  for (const target of targets) {
-    const artifact = `digital-fortress-client-${target.os}-${target.arch}-${sha}-attempt-${attempt}`;
+  for (const [index, target] of targets.entries()) {
+    const artifact = artifactNames[index];
     const directory = join(root, artifact);
     await mkdir(directory);
     await download('gh', ['run', 'download', runId, '--repo', repo, '--name', artifact, '--dir', directory], { stdio: 'inherit' });
