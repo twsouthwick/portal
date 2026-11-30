@@ -95,6 +95,36 @@ provide readable status announcements. The screen uses local assets and system
 fonts and does not introduce authentication or change the URL-checking and
 storage behavior.
 
+### Visual identity (owner-selected 2026-11-29)
+
+**[owner-selected 2026-11-29]** A "playful fortress" identity supersedes the
+2026-11-28 palette and portal motif. The layout, form behavior, and Digital
+Fortress naming above are unchanged.
+
+- **Theme.** The client follows the system light/dark preference
+  (`prefers-color-scheme`). Dark uses warm slate surfaces; light uses warm
+  off-white surfaces. One amber accent marks primary actions, focus, and the
+  brand. Body text and controls meet WCAG AA contrast in both themes. There
+  are no decorative gradients, glows, or blurred backdrops.
+- **Mark and app icon.** One flat castle mark (a crenellated tower with an
+  arched gate in the accent color) is the in-app brand and the packaged app
+  icon on Linux, Windows, and Android. One checked-in SVG is the source for
+  every bundled icon size, which replaces the default Tauri icon. Onboarding
+  uses a simple flat illustration built from the same shapes.
+- **Copy.** Headings and helper text are short and friendly. There are no
+  all-caps eyebrows or slogans. The `Add your Digital Fortress` heading and
+  the safety explanations stay: a reachable endpoint is not a verified
+  identity, and saving does not sign the user in.
+- **Catalog.** Each category tile has its own color. Colors come from a fixed
+  palette by display order and repeat after the palette ends. A tile shows the
+  category name, a site count, and the icons of up to three of its sites.
+  Site cards are flat tiles that use their category's color.
+- **Actions.** Each view has one primary action. In details, Open site is
+  primary and Open in app is secondary. Back actions are compact text buttons
+  with rounded focus rings.
+- **Small screens.** At narrow widths, header actions stay on one row and the
+  footer stays compact. CLIENT-027 and CLIENT-030 still apply.
+
 ### Version footer (owner-approved 2026-11-28)
 
 The onboarding footer shows the native app version, read from the Tauri
@@ -502,6 +532,7 @@ SSO works only when the site is configured to trust the same provider.
 | Site list presentation | Category-grouped card grid with Private/Internal badges and a details view rendering sanitized Markdown and current-platform apps. **[owner-selected 2026-11-28]** | Flat grid with filters; compact list; direct launch; hiding private sites. | Mirrors the web portal's catalog while keeping launch decisions explicit. |
 | Embedded site session | Separate remote webview; its own Authelia login and cookie session; only the current site and configured issuer origins may navigate; no Portal tokens or Tauri IPC. **[owner-approved 2026-11-29]** | Copying the system-browser cookie; injecting the Portal API token; opening all sites without navigation controls. | Browser cookie stores are not shared; the API token is audience-bound to Portal; per-site origin limits and no IPC keep remote content outside the native command boundary. |
 | Manual Portal URL check | Rust host optionally resolves an externally supplied well-known document, then probes `/api/manifest` without credentials or redirects; the confirmed origin is saved untrusted. **[issues #15 and #16]** | Probe from the WebView; follow redirects; save on entry. | Keeps the network policy out of the WebView CSP, avoids leaking requests to redirect targets, and preserves confirmation and no-trust criteria. |
+| Visual identity | System light/dark theme, a single amber accent, a castle mark shared with the app icon, and category colors assigned by display order. **[owner-selected 2026-11-29]** | Keep the dark blue-violet portal motif; dark only; leave the default Tauri icon. | Gives the client a distinct, polished identity that matches the installed icon, and makes categories easy to tell apart. |
 | Website version source | `Portal-Version` header on the existing manifest probe; startup re-probes the saved origin. **[owner-selected 2026-11-28]** | Anonymous `/api/version` endpoint; field in the well-known document. | No extra request during a check; works without a well-known document. |
 | UI verification | Shared Node E2E assertions use platform adapters. **[inferred]** | Separate assertions for each platform. | `Portal.Client/tests/client.test.js` shares assertions and adapters. |
 

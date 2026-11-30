@@ -2,7 +2,7 @@
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import { appsFor, badges, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine } from './sites.js';
+import { appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine } from './sites.js';
 
 const invoke = window.__TAURI__?.core?.invoke;
 const $ = id => document.getElementById(id);
@@ -110,7 +110,7 @@ function renderHeader() {
   headerSignin.disabled = signingIn;
 }
 
-/** @spec CLIENT-041 CLIENT-042 CLIENT-048 */
+/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 */
 function renderGrid() {
   const manifest = view.manifest;
   const groups = groupSites(manifest?.sites ?? []);
@@ -130,21 +130,24 @@ function renderGrid() {
     siteGroups.replaceChildren(
       h('section', { class: 'site-group' },
         h('h2', { class: 'group-title' }, 'Categories'),
-        h('ul', { class: 'site-grid', role: 'list' }, groups.map(({ category, sites }) => h('li', {},
-          h('button', { class: 'category-card', type: 'button', 'data-category': category, onclick: () => showCategory(category) },
-            h('span', { class: 'site-icon' }, h('i', { class: 'bi bi-folder', 'aria-hidden': 'true' })),
+        h('ul', { class: 'site-grid category-grid', role: 'list' }, groups.map(({ category, sites }, index) => h('li', {},
+          h('button', { class: 'category-card', type: 'button', 'data-category': category, 'data-tone': categoryTone(index), onclick: () => showCategory(category) },
+            h('span', { class: 'category-preview', 'aria-hidden': 'true' },
+              sites.slice(0, 3).map(site => h('i', { class: iconClass(site.icon) }))),
             h('span', { class: 'site-text' },
               h('span', { class: 'site-name' }, category),
-              h('span', { class: 'site-description' }, `${sites.length} ${sites.length === 1 ? 'site' : 'sites'}`))))))));
+              h('span', { class: 'site-description' }, `${sites.length} ${sites.length === 1 ? 'site' : 'sites'}`)),
+            h('i', { class: 'bi bi-chevron-right category-chevron', 'aria-hidden': 'true' })))))));
     return;
   }
+  const tone = categoryTone(groups.indexOf(selected));
   siteGroups.replaceChildren(
-    h('section', { class: 'site-group' },
+    h('section', { class: 'site-group', 'data-tone': tone },
       h('button', { id: 'categories-back', class: 'back-button', type: 'button', onclick: hideCategory },
         h('i', { class: 'bi bi-arrow-left', 'aria-hidden': 'true' }), 'Back to categories'),
       h('h2', { class: 'group-title' }, selected.category),
       h('ul', { class: 'site-grid', role: 'list' }, selected.sites.map(site => h('li', {},
-        h('button', { class: 'site-card', type: 'button', 'data-site-id': site.id, onclick: event => showDetails(site.id, event.currentTarget) },
+        h('button', { class: 'site-card', type: 'button', 'data-site-id': site.id, 'data-tone': tone, onclick: event => showDetails(site.id, event.currentTarget) },
           h('span', { class: 'site-icon' }, icon(site)),
           h('span', { class: 'site-text' },
             h('span', { class: 'site-name' }, site.name),
@@ -193,7 +196,7 @@ function instructions(markdown) {
   return container;
 }
 
-/** @spec CLIENT-043 CLIENT-044 CLIENT-045 */
+/** @spec CLIENT-043 CLIENT-044 CLIENT-045 CLIENT-058 */
 function renderDetails() {
   const site = view.manifest?.sites.find(candidate => candidate.id === openSiteId);
   if (!site) {
@@ -205,21 +208,22 @@ function renderDetails() {
   detailsPanel.replaceChildren(
     h('button', { id: 'details-back', class: 'back-button', type: 'button', onclick: hideDetails },
       h('i', { class: 'bi bi-arrow-left', 'aria-hidden': 'true' }), 'Back'),
-    h('div', { class: 'details-card' },
+    h('div', { class: 'details-card', 'data-tone': detailsTone() },
       h('div', { class: 'details-header' },
         h('span', { class: 'site-icon site-icon-large' }, icon(site)),
         h('div', { class: 'details-title' },
           h('h2', { id: 'details-name' }, site.name),
           badgeList(site))),
       site.description ? h('p', { class: 'details-description' }, site.description) : null,
+      h('div', { class: 'details-actions' },
       isWebUrl(site.url)
         ? h('button', { class: 'primary-button details-open', type: 'button', onclick: () => openExternal(site.url, 'web') },
           'Open site', h('i', { class: 'bi bi-box-arrow-up-right', 'aria-hidden': 'true' }))
         : null,
       isHttpsUrl(site.url)
-        ? h('button', { class: 'primary-button details-open-in-app', type: 'button', onclick: () => openSiteInApp(site.id) },
+        ? h('button', { class: 'secondary-button details-open-in-app', type: 'button', onclick: () => openSiteInApp(site.id) },
           'Open in app', h('i', { class: 'bi bi-window', 'aria-hidden': 'true' }))
-        : null,
+        : null),
       apps.length ? h('section', { class: 'details-section' },
         h('h3', {}, 'Apps'),
         h('ul', { class: 'app-list', role: 'list' }, apps.map(app => h('li', { class: 'app-row' },
@@ -233,6 +237,12 @@ function renderDetails() {
   );
   detailsPanel.hidden = false;
   return true;
+}
+
+function detailsTone() {
+  const groups = groupSites(view.manifest?.sites ?? []);
+  const index = groups.findIndex(group => group.category === selectedCategory);
+  return index < 0 ? null : categoryTone(index);
 }
 
 function showDetails(siteId, card) {
