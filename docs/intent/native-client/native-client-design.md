@@ -130,6 +130,9 @@ Fortress naming above are unchanged.
 The onboarding footer shows the native app version, read from the Tauri
 package version through a host command (MinVer in release builds per
 CLIENT-007; `0.1.0` in local builds). It also shows the website version.
+The app version is aligned to the footer's left edge and the website version
+to its right edge, without a separator. Each stays aligned to its edge when
+the other version is unavailable or either version wraps.
 
 **[owner-approved 2026-11-28]** The footer stays visible on onboarding,
 sign-in, category selection, category lists, and site details. A

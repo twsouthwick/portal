@@ -74,6 +74,10 @@ export async function createAdapter() {
       }
     },
 
+    async evaluate(expression) {
+      return driver.executeScript(`return ${expression}`);
+    },
+
     async homeNetworkStatus(homeNetworkCidrs) {
       const outcome = await driver.executeAsyncScript((ranges, done) => {
         window.__TAURI__.core.invoke('home_network_status', { homeNetworkCidrs: ranges })
