@@ -1,10 +1,10 @@
-# LID in Portal
+# LID in Digital Fortress
 
-Portal uses **Full LID**: the whole repository is in scope, including the .NET application, Aspire and shared defaults, native Tauri client, tests, CI, and deployment configuration.
+Digital Fortress uses **Full LID**: the whole repository is in scope, including the .NET application, Aspire and shared defaults, native Tauri client, tests, CI, and deployment configuration.
 
 ## Version and setup
 
-The project instructions follow [Linked-Intent Development](https://github.com/jszmajda/lid) v1.4.7. The upstream project is MIT-licensed; Portal does not vendor plugin code or add runtime/build dependencies. `workflow.md` is a concise project adaptation, not a copy of the full generated upstream workflow document.
+The project instructions follow [Linked-Intent Development](https://github.com/jszmajda/lid) v1.4.7. The upstream project is MIT-licensed; Digital Fortress does not vendor plugin code or add runtime/build dependencies. `workflow.md` is a concise project adaptation, not a copy of the full generated upstream workflow document.
 
 - GitHub Copilot and other agents that support `AGENTS.md` read the root `AGENTS.md`.
 - For Copilot instruction surfaces that do not read `AGENTS.md`, provide the root `AGENTS.md` guidance explicitly.
@@ -47,4 +47,4 @@ For a representative change to Kubernetes-backed site content:
 4. Implement the behavior with a matching `@spec` annotation at its owning entry point. Run the existing targeted tests and the repository's applicable build checks.
 5. Update the segment's arrow references, spec coverage, and index status. Check that every link resolves, every cited ID exists, and no new behavior is left without a specification or test. If the change crosses a segment boundary, stop for the owner's decision before cascading into that segment.
 
-These are maintenance instructions, not a claim that Portal already has a Kubernetes content segment or coverage map; the approved breakdown will establish those names and relationships.
+These are maintenance instructions, not a claim that Digital Fortress already has a Kubernetes content segment or coverage map; the approved breakdown will establish those names and relationships.

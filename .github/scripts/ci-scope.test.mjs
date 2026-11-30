@@ -11,21 +11,21 @@ const client = ['linux-client', 'windows-client', 'android', 'release-info', 'na
 test('pull requests select only the jobs their paths can affect', () => {
   const cases = [
     ['docs-only', ['docs/intent/x.md', 'README.md', 'developer.md', '.github/skills/a/SKILL.md', '.devcontainer/Dockerfile', 'renovate.json'], []],
-    ['web-only', ['Portal.Web/Components/Pages/Home.razor', 'Portal.Web/ts/index.ts', 'Portal.Web/package-lock.json'], ['server']],
-    ['web project', ['Portal.Web/Portal.Web.csproj'], ['server', 'release-checks', 'release-info']],
-    ['ServiceDefaults', ['Portal.ServiceDefaults/Extensions.cs'], ['server']],
-    ['shared .NET project', ['Portal.ServiceDefaults/Portal.ServiceDefaults.csproj', 'Portal.slnx'], ['server', 'release-info']],
-    ['tests and AppHost', ['Portal.Web.Tests/FooTests.cs', 'Portal.AppHost/AppHost.cs', 'aspire.config.json'], ['server']],
+    ['web-only', ['DigitalFortress.Web/Components/Pages/Home.razor', 'DigitalFortress.Web/ts/index.ts', 'DigitalFortress.Web/package-lock.json'], ['server']],
+    ['web project', ['DigitalFortress.Web/DigitalFortress.Web.csproj'], ['server', 'release-checks', 'release-info']],
+    ['ServiceDefaults', ['DigitalFortress.ServiceDefaults/Extensions.cs'], ['server']],
+    ['shared .NET project', ['DigitalFortress.ServiceDefaults/DigitalFortress.ServiceDefaults.csproj', 'DigitalFortress.slnx'], ['server', 'release-info']],
+    ['tests and AppHost', ['DigitalFortress.Web.Tests/FooTests.cs', 'DigitalFortress.AppHost/AppHost.cs', 'aspire.config.json'], ['server']],
     ['chart-only', ['chart/values.yaml', 'chart/README.md'], ['release-checks']],
-    ['client source', ['Portal.Client/src/main.js'], client],
-    ['client lockfile', ['Portal.Client/src-tauri/Cargo.lock'], client],
-    ['shared UI tests', ['Portal.Client/tests/client.test.js'], ['linux-client', 'windows-client', 'android']],
-    ['Android adapter', ['Portal.Client/tests/adapters/android-webview.js'], ['linux-client', 'windows-client', 'android']],
-    ['Linux adapter', ['Portal.Client/tests/adapters/linux-tauri.js'], ['linux-client', 'windows-client']],
-    ['Linux smoke', ['Portal.Client/smoke-linux.sh'], ['linux-client', 'windows-client']],
-    ['Windows adapter', ['Portal.Client/tests/adapters/windows-tauri.js', 'Portal.Client/smoke-windows.ps1', 'Portal.Client/setup-webdriver-windows.ps1'], ['windows-client']],
-    ['Android smoke script', ['Portal.Client/scripts/android-smoke.sh'], ['android']],
-    ['cross-component', ['Portal.Web/Program.cs', 'chart/values.yaml', 'Portal.Client/tests/adapters/windows-tauri.js'], ['server', 'release-checks', 'windows-client']],
+    ['client source', ['DigitalFortress.Client/src/main.js'], client],
+    ['client lockfile', ['DigitalFortress.Client/src-tauri/Cargo.lock'], client],
+    ['shared UI tests', ['DigitalFortress.Client/tests/client.test.js'], ['linux-client', 'windows-client', 'android']],
+    ['Android adapter', ['DigitalFortress.Client/tests/adapters/android-webview.js'], ['linux-client', 'windows-client', 'android']],
+    ['Linux adapter', ['DigitalFortress.Client/tests/adapters/linux-tauri.js'], ['linux-client', 'windows-client']],
+    ['Linux smoke', ['DigitalFortress.Client/smoke-linux.sh'], ['linux-client', 'windows-client']],
+    ['Windows adapter', ['DigitalFortress.Client/tests/adapters/windows-tauri.js', 'DigitalFortress.Client/smoke-windows.ps1', 'DigitalFortress.Client/setup-webdriver-windows.ps1'], ['windows-client']],
+    ['Android smoke script', ['DigitalFortress.Client/scripts/android-smoke.sh'], ['android']],
+    ['cross-component', ['DigitalFortress.Web/Program.cs', 'chart/values.yaml', 'DigitalFortress.Client/tests/adapters/windows-tauri.js'], ['server', 'release-checks', 'windows-client']],
   ];
   for (const [name, files, expected] of cases) {
     const selection = pr(files);
@@ -36,11 +36,11 @@ test('pull requests select only the jobs their paths can affect', () => {
 
 // @spec DELIVERY-023 DELIVERY-024
 test('renames and deletions classify every affected path', () => {
-  const diff = ['R100', 'docs/old.md', 'Portal.Web/sites/new.md', 'D', 'chart/templates/old.yaml', 'M', 'docs/a.md', ''].join('\0');
+  const diff = ['R100', 'docs/old.md', 'DigitalFortress.Web/sites/new.md', 'D', 'chart/templates/old.yaml', 'M', 'docs/a.md', ''].join('\0');
   const files = parseNameStatus(diff);
-  assert.deepEqual(files, ['docs/old.md', 'Portal.Web/sites/new.md', 'chart/templates/old.yaml', 'docs/a.md']);
+  assert.deepEqual(files, ['docs/old.md', 'DigitalFortress.Web/sites/new.md', 'chart/templates/old.yaml', 'docs/a.md']);
   assert.deepEqual(selected(pr(files)), ['server', 'release-checks']);
-  assert.deepEqual(selected(pr(parseNameStatus('R087\0Portal.Web/x.cs\0renamed/x.cs\0'))), JOBS.filter(job => job !== 'native-android'));
+  assert.deepEqual(selected(pr(parseNameStatus('R087\0DigitalFortress.Web/x.cs\0renamed/x.cs\0'))), JOBS.filter(job => job !== 'native-android'));
   assert.equal(pr(parseNameStatus('D\0.github/workflows/android.yaml\0')).full, true);
 });
 
@@ -73,7 +73,7 @@ test('aggregate gate rejects failed, cancelled, unexpectedly skipped, and unexpe
     changes: { result: 'success', outputs: { selection: JSON.stringify(selection) } },
     ...Object.fromEntries(Object.keys(jobs).map(job => [job, { result: results[job] ?? 'skipped', outputs: {} }])),
   });
-  const web = pr(['Portal.Web/Program.cs']);
+  const web = pr(['DigitalFortress.Web/Program.cs']);
   assert.deepEqual(evaluateGate(needs(web, { server: 'success' }), jobs), []);
   assert.deepEqual(evaluateGate(needs(pr(['docs/a.md']), {}), jobs), []);
   assert.match(evaluateGate(needs(web, {}), jobs).join(), /server was selected but skipped/);

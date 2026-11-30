@@ -6,10 +6,10 @@ prefix: CLIENT
 
 ## Context and Design Philosophy
 
-`Portal.Client` is a Tauri v2 desktop/mobile shell with a Vite-served static
+`DigitalFortress.Client` is a Tauri v2 desktop/mobile shell with a Vite-served static
 frontend. The UI provides a Digital Fortress-branded address check and explicit
 save confirmation. The Rust layer registers only the check, save, and load
-commands for that onboarding flow, backed by the Tauri-free `portal-onboarding`
+commands for that onboarding flow, backed by the Tauri-free `digital-fortress-onboarding`
 crate; it has no manifest client or authentication flow.
 
 ## Shell and Build Configuration
@@ -21,18 +21,18 @@ platform adapters for desktop WebDriver and Android UI/WebView inspection.
 
 ## Current Boundary
 
-The client does not yet authenticate, load the portal catalog, or change
+The client does not yet authenticate, load the Digital Fortress catalog, or change
 server provider registration. LAN discovery, sign-in, site launch integration,
 synchronization, and other server interaction are not implemented, apart from
-the manual Portal URL onboarding and optional well-known discovery described
+the manual Digital Fortress URL onboarding and optional well-known discovery described
 below, which do not authenticate. The owner-selected authentication design
 below is not evidence of working integration.
 
-## Manual Portal URL Onboarding (issue #15)
+## Manual Digital Fortress URL Onboarding (issue #15)
 
-**[issue #15 acceptance criteria; authentication deferred]** When Portal
+**[issue #15 acceptance criteria; authentication deferred]** When Digital Fortress
 discovery is unavailable or the user is remote, the user enters the existing
-Portal's address manually. The client treats that address as untrusted input
+Digital Fortress's address manually. The client treats that address as untrusted input
 from the first keystroke to the saved configuration.
 
 **Normalization.** Input is trimmed; text without `://` is treated as
@@ -50,20 +50,20 @@ follows no redirects, and times out after ten seconds. Certificates are
 validated normally against the platform trust store
 plus the Mozilla root set; there is no option to bypass validation. Android
 does not yet read user-installed CAs, so a private CA is currently
-unsupported there. An unauthenticated Portal answers `401` with a `Bearer`
-challenge; the client reports this as "Portal found; sign-in required". A
+unsupported there. An unauthenticated Digital Fortress answers `401` with a `Bearer`
+challenge; the client reports this as "Digital Fortress found; sign-in required". A
 `2xx` response is reported as reachable. Other outcomes are distinct errors:
 TLS (certificate or handshake), network (DNS or connection), timeout,
 authentication (`401` without a bearer challenge, `403`, or `407`, typically
 from a proxy), redirect (not followed; often a forward-auth proxy), and
-unexpected response. A found endpoint shows reachability, not Portal identity
+unexpected response. A found endpoint shows reachability, not Digital Fortress identity
 or trustworthiness.
 
 **Confirmation and storage.** Only the most recent successfully checked
 origin can be saved, and only after the user explicitly confirms it. Each new
 check supersedes earlier checks; a probe result updates the pending origin only
 if its check is still current. The Rust host keeps that pending origin in memory
-and rejects a save request for any other value. The saved file `portal.json` in
+and rejects a save request for any other value. The saved file `digital-fortress.json` in
 the application configuration directory contains only the origin; it is
 revalidated when loaded and carries no trust or authentication state. The UI
 labels a saved origin as not yet verified or signed in.
@@ -77,16 +77,16 @@ a verified connection. Sign-in is added once that validation is complete.
 
 **[owner-approved 2026-11-28]** Replace the placeholder page with a
 responsive, branded onboarding screen. A dark, high-contrast palette,
-blue-violet accents, and a decorative portal motif give the page a distinct
+blue-violet accents, and a decorative Digital Fortress motif give the page a distinct
 identity. On wider screens, the introduction and connection form sit beside
 one another; on narrow screens, they stack without horizontal scrolling.
 
 **[owner-selected 2026-11-28]** The screen uses Digital Fortress as its
-user-facing name. This changes presentation copy, not the Portal service
+user-facing name. This changes presentation copy, not the Digital Fortress service
 interfaces or the native package identity. Native validation and saved-address
 errors use the same name while retaining actionable error details.
 
-The form keeps the labeled Portal URL, connection check, outcome messages,
+The form keeps the labeled Digital Fortress URL, connection check, outcome messages,
 explicit save confirmation, and saved-address status. It explains that a
 reachable endpoint is not a verified identity and that saving does not sign
 the user in. Editing the address clears the previous result and hides its
@@ -98,7 +98,7 @@ storage behavior.
 ### Visual identity (owner-selected 2026-11-29)
 
 **[owner-selected 2026-11-29]** A "playful fortress" identity supersedes the
-2026-11-28 palette and portal motif. The layout, form behavior, and Digital
+2026-11-28 palette and digital fortress motif. The layout, form behavior, and Digital
 Fortress naming above are unchanged.
 
 - **Theme.** The client follows the system light/dark preference
@@ -137,21 +137,21 @@ viewport-height shell reserves a non-scrolling footer row; only the content
 region scrolls. Footer spacing respects Android safe-area insets, and wrapped
 version text grows the reserved row rather than overlapping content.
 
-The Rust host reads the website version from the `Portal-Version` header
+The Rust host reads the website version from the `Digital-Fortress-Version` header
 (AUTH-023) of the existing `/api/manifest` probe, so no additional request is
 made during a check. The header is untrusted: the host accepts it only if it
 is 1–64 characters drawn from ASCII letters, digits, `.`, `+`, and `-`, and
 otherwise treats it as absent. The website version is shown only after a
-check finds the Portal; editing the address or a failed check clears it.
+check finds the Digital Fortress; editing the address or a failed check clears it.
 
 On startup with a saved origin, the host probes that saved origin's
 `/api/manifest` once with the CLIENT-010 rules and without well-known
-discovery. If the probe finds the Portal, the footer shows its version;
+discovery. If the probe finds the Digital Fortress, the footer shows its version;
 otherwise the footer silently omits the website version and the saved origin,
 status message, and confirmation state are unchanged. The startup probe does
 not authenticate or establish trust.
 
-## Well-known Portal Discovery (issue #16)
+## Well-known Digital Fortress Discovery (issue #16)
 
 **[owner-approved design; issue #16]** Each entered address remains an
 untrusted origin, normalized under the existing HTTPS and development-loopback
@@ -161,7 +161,7 @@ unauthenticated `GET` to
 or redirects and with normal certificate validation. The document is JSON:
 
 ```json
-{"origin":"https://portal.example.com"}
+{"origin":"https://digital-fortress.example.com"}
 ```
 
 On `200`, `origin` is a required absolute origin and is validated with the same
@@ -172,7 +172,7 @@ missing-field, oversized, or invalid-origin documents as errors.
 
 On `404` or `302`, the client checks the entered origin directly as before,
 without following the redirect. This preserves direct entry when an absent
-document triggers the Portal's authentication redirect. Other discovery
+document triggers the Digital Fortress's authentication redirect. Other discovery
 errors, including other redirects, TLS failures, timeouts, authentication
 challenges, and unexpected responses, are reported and do not silently fall
 back. Discovery and the subsequent manifest probe each use the existing
@@ -184,9 +184,9 @@ determines reachability. Only a successful current check can publish the final
 origin for explicit user confirmation and storage; the UI displays that
 origin and does not describe it as verified or authenticated. Neither request
 sends credentials or cookies. Discovery may name a different HTTPS origin,
-but a certificate and the document do not prove Portal identity.
+but a certificate and the document do not prove Digital Fortress identity.
 
-The document is supplied externally; Portal.Web does not serve it. An alias
+The document is supplied externally; DigitalFortress.Web does not serve it. An alias
 host must serve the document at the well-known path; an alias that redirects
 that path must be configured with an exception. DNS-SD/mDNS and following
 redirects are outside this design.
@@ -211,19 +211,19 @@ number supplies a monotonically increasing version code for APK upgrades.
 
 Windows and Linux binaries remain unsigned. Their current platform
 prerequisites and limitations must be disclosed. The signed Android APK is
-not evidence that the placeholder client integrates with Portal.
+not evidence that the placeholder client integrates with Digital Fortress.
 
 ## Proposed Native Authentication
 
 **[owner-selected 2026-11-27; not yet validated]** A separate public OIDC
 client using the system browser and authorization-code flow with PKCE S256 is
-selected over a Portal-mediated session. The first Portal API to use it is the
+selected over a Digital Fortress-mediated session. The first Digital Fortress API to use it is the
 client manifest endpoint (`GET /api/manifest`, issue #7), designed in the
 identity-and-access LLD. The endpoint accepts signed JWT access tokens with
-the configured `Oidc:ApiAudience` (default `portal-api`) and maps trusted
+the configured `Oidc:ApiAudience` (default `digital-fortress-api`) and maps trusted
 `groups` claims to roles. A native application cannot protect the confidential
-`portal-web` client secret. Portal.Web uses its own `/signin-oidc` callback
-and `portal.session` cookie and saves no OIDC tokens. The manifest API has a
+`digital-fortress-web` client secret. DigitalFortress.Web uses its own `/signin-oidc` callback
+and `digital-fortress.session` cookie and saves no OIDC tokens. The manifest API has a
 separate bearer-token policy; the native client's sign-in and API integration
 are not implemented. The system browser, Tauri WebView, and other apps cannot
 be assumed to share cookies. The native client would not collect passwords or
@@ -231,12 +231,12 @@ store credentials in plaintext.
 
 This choice depends on proving that the actual Authelia deployment supports a
 separate public client, the platform redirects, and suitable access-token
-audience and group claims. Portal.Web validates the issuer, signature,
+audience and group claims. DigitalFortress.Web validates the issuer, signature,
 expiry, and API audience, and applies the relevant role authorization. An ID
 token is not an API access token and has a different audience.
 Requests would use a configured trusted HTTPS issuer and API endpoint, not
 destinations supplied by a callback. If these prerequisites cannot be met,
-reconsider a Portal-mediated session/API flow with the owner rather than
+reconsider a Digital Fortress-mediated session/API flow with the owner rather than
 assuming the web cookie is usable. The API and server authorization belong
 to the identity-and-access boundary; do not cascade changes there without
 owner direction.
@@ -266,7 +266,7 @@ or unlocked device.
 
 The proposed native logout clears in-memory and secure credentials and revokes
 refresh tokens where supported. It does not imply browser, Authelia, or other
-app logout unless separately performed and verified. Portal.Web currently
+app logout unless separately performed and verified. DigitalFortress.Web currently
 clears only its own cookie and leaves the identity-provider session active.
 
 ### Validation evidence needed
@@ -293,7 +293,7 @@ denial, expiry and refresh, storage failure, and logout followed by a
 protected request and renewed sign-in. Record whether browser SSO remains
 active and whether revocation or provider logout actually succeeds. Verify
 that browser sign-in does not automatically give the WebView or another app a
-Portal session. Keycloak and mock OIDC tests do not establish Authelia or
+Digital Fortress session. Keycloak and mock OIDC tests do not establish Authelia or
 platform compatibility.
 
 ### Authenticated startup and manifest cache (issue #12)
@@ -302,7 +302,7 @@ platform compatibility.
 
 The shared native frontend initially displays a centered
 `Opening your Digital Fortress...` status in the existing themed shell, with
-the brand and version footer unchanged. Onboarding and the portal view are
+the brand and version footer unchanged. Onboarding and the digital fortress view are
 hidden in the initial HTML, before JavaScript or host calls complete.
 The bootstrap stays visible while the saved origin and local session are
 loaded. A restored account's cached catalog replaces it immediately, without
@@ -317,15 +317,15 @@ navigation behavior are unchanged. Onboarding is also the fallback when the
 frontend runs without a native host.
 
 **Design draft for owner review.** This extends the owner-selected public OIDC
-client flow above; it does not change Portal.Web authentication or the
+client flow above; it does not change DigitalFortress.Web authentication or the
 bearer-only manifest endpoint.
 
 Before sign-in, the client fetches non-secret OIDC configuration from the
-selected Portal origin at `GET /.well-known/portal-native-oidc`. The response
+selected Digital Fortress origin at `GET /.well-known/digital-fortress-native-oidc`. The response
 supplies the issuer, public client ID, API audience, and requested scopes; the
 issuer's standard OIDC discovery document supplies protocol endpoints. The
 client validates both documents over HTTPS and requires the discovered issuer
-to match the Portal-provided issuer. It does not accept issuer or endpoint
+to match the Digital Fortress-provided issuer. It does not accept issuer or endpoint
 URLs from an authorization callback. This metadata endpoint is unauthenticated
 because it is needed before sign-in and contains no credentials. The client
 rejects metadata bodies larger than 64 KiB while streaming the response, so a
@@ -333,9 +333,9 @@ chunked response cannot bypass the limit or force the client to buffer an
 unbounded body.
 
 After sign-in, the client validates the OIDC transaction and obtains an API
-access token for the configured Portal audience. The account key is the
+access token for the configured Digital Fortress audience. The account key is the
 validated issuer plus the OIDC subject (`iss`, `sub`), never an email address
-or display name. The API access token is sent only to the configured Portal
+or display name. The API access token is sent only to the configured Digital Fortress
 origin over validated HTTPS; it is not placed in WebView storage, the manifest
 cache, logs, or diagnostics. Refresh credentials, if required by the provider,
 use the platform-protected credential store described above.
@@ -393,12 +393,12 @@ evidence that those integrations work.
 
 **[owner-selected 2026-11-28]** These choices make the draft above concrete.
 
-**Metadata.** The Rust host fetches `/.well-known/portal-native-oidc` with
+**Metadata.** The Rust host fetches `/.well-known/digital-fortress-native-oidc` with
 the onboarding HTTP policy: no credentials, no redirects, normal certificate
 validation, and a ten-second timeout. It requires an `https` issuer, a
 non-empty client ID and API audience, and an `openid` scope. Standard
 discovery then comes from `{issuer}/.well-known/openid-configuration`, and its
-issuer must equal the Portal-provided issuer exactly. Before refresh, the
+issuer must equal the Digital Fortress-provided issuer exactly. Before refresh, the
 discovered issuer must also equal the issuer stored with the account's refresh
 token; a mismatch requires a fresh sign-in without transmitting that token.
 
@@ -413,11 +413,11 @@ PKCE, a single-use `state`, and the nonce prevent another app from redeeming
 an intercepted code or injecting an unsolicited callback, but cannot prevent
 a competing handler from blocking sign-in. A verified HTTPS app link was
 rejected because its domain must be fixed at build time, while each
-self-hosted Portal has its own domain. Sign-in times out after five minutes
+self-hosted Digital Fortress has its own domain. Sign-in times out after five minutes
 and can be cancelled; a callback for a cancelled, expired, or already used
-transaction is rejected. The selected Portal address cannot be changed in the
+transaction is rejected. The selected Digital Fortress address cannot be changed in the
 client while sign-in is pending, so a completed authorization result cannot
-replace a different Portal's view. The five-minute expiry and cancellation
+replace a different Digital Fortress's view. The five-minute expiry and cancellation
 remain active through token exchange and the credential commit; a transaction
 cancelled or expired during exchange cannot update the active account. Signing
 out signals the in-flight sign-in cancellation as well as clearing the
@@ -438,7 +438,7 @@ plus `sub`. The access token stays in memory.
 **Credentials.** One credential entry per signed-in account is kept in the
 platform credential store through `keyring-core` backends: Linux Secret
 Service, Windows Credential Manager, and Android Keystore-protected storage.
-The entry holds the Portal origin, issuer, subject, refresh token (when
+The entry holds the Digital Fortress origin, issuer, subject, refresh token (when
 issued), and a random 256-bit cache key. It never enters WebView storage,
 logs, or diagnostics. If the store is unavailable, the client keeps that
 session in memory only and warns that it must sign in again next time.
@@ -452,8 +452,8 @@ use a temporary file followed by a rename. At startup, the client displays
 the cache only if decryption succeeds and every account field matches the
 credential entry. Sign-out deletes the credential entry and cache file;
 without the entry's key, a leftover file is unreadable. Including the origin
-in the account scope stops a different Portal that uses the same identity
-provider from displaying another Portal's sites.
+in the account scope stops a different Digital Fortress that uses the same identity
+provider from displaying another Digital Fortress's sites.
 
 **Site list.** After sign-in, or when a cache is displayed, the manifest view
 replaces onboarding and reuses its Digital Fortress header, dark palette, and
@@ -535,15 +535,15 @@ goes through the Rust host's opener, never WebView navigation.
 **Embedded site browsing (owner-approved 2026-11-29; implementation added, platform verification pending).**
 Keep the native client's public OIDC sign-in in the system browser. On an
 explicit Open in app action, the Rust host opens the authorized site's
-`https` URL in a separate remote Tauri webview, never in the Portal UI
-webview. The remote webview receives no Tauri IPC capabilities and no Portal
+`https` URL in a separate remote Tauri webview, never in the Digital Fortress UI
+webview. The remote webview receives no Tauri IPC capabilities and no Digital Fortress
 access or refresh tokens. It uses its own embedded browser session: when a
 site redirects to the configured identity provider, the user may sign in
 there once; sites protected by that same provider can then use that
 webview-managed session. The system-browser cookie is never read, copied, or
 injected, so the first embedded visit can require an additional sign-in.
 On Linux and Windows desktop, store this session in a dedicated webview data
-directory rather than the Portal UI's profile. Android uses its app-wide
+directory rather than the Digital Fortress UI's profile. Android uses its app-wide
 WebView cookie manager, which is separate from the system browser.
 
 The host derives the identity-provider origin from the validated signed-in
@@ -552,7 +552,7 @@ origin or that identity-provider origin (HTTPS, except loopback HTTP allowed
 by the existing development policy). Other origins and new-window
 requests go through the system opener. Keep the existing system-browser Open
 site action as the fallback. Reuse the embedded webview session across
-authorized sites; on Portal sign-out, close it and clear its cookies before
+authorized sites; on Digital Fortress sign-out, close it and clear its cookies before
 completing sign-out. Close the active remote view before clearing its data;
 desktop uses a hidden blank webview against the dedicated profile for cleanup.
 Tauri's Android clear-browsing-data operation does not clear cookies, so
@@ -567,18 +567,18 @@ SSO works only when the site is configured to trust the same provider.
 
 **[owner-selected behavior 2026-11-29; implemented, device validation pending]** Embedded
 browsing has a persistent, app-owned frame showing the manifest site's name,
-a Back action, and a Return to Portal action. The frame is outside the remote
+a Back action, and a Return to Digital Fortress action. The frame is outside the remote
 document, so site navigation cannot remove it or impersonate its controls.
 Its controls remain visible without overlapping site content and respect
 mobile safe areas and the client's system light/dark theme.
 
 Back traverses the embedded site's actual webview history. When no previous
-page remains, Back closes the remote view and restores the Portal site
+page remains, Back closes the remote view and restores the Digital Fortress site
 details that launched it. Android's back button and gesture use the same
-behavior rather than exiting the activity or navigating the hidden Portal
-webview. Return to Portal always closes the remote view, regardless of its
+behavior rather than exiting the activity or navigating the hidden Digital Fortress
+webview. Return to Digital Fortress always closes the remote view, regardless of its
 history. Returning retains the embedded cookie session for later visits;
-Portal sign-out still clears it under CLIENT-053.
+Digital Fortress sign-out still clears it under CLIENT-053.
 
 Navigation controls are implemented in trusted app/native chrome, not
 injected into a remote page. Remote content retains no Tauri IPC capability,
@@ -596,19 +596,19 @@ while the embedded view is active.
 | Decision | Current approach | Alternatives considered | Rationale |
 |---|---|---|---|
 | Native framework | Tauri v2 with a Vite frontend and minimal Rust bootstrap. **[inferred]** | Browser-only application or another native shell. | These are the checked-in crate and configuration. |
-| Current client scope | Placeholder shell only. **[inferred from developer guide]** | Portal-connected client. | The developer guide documents the current non-integration. |
-| Native authentication | Separate public OIDC client with system-browser code flow and PKCE S256. **[owner-selected 2026-11-27; not validated]** | Portal-mediated session/API flow. | Avoids embedding the confidential web secret or assuming shared browser cookies; requires provider and API compatibility. |
-| Native OIDC configuration | Fetch non-secret issuer, public client ID, API audience, and scopes from the Portal's unauthenticated `/.well-known/portal-native-oidc` endpoint. **[owner-selected source; endpoint contract proposed]** | Manual issuer/client ID fields; build-time configuration. | Supports different Portal deployments while keeping the Portal URL as the user's sole endpoint selection. |
+| Current client scope | Placeholder shell only. **[inferred from developer guide]** | Digital Fortress-connected client. | The developer guide documents the current non-integration. |
+| Native authentication | Separate public OIDC client with system-browser code flow and PKCE S256. **[owner-selected 2026-11-27; not validated]** | Digital Fortress-mediated session/API flow. | Avoids embedding the confidential web secret or assuming shared browser cookies; requires provider and API compatibility. |
+| Native OIDC configuration | Fetch non-secret issuer, public client ID, API audience, and scopes from the Digital Fortress's unauthenticated `/.well-known/digital-fortress-native-oidc` endpoint. **[owner-selected source; endpoint contract proposed]** | Manual issuer/client ID fields; build-time configuration. | Supports different Digital Fortress deployments while keeping the Digital Fortress URL as the user's sole endpoint selection. |
 | Manifest cache | Cache only the API's filtered DTO per validated `(iss, sub)`; show it as stale until successful refresh or sign-out. **[issue #12; owner-selected offline policy 2026-11-27]** | No offline cache; time-limited stale display; account-independent cache. | Preserves useful startup while preventing one authenticated account from displaying another account's manifest. |
-| Sign-in redirect | Fixed `http://127.0.0.1:49152/oidc-callback` on desktop; `digital-fortress:/oidc-callback` custom scheme on Android. **[owner-selected 2026-11-28; desktop path updated 2026-11-28]** | Ephemeral loopback port; verified HTTPS app link; loopback on Android. | Matches the Authelia registration; app links need a build-time domain that self-hosted Portals cannot share. |
+| Sign-in redirect | Fixed `http://127.0.0.1:49152/oidc-callback` on desktop; `digital-fortress:/oidc-callback` custom scheme on Android. **[owner-selected 2026-11-28; desktop path updated 2026-11-28]** | Ephemeral loopback port; verified HTTPS app link; loopback on Android. | Matches the Authelia registration; app links need a build-time domain that self-hosted Digital Fortresses cannot share. |
 | Cache protection | XChaCha20-Poly1305 file encrypted with a per-account key held in the platform credential store. **[owner-selected 2026-11-28]** | Owner-only file permissions. | Uses the credential store's protection on every target and makes sign-out cryptographically discard the cache. |
-| Site list presentation | Category-grouped card grid with Private/Internal badges and a details view rendering sanitized Markdown and current-platform apps. **[owner-selected 2026-11-28]** | Flat grid with filters; compact list; direct launch; hiding private sites. | Mirrors the web portal's catalog while keeping launch decisions explicit. |
-| Embedded site session | Separate remote webview; its own Authelia login and cookie session; only the current site and configured issuer origins may navigate; no Portal tokens or Tauri IPC. **[owner-approved 2026-11-29]** | Copying the system-browser cookie; injecting the Portal API token; opening all sites without navigation controls. | Browser cookie stores are not shared; the API token is audience-bound to Portal; per-site origin limits and no IPC keep remote content outside the native command boundary. |
-| Home-network presentation | **[owner-approved; issue #53]** Hide internal sites unless an assigned local interface matches the configured or default CIDRs. | Disable internal sites; check only the Portal route. | Uses the portal's visibility hint without treating a private address as proof of trust. |
-| Manual Portal URL check | Rust host optionally resolves an externally supplied well-known document, then probes `/api/manifest` without credentials or redirects; the confirmed origin is saved untrusted. **[issues #15 and #16]** | Probe from the WebView; follow redirects; save on entry. | Keeps the network policy out of the WebView CSP, avoids leaking requests to redirect targets, and preserves confirmation and no-trust criteria. |
-| Visual identity | System light/dark theme, a single amber accent, a castle mark shared with the app icon, and category colors assigned by display order. **[owner-selected 2026-11-29]** | Keep the dark blue-violet portal motif; dark only; leave the default Tauri icon. | Gives the client a distinct, polished identity that matches the installed icon, and makes categories easy to tell apart. |
-| Website version source | `Portal-Version` header on the existing manifest probe; startup re-probes the saved origin. **[owner-selected 2026-11-28]** | Anonymous `/api/version` endpoint; field in the well-known document. | No extra request during a check; works without a well-known document. |
-| UI verification | Shared Node E2E assertions use platform adapters. **[inferred]** | Separate assertions for each platform. | `Portal.Client/tests/client.test.js` shares assertions and adapters. |
+| Site list presentation | Category-grouped card grid with Private/Internal badges and a details view rendering sanitized Markdown and current-platform apps. **[owner-selected 2026-11-28]** | Flat grid with filters; compact list; direct launch; hiding private sites. | Mirrors the web digital fortress's catalog while keeping launch decisions explicit. |
+| Embedded site session | Separate remote webview; its own Authelia login and cookie session; only the current site and configured issuer origins may navigate; no Digital Fortress tokens or Tauri IPC. **[owner-approved 2026-11-29]** | Copying the system-browser cookie; injecting the Digital Fortress API token; opening all sites without navigation controls. | Browser cookie stores are not shared; the API token is audience-bound to Digital Fortress; per-site origin limits and no IPC keep remote content outside the native command boundary. |
+| Home-network presentation | **[owner-approved; issue #53]** Hide internal sites unless an assigned local interface matches the configured or default CIDRs. | Disable internal sites; check only the Digital Fortress route. | Uses the digital fortress's visibility hint without treating a private address as proof of trust. |
+| Manual Digital Fortress URL check | Rust host optionally resolves an externally supplied well-known document, then probes `/api/manifest` without credentials or redirects; the confirmed origin is saved untrusted. **[issues #15 and #16]** | Probe from the WebView; follow redirects; save on entry. | Keeps the network policy out of the WebView CSP, avoids leaking requests to redirect targets, and preserves confirmation and no-trust criteria. |
+| Visual identity | System light/dark theme, a single amber accent, a castle mark shared with the app icon, and category colors assigned by display order. **[owner-selected 2026-11-29]** | Keep the dark blue-violet digital fortress motif; dark only; leave the default Tauri icon. | Gives the client a distinct, polished identity that matches the installed icon, and makes categories easy to tell apart. |
+| Website version source | `Digital-Fortress-Version` header on the existing manifest probe; startup re-probes the saved origin. **[owner-selected 2026-11-28]** | Anonymous `/api/version` endpoint; field in the well-known document. | No extra request during a check; works without a well-known document. |
+| UI verification | Shared Node E2E assertions use platform adapters. **[inferred]** | Separate assertions for each platform. | `DigitalFortress.Client/tests/client.test.js` shares assertions and adapters. |
 
 ## Open Questions & Future Decisions
 
@@ -624,7 +624,7 @@ while the embedded view is active.
 2. Resolved 2026-11-27: the owner selected the public-client model. Its
    Authelia and platform prerequisites remain unvalidated.
 3. Should iOS become an additional release target?
-4. Desktop installers, signing, production packaging, and portal integration
+4. Desktop installers, signing, production packaging, and Digital Fortress integration
    are not part of the current release scope.
 
 ## References
@@ -633,14 +633,14 @@ while the embedded view is active.
 - EARS: `docs/intent/native-client/native-client-specs.md`
 - Product scope and platform checks: `developer.md` — Native client
 - Server identity boundary: `docs/intent/identity-and-access/identity-and-access-design.md`
-- UI and Vite: `Portal.Client/index.html`, `Portal.Client/vite.config.ts`,
-  `Portal.Client/package.json`
-- Tauri host: `Portal.Client/src-tauri/`
-- Tests and adapters: `Portal.Client/tests/`
-- Smoke/setup scripts: `Portal.Client/smoke-linux.sh`,
-  `Portal.Client/smoke-windows.ps1`,
-  `Portal.Client/scripts/android-smoke.sh`,
-  `Portal.Client/setup-webdriver-windows.ps1`
+- UI and Vite: `DigitalFortress.Client/index.html`, `DigitalFortress.Client/vite.config.ts`,
+  `DigitalFortress.Client/package.json`
+- Tauri host: `DigitalFortress.Client/src-tauri/`
+- Tests and adapters: `DigitalFortress.Client/tests/`
+- Smoke/setup scripts: `DigitalFortress.Client/smoke-linux.sh`,
+  `DigitalFortress.Client/smoke-windows.ps1`,
+  `DigitalFortress.Client/scripts/android-smoke.sh`,
+  `DigitalFortress.Client/setup-webdriver-windows.ps1`
 - CI: `.github/workflows/build.yaml`, `.github/workflows/android.yaml`
   and `.github/workflows/native-release.yaml`
 - Release signing configuration: `.github/scripts/configure-android-signing.mjs`

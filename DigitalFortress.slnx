@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".gitattributes" />
+    <File Path=".gitignore" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Build.targets" />
+    <File Path="global.json" />
+    <File Path="README.md" />
+    <File Path="renovate.json" />
+  </Folder>
+  <Project Path="DigitalFortress.AppHost/DigitalFortress.AppHost.csproj" />
+  <Project Path="DigitalFortress.ServiceDefaults/DigitalFortress.ServiceDefaults.csproj" />
+  <Project Path="DigitalFortress.Web.Tests/DigitalFortress.Web.Tests.csproj" />
+  <Project Path="DigitalFortress.Web/DigitalFortress.Web.csproj" />
+</Solution>

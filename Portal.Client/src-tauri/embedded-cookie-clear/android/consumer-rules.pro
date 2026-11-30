@@ -1,2 +1,0 @@
--keep class app.swick.portal.client.EmbeddedCookieClearPlugin { *; }
--keep class app.swick.portal.client.EmbeddedFrame { *; }

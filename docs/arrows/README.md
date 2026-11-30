@@ -1,4 +1,4 @@
-# Portal arrow navigation
+# Digital Fortress arrow navigation
 
 This Full LID overlay maps the current repository into seven behavior-oriented
 leaf segments. Start with [`index.yaml`](index.yaml), then open the segment's
@@ -17,7 +17,7 @@ directories. Cross-segment dependencies are documented in the relevant LLDs.
 ## Segmentation choices
 
 The selected lens is **behavioral boundary / user capability**: identity and
-access, site discovery/data, portal interaction, native shell, local runtime,
+access, site discovery/data, Digital Fortress interaction, native shell, local runtime,
 Kubernetes deployment, and build/delivery. It keeps implementation layers
 together when they jointly provide one behavior and separates independently
 verifiable behavior. Alternatives considered:
@@ -25,7 +25,7 @@ verifiable behavior. Alternatives considered:
 | Lens | Likely result | Why not selected |
 |---|---|---|
 | Data flow | Identity claims → site sources → UI/content → client and deployment | Useful for tracing data, but less direct for feature-level change ownership. |
-| Domain concepts | Identity, site, portal, client, runtime, release | Reasonable alternative; runtime and release boundaries still need a separate operational view. |
+| Domain concepts | Identity, site, Digital Fortress, client, runtime, release | Reasonable alternative; runtime and release boundaries still need a separate operational view. |
 | User-facing capability | Sign in, discover sites, open content, launch apps, use native shell | Strong for user journeys, but deployment/build responsibilities do not map cleanly to user capabilities. |
 | Deployment/artifact groups | .NET server, Tauri client, Helm, workflows | Rejected as the primary lens: it groups by implementation/deployment location rather than independent behavior. |
 
@@ -53,15 +53,16 @@ path-concatenated spec IDs and every citation atomically.
 Keep `index.yaml` safe for parallel changes: do not add a generated
 `last_updated` field, and keep `next` and `drift` as block lists with one
 independent item per line. `.gitattributes` applies Git's union merge driver to
-the index so concurrent additions can be retained; review the merged YAML for
-duplicate or contradictory entries before committing.
+the index so concurrent additions can be retained. Union merges can silently
+produce duplicate keys, misplaced entries, or invalid YAML; validate and review
+the merged index, including its segment links, before committing.
 
 ## Known deferred discrepancies
 
 - `AGENTS.md` describes .NET 10 and says there are no test projects; the
   project files and test directory show .NET 11 and an xUnit test project.
-- Root README examples refer to `Portal.Web/TypeScript/`, while current sources
-  are in `Portal.Web/ts/`.
+- Root README examples refer to `DigitalFortress.Web/TypeScript/`, while current sources
+  are in `DigitalFortress.Web/ts/`.
 - The owner selected “Digital Fortress” for native onboarding; the broader
   product scope behind that name is not established by this map.
 

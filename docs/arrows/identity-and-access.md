@@ -1,6 +1,6 @@
 # Arrow: Identity and Access
 
-OIDC sign-in, role mapping, and authorization for portal routes and site
+OIDC sign-in, role mapping, and authorization for Digital Fortress routes and site
 content.
 
 ## Status
@@ -8,7 +8,7 @@ content.
 **MAPPED** — first reconstructed 2026-11-27. Existing authentication behavior
 is represented by EARS requirements; owner review and coherence audit remain.
 The client manifest endpoint and Development-only OpenAPI document (issue #7)
-implement AUTH-008 to AUTH-019 and AUTH-023 (`Portal-Version` header), using the issue #6 contract merged in PR #54.
+implement AUTH-008 to AUTH-019 and AUTH-023 (`Digital-Fortress-Version` header), using the issue #6 contract merged in PR #54.
 Native OIDC discovery implements AUTH-020 to AUTH-022. Local Authelia
 public-client interoperability was checked manually, not by an automated test.
 
@@ -24,24 +24,24 @@ public-client interoperability was checked manually, not by an automated test.
 - `docs/intent/identity-and-access/identity-and-access-specs.md` — 22 implemented, 1 non-want
 
 ### Tests
-- `Portal.Web.Tests/AuthenticationTests.cs`
-- `Portal.Web.Tests/SiteContentTests.cs`
-- `Portal.Web.Tests/ClientManifestEndpointTests.cs`
+- `DigitalFortress.Web.Tests/AuthenticationTests.cs`
+- `DigitalFortress.Web.Tests/SiteContentTests.cs`
+- `DigitalFortress.Web.Tests/ClientManifestEndpointTests.cs`
 
 ### Code
-- `Portal.Web/Program.cs`
-- `Portal.Web/Services/SiteDetailsExtensions.cs`
-- `Portal.Web/Services/ClientManifestEndpointExtensions.cs`
-- `Portal.Web/Services/NativeOidcMetadataEndpointExtensions.cs`
-- `Portal.Web/Components/SiteProvider.razor`
-- `Portal.AppHost/AppHost.cs`
-- `Portal.AppHost/Authelia/configuration.yml`
-- `Portal.AppHost/Authelia/users.yml`
-- `Portal.AppHost/AutheliaResource.cs`
+- `DigitalFortress.Web/Program.cs`
+- `DigitalFortress.Web/Services/SiteDetailsExtensions.cs`
+- `DigitalFortress.Web/Services/ClientManifestEndpointExtensions.cs`
+- `DigitalFortress.Web/Services/NativeOidcMetadataEndpointExtensions.cs`
+- `DigitalFortress.Web/Components/SiteProvider.razor`
+- `DigitalFortress.AppHost/AppHost.cs`
+- `DigitalFortress.AppHost/Authelia/configuration.yml`
+- `DigitalFortress.AppHost/Authelia/users.yml`
+- `DigitalFortress.AppHost/AutheliaResource.cs`
 
 ## Architecture
 
-**Purpose:** Authenticate portal users and apply role checks to site discovery
+**Purpose:** Authenticate Digital Fortress users and apply role checks to site discovery
 and protected content requests.
 
 **Key components:** OIDC/cookie setup in `Program.cs`; role policy and content
@@ -71,9 +71,9 @@ content endpoint is unresolved and is not counted as a passing requirement.
 ## Key Findings
 
 1. `Program.cs` configures OIDC code flow with PKCE and maps `groups` as roles
-   (`Portal.Web/Program.cs:30-72`).
+   (`DigitalFortress.Web/Program.cs:30-72`).
 2. The content endpoint performs its own site-role check
-   (`Portal.Web/Services/SiteDetailsExtensions.cs:70-101`).
+   (`DigitalFortress.Web/Services/SiteDetailsExtensions.cs:70-101`).
 3. `IsPrivate` and `IsInternal` do not participate in this endpoint's role
    check; their access implications need owner review.
 

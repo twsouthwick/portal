@@ -3,10 +3,10 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ .Release.Namespace }}-{{ .Release.Name }}-portal-reader
+  name: {{ .Release.Namespace }}-{{ .Release.Name }}-digital-fortress-reader
 rules:
-  - apiGroups: ["portal.swick.app"]
-    resources: ["portalsites"]
+  - apiGroups: ["digitalfortress.swick.app"]
+    resources: ["digitalfortresssites"]
     verbs: ["list"]
   - apiGroups: [""]
     resources: ["configmaps"]
@@ -18,13 +18,13 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ .Release.Namespace }}-{{ .Release.Name }}-portal-reader
+  name: {{ .Release.Namespace }}-{{ .Release.Name }}-digital-fortress-reader
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ .Release.Namespace }}-{{ .Release.Name }}-portal-reader
+  name: {{ .Release.Namespace }}-{{ .Release.Name }}-digital-fortress-reader
 subjects:
   - kind: ServiceAccount
-    name: {{ .Release.Name }}-portal
+    name: {{ .Release.Name }}-digital-fortress
     namespace: {{ .Release.Namespace }}
 {{- end }}

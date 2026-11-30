@@ -1,0 +1,146 @@
+/* @spec UX-012 */
+.digital-fortress-layout {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+}
+
+.digital-fortress-content {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+}
+
+/* Main container centering */
+.centered-container {
+    max-width: 90%;
+    width: 100%;
+    margin: 0 auto;
+    padding: 2rem 0;
+}
+
+/* Header flexbox layout for title and view mode selector */
+.digital-fortress-header {
+    display: flex;
+    align-items: center;
+    padding: 0.5rem 1rem;
+    overflow: hidden;
+    --header-height: auto;
+    padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+}
+
+.header-content {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    gap: 1rem;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.header-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.header-selector {
+    flex-shrink: 0;
+}
+
+.header-selector ::deep .fluent-stack-horizontal {
+    padding: 0;
+}
+
+.logout-form {
+    flex-shrink: 0;
+    margin: 0;
+}
+
+.logout-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 2rem;
+    padding: 0.35rem 0.65rem;
+    color: var(--neutral-foreground-rest);
+    background: transparent;
+    border: 1px solid var(--neutral-stroke-rest);
+    border-radius: 4px;
+    cursor: pointer;
+    font: inherit;
+}
+
+.logout-button:hover {
+    background: var(--neutral-fill-stealth-hover);
+}
+
+.logout-button:focus-visible {
+    outline: 2px solid var(--accent-fill-rest);
+    outline-offset: 2px;
+}
+
+/* Mobile responsive header */
+@media (max-width: 768px) {
+    .digital-fortress-header {
+        padding: 0.5rem;
+        padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
+        padding-left: max(0.5rem, env(safe-area-inset-left, 0px));
+        padding-right: max(0.5rem, env(safe-area-inset-right, 0px));
+        --header-height: auto;
+    }
+
+    .header-content {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.75rem;
+    }
+
+    .header-title {
+        font-size: 0.95rem;
+        word-break: break-word;
+        overflow: visible;
+        text-overflow: unset;
+    }
+
+    .header-selector {
+        width: 100%;
+    }
+
+    .header-selector ::deep .fluent-stack-horizontal {
+        width: 100%;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    .header-selector ::deep fluent-field {
+        width: 100% !important;
+        max-width: 100%;
+        flex: 1;
+    }
+
+    .logout-button {
+        width: 100%;
+    }
+}
+
+#blazor-error-ui {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    z-index: 1000;
+    display: none;
+}
+
+#blazor-error-ui::deep fluent-message-bar {
+    border-radius: 0;
+    box-shadow: var(--elevation-shadow-card-rest);
+}

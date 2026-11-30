@@ -1,6 +1,6 @@
-# Portal - Intranet Portal System
+# Digital Fortress - Intranet Digital Fortress System
 
-A Blazor-based intranet portal built with .NET 11 and Aspire. Portal brings
+A Blazor-based intranet Digital Fortress built with .NET 11 and Aspire. Digital Fortress brings
 multiple subsites together with OpenID Connect authentication and role-based
 access control.
 
@@ -13,11 +13,11 @@ access control.
 - **App protocol launching** with app-store fallbacks
 - **Web private mode detection** to show private sites only in incognito mode
 - **Native home-network visibility** for internal sites
-- **Category-first browsing** in native apps and the web portal: select a
+- **Category-first browsing** in native apps and the web digital fortress: select a
   category to see its sites, then return with Back to categories
 - **Always-visible version footer** while page content scrolls
-- **Native embedded-site frame** with Back and Return to Portal controls;
-  Android Back follows site history before returning to Portal
+- **Native embedded-site frame** with Back and Return to Digital Fortress controls;
+  Android Back follows site history before returning to Digital Fortress
 
 ## Getting started
 
@@ -26,7 +26,7 @@ access control.
 3. Optionally add a `usage.md` guide and a `content/` directory to each subsite.
 4. Configure `SITE_PATH` to the directory or ZIP file.
 5. Configure OIDC as described in [Authentication](#authentication).
-6. Deploy Portal with Docker or the [Helm chart](chart/README.md).
+6. Deploy Digital Fortress with Docker or the [Helm chart](chart/README.md).
 
 See [Subsite configuration](#subsite-configuration) for manifest details. For
 local development and contribution instructions, see the
@@ -45,20 +45,20 @@ emulator, while the ARM64 libraries are inspected but not device-tested.
 
 The desktop binaries are unsigned; Windows needs the WebView2 runtime, and
 Linux needs a compatible desktop and AppImage/FUSE support (or extraction).
-The client can save a Portal address, sign in, and display the authorized
+The client can save a Digital Fortress address, sign in, and display the authorized
 site catalog. See the [developer guide](developer.md#ci-and-contribution-checks)
 for release channels, verification, provenance, and signing details.
 
 ## Authentication
 
-Portal uses the OpenID Connect authorization code flow with PKCE. Anonymous
+Digital Fortress uses the OpenID Connect authorization code flow with PKCE. Anonymous
 requests are challenged immediately, and the resulting identity is stored in
 an HTTP-only application cookie.
 
 Configure a confidential OIDC client with this redirect URI:
 
 ```text
-https://<portal-host>/signin-oidc
+https://<digital-fortress-host>/signin-oidc
 ```
 
 The ID token must contain a `groups` claim whose values match the roles in site
@@ -71,7 +71,7 @@ Configure the application with:
 - `Oidc__ClientSecret`: confidential client secret
 - `Oidc__RequireHttpsMetadata`: defaults to `true`; disable only for local development
 
-Signing out clears only the Portal application cookie and leaves the
+Signing out clears only the Digital Fortress application cookie and leaves the
 identity-provider session active. The signed-out page provides a link to start
 a new local session.
 
@@ -79,19 +79,19 @@ a new local session.
 
 ### Site sources
 
-When `SITE_PATH` is set, Portal reads sites from that directory or ZIP file.
+When `SITE_PATH` is set, Digital Fortress reads sites from that directory or ZIP file.
 When running in Kubernetes or when a kubeconfig is present, it can also read
-`PortalSite` resources from all namespaces. `PORTAL_KUBERNETES_NAMESPACE` is no
+`DigitalFortressSite` resources from all namespaces. `DIGITAL_FORTRESS_KUBERNETES_NAMESPACE` is no
 longer used.
-If both sources contain the same site ID, the file entry wins. Portal name and
+If both sources contain the same site ID, the file entry wins. Digital Fortress name and
 description come from the file source when present. If neither source is
 configured, the bundled `sites` directory is used.
 
 Kubernetes uses the in-cluster service account or the default kubeconfig. The
-service account needs permission to list PortalSites cluster-wide and get
+service account needs permission to list DigitalFortressSites cluster-wide and get
 referenced ConfigMaps in their respective namespaces. The chart grants
 ConfigMap access cluster-wide. Optional `workloadRef: { kind, name }` links a
-PortalSite to an `apps/v1` Deployment, StatefulSet, or ReplicaSet in its own
+DigitalFortressSite to an `apps/v1` Deployment, StatefulSet, or ReplicaSet in its own
 namespace. Linked sites are hidden when the workload is missing or its desired
 replica count is zero; ready replicas are not checked. Unlinked sites are
 unchanged. Workload reads require `get` permission, supplied by the chart.
@@ -102,15 +102,15 @@ File manifests are loaded on first use and require a restart to refresh.
 
 The [Helm chart](chart/README.md) installs the CRD and configures these
 permissions. Changes to Kubernetes resources are picked up on subsequent
-portal loads.
+Digital Fortress loads.
 
-### Portal manifest
+### Digital Fortress manifest
 
 Create a `manifest.json` in the root of your sites directory:
 
 ```json
 {
-  "name": "Family Home Portal",
+  "name": "Family Home Digital Fortress",
   "description": "Central hub for family resources and home services",
   "homeNetworkCidrs": ["192.168.50.0/24", "fd42:1234:5678::/48"]
 }
@@ -128,7 +128,7 @@ supplied through `SITE_PATH`.
 The native client hides internal sites unless an assigned local interface
 address matches a range. VPN and virtual interfaces count too, so a match
 does **not** prove that the device is on the home network or grant access;
-server-side role authorization remains authoritative. The web portal's
+server-side role authorization remains authoritative. The web digital fortress's
 separate remote-IP behavior is unchanged.
 
 ### Subsite configuration
@@ -208,7 +208,7 @@ home-assistant/
 ```
 
 The PDF above is available at
-`https://portal.example.com/home-assistant/content/guides/setup.pdf`.
+`https://digital-fortress.example.com/home-assistant/content/guides/setup.pdf`.
 
 ### Role-based access
 
@@ -229,7 +229,7 @@ content. Empty or missing `roles` makes both public.
 ### Managing subsites
 
 Add a subsite directory and its manifest under the configured sites directory,
-then restart Portal to load file-based changes. No application code changes are
+then restart Digital Fortress to load file-based changes. No application code changes are
 needed.
 
 ### Icons
@@ -245,8 +245,8 @@ Example `docker-compose.yml`:
 
 ```yaml
 services:
-  portal:
-    image: ghcr.io/twsouthwick/portal:latest
+  digital-fortress:
+    image: ghcr.io/twsouthwick/digital-fortress:latest
     ports:
       - "8080:8080"
     environment:
@@ -257,11 +257,11 @@ services:
 ```
 
 Authenticate Docker to GHCR before starting a private image. Configure the OIDC
-settings above for the deployed portal. Behind a TLS-terminating reverse proxy,
+settings above for the deployed Digital Fortress. Behind a TLS-terminating reverse proxy,
 also set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`. For Kubernetes, see the
 [deployment guide](docs/deployment.md), which covers versions, registry
 access, the CRD and RBAC without Helm, file-backed deployments, Authelia and
-Traefik, health checks, and migrating to `PortalSite` resources. The
+Traefik, health checks, and migrating to `DigitalFortressSite` resources. The
 [Helm chart documentation](chart/README.md) covers the chart.
 
 Main builds publish the mutable `dev` image tag; stable `vMAJOR.MINOR.PATCH`
@@ -272,5 +272,5 @@ version instead. The Helm chart uses its matching `appVersion` by default.
 ## Further documentation
 
 - [Developer guide](developer.md): local setup, architecture, build, tests, and CI
-- [Deployment guide](docs/deployment.md): operating Portal on Kubernetes
+- [Deployment guide](docs/deployment.md): operating Digital Fortress on Kubernetes
 - [Helm chart](chart/README.md): Kubernetes installation and configuration

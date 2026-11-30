@@ -1,7 +1,7 @@
-# Deploying Portal
+# Deploying Digital Fortress
 
-This guide is for operators running Portal on Kubernetes, especially when
-starting with a file-backed catalog and later moving to `PortalSite`
+This guide is for operators running Digital Fortress on Kubernetes, especially when
+starting with a file-backed catalog and later moving to `DigitalFortressSite`
 resources. It describes the current behavior. Limitations are marked as
 **Not supported**. The [Helm chart](../chart/README.md) is optional; every
 step below can be done with plain manifests or Kustomize.
@@ -17,8 +17,8 @@ and chart fixes before relying on the behavior described here.
 
 | Artifact | Location | Published by |
 |---|---|---|
-| Container image (linux/amd64, linux/arm64) | `ghcr.io/twsouthwick/portal` | `build.yaml` on pushes to `main` and `v*` tags |
-| Helm chart | `oci://ghcr.io/twsouthwick/charts/portal` | Same job; chart `version` and `appVersion` equal the image version |
+| Container image (linux/amd64, linux/arm64) | `ghcr.io/twsouthwick/digital-fortress` | `build.yaml` on pushes to `main` and `v*` tags |
+| Helm chart | `oci://ghcr.io/twsouthwick/charts/digital-fortress` | Same job; chart `version` and `appVersion` equal the image version |
 | Native client builds | GitHub release `dev` | Not needed for the web deployment |
 
 Versions come from [MinVer](https://github.com/adamralph/minver) with the tag
@@ -56,14 +56,14 @@ gh release view dev -R twsouthwick/portal --json name,body \
 You can also compute the version for any commit: in a full clone, the version
 is `0.0.0-alpha.0.$(( $(git rev-list --count <sha>) - 1 ))`. The run log for
 the "Publish container" step prints `Pushed image index
-'twsouthwick/portal:<version>, dev'`.
+'twsouthwick/digital-fortress:<version>, dev'`.
 
 Images carry the `org.opencontainers.image.version` label but **no** revision
 or source label. To confirm what an image is, compare its version label with
 the release, or the exact tag's digest with the run log:
 
 ```bash
-skopeo inspect --creds "<user>:<token>" docker://ghcr.io/twsouthwick/portal:dev \
+skopeo inspect --creds "<user>:<token>" docker://ghcr.io/twsouthwick/digital-fortress:dev \
   | jq '.Labels["org.opencontainers.image.version"], .Digest'
 ```
 
@@ -71,7 +71,7 @@ Pin deployments to the exact version tag (or the digest), not `dev`. Helm
 needs the exact prerelease version (or `--devel`):
 
 ```bash
-helm show chart oci://ghcr.io/twsouthwick/charts/portal --version '<exact-version>'
+helm show chart oci://ghcr.io/twsouthwick/charts/digital-fortress --version '<exact-version>'
 ```
 
 ### Registry visibility and pull credentials
@@ -87,7 +87,7 @@ The source repository is public, but the GHCR image and chart packages are
    account or pod spec:
 
    ```bash
-   kubectl -n portal create secret docker-registry ghcr-pull \
+   kubectl -n digital-fortress create secret docker-registry ghcr-pull \
      --docker-server=ghcr.io --docker-username=<user> --docker-password=<token>
    ```
 
@@ -96,10 +96,10 @@ account instead, then restart the deployment so its new pods inherit the pull
 secret:
 
 ```bash
-RELEASE=portal
-kubectl -n portal patch serviceaccount "${RELEASE}-portal" \
+RELEASE=digital-fortress
+kubectl -n digital-fortress patch serviceaccount "${RELEASE}-digital-fortress" \
   -p '{"imagePullSecrets":[{"name":"ghcr-pull"}]}'
-kubectl -n portal rollout restart deployment/"${RELEASE}-portal"
+kubectl -n digital-fortress rollout restart deployment/"${RELEASE}-digital-fortress"
 ```
 
 The package owner can also make the packages public in the GitHub package
@@ -113,11 +113,11 @@ commit-pinned raw URL. Use the commit that matches your image version (see
 above):
 
 ```text
-https://raw.githubusercontent.com/twsouthwick/portal/<sha>/chart/templates/crds/portalsites.portal.swick.app.yaml
+https://raw.githubusercontent.com/twsouthwick/portal/<sha>/chart/templates/crds/digitalfortresssites.digitalfortress.swick.app.yaml
 ```
 
 The RBAC exists only as Helm templates. This is equivalent cluster-wide RBAC
-for a Portal running in namespace `portal` as service account `portal`.
+for a Digital Fortress running in namespace `digital-fortress` as service account `digital-fortress`.
 Creating the ClusterRole and ClusterRoleBinding requires cluster-scoped
 permissions:
 
@@ -126,17 +126,17 @@ permissions:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: portal
+  name: digital-fortress
 imagePullSecrets:
   - name: ghcr-pull
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: portal-reader
+  name: digital-fortress-reader
 rules:
-  - apiGroups: ["portal.swick.app"]
-    resources: ["portalsites"]
+  - apiGroups: ["digitalfortress.swick.app"]
+    resources: ["digitalfortresssites"]
     verbs: ["list"]
   - apiGroups: [""]
     resources: ["configmaps"]
@@ -148,27 +148,27 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: portal-reader
+  name: digital-fortress-reader
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: portal-reader
+  name: digital-fortress-reader
 subjects:
   - kind: ServiceAccount
-    name: portal
-    namespace: portal
+    name: digital-fortress
+    namespace: digital-fortress
 ```
 
 For plain manifests, apply the pinned CRD and RBAC, then wait for the CRD to
 be established:
 
 ```bash
-kubectl apply -f 'https://raw.githubusercontent.com/twsouthwick/portal/<sha>/chart/templates/crds/portalsites.portal.swick.app.yaml'
-kubectl wait --for=condition=Established --timeout=60s crd/portalsites.portal.swick.app
-kubectl -n portal apply -f rbac.yaml
+kubectl apply -f 'https://raw.githubusercontent.com/twsouthwick/portal/<sha>/chart/templates/crds/digitalfortresssites.digitalfortress.swick.app.yaml'
+kubectl wait --for=condition=Established --timeout=60s crd/digitalfortresssites.digitalfortress.swick.app
+kubectl -n digital-fortress apply -f rbac.yaml
 ```
 
-Replace `<sha>` with the matching commit and create the `portal` namespace
+Replace `<sha>` with the matching commit and create the `digital-fortress` namespace
 first if needed.
 
 Kustomize can reference the pinned CRD URL directly:
@@ -177,9 +177,9 @@ Kustomize can reference the pinned CRD URL directly:
 # kustomization.yaml
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: portal
+namespace: digital-fortress
 resources:
-  - https://raw.githubusercontent.com/twsouthwick/portal/<sha>/chart/templates/crds/portalsites.portal.swick.app.yaml
+  - https://raw.githubusercontent.com/twsouthwick/portal/<sha>/chart/templates/crds/digitalfortresssites.digitalfortress.swick.app.yaml
   - rbac.yaml
   - deployment.yaml
 ```
@@ -197,7 +197,7 @@ RoleBinding in each namespace containing referenced ConfigMaps, changing
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: portal-configmap-reader
+  name: digital-fortress-configmap-reader
   namespace: media
 rules:
   - apiGroups: [""]
@@ -207,21 +207,21 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: portal-configmap-reader
+  name: digital-fortress-configmap-reader
   namespace: media
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: portal-configmap-reader
+  name: digital-fortress-configmap-reader
 subjects:
   - kind: ServiceAccount
-    name: portal
-    namespace: portal
+    name: digital-fortress
+    namespace: digital-fortress
 ```
 
-Keep the cluster-wide PortalSite `list` permission: namespace Roles alone
-cannot authorize the cluster-wide list request. Portal still discovers
-PortalSites in every namespace; if one references a ConfigMap without an
+Keep the cluster-wide DigitalFortressSite `list` permission: namespace Roles alone
+cannot authorize the cluster-wide list request. Digital Fortress still discovers
+DigitalFortressSites in every namespace; if one references a ConfigMap without an
 appropriate `get` grant, the catalog fails. Optionally restrict each Role to
 specific ConfigMap names with `resourceNames`.
 
@@ -230,7 +230,7 @@ specific ConfigMap names with `resourceNames`.
 - The chart installs the CRD as a regular template in `templates/crds/`, not
   through Helm's `crds/` directory. Helm therefore creates, updates, and
   **deletes** it with the release. `helm uninstall` deletes the CRD, and
-  Kubernetes then deletes **every `PortalSite` in every namespace**. The CRD
+  Kubernetes then deletes **every `DigitalFortressSite` in every namespace**. The CRD
   has no `helm.sh/resource-policy: keep` annotation.
 - Deleting the CRD by any other means, such as `kubectl delete`, or a GitOps
   prune after removing it from a Kustomization, has the same cluster-wide
@@ -247,7 +247,7 @@ specific ConfigMap names with `resourceNames`.
 
 ### The Kubernetes provider turns itself on in pods
 
-Portal reads `PortalSite` resources whenever **any** of these is true. There
+Digital Fortress reads `DigitalFortressSite` resources whenever **any** of these is true. There
 is no configuration switch:
 
 - `KUBERNETES_SERVICE_HOST` is non-empty. Kubelet sets it in every pod.
@@ -281,7 +281,7 @@ behave as follows:
 | Malformed `manifest.json`, such as an invalid `store` | OK | Fails on every request until restart | Fails |
 | Kubernetes provider active, CRD missing (`404`) | OK | **Fails**, including file-backed sites | File sites work; unknown IDs return `500` |
 | Kubernetes provider active, RBAC missing (`403`) | OK | **Fails**, including file-backed sites | File sites work; unknown IDs return `500` |
-| Invalid or duplicate `PortalSite`, missing ConfigMap or key | OK | **Fails** | As above |
+| Invalid or duplicate `DigitalFortressSite`, missing ConfigMap or key | OK | **Fails** | As above |
 
 A Kubernetes error fails the whole catalog because every page load queries
 every provider. For a file-only phase, **disable the Kubernetes provider** as
@@ -295,21 +295,21 @@ Startup does fail without `Oidc:Authority`, `Oidc:ClientId`, and
 | Setting | Required | Notes |
 |---|---|---|
 | `Oidc__Authority` | Yes | Issuer URL, such as `https://auth.example.com` |
-| `Oidc__ClientId` | Yes | OIDC client ID, such as `portal` |
+| `Oidc__ClientId` | Yes | OIDC client ID, such as `digital-fortress` |
 | `Oidc__ClientSecret` | Yes | Plain-text client secret; load it from a Secret |
 | `Oidc__RequireHttpsMetadata` | No | Default `true`; keep it `true` in production |
-| `Oidc__ApiAudience` | No | Default `portal-api`; see [Audiences](#audiences) |
+| `Oidc__ApiAudience` | No | Default `digital-fortress-api`; see [Audiences](#audiences) |
 | `Oidc__NativeClientId` | No | Public client ID; without it native OIDC metadata is unavailable |
 | `Oidc__NativeScopes` | No | Whitespace-separated native scopes; defaults to `openid groups` when unset or blank |
 | `SITE_PATH` | For file catalogs | A directory, or a `.zip` file whose root contains `manifest.json` |
 | `ASPNETCORE_FORWARDEDHEADERS_ENABLED` | Behind a TLS proxy | `true`; see [Reverse proxy](#reverse-proxy-and-tls) |
 | `KUBERNETES_SERVICE_HOST` | File-only phase | `""` disables in-cluster detection when no kubeconfig exists |
-| `PORTAL_KUBERNETES_NAMESPACE` | No | Legacy setting is ignored; discovery is cluster-wide |
+| `DIGITAL_FORTRESS_KUBERNETES_NAMESPACE` | No | Legacy setting is ignored; discovery is cluster-wide |
 
 The image runs as UID 1654 from `/app` and listens on **port 8080**
 (`ASPNETCORE_HTTP_PORTS`). The `SITE_PATH` files must be readable by that UID.
 No write access is needed except under `/tmp`. Data-protection keys, which
-sign the login cookie, are stored in `/tmp/swick.portal.web/keys`, so:
+sign the login cookie, are stored in `/tmp/swick.digital-fortress.web/keys`, so:
 
 - With `readOnlyRootFilesystem: true`, mount an `emptyDir` at `/tmp`.
 - The keys are ephemeral. After a restart users must sign in again, and
@@ -334,7 +334,7 @@ Mount options for `SITE_PATH`:
 - Files under a directory source's `content/` folder are read from disk on
   each request, so additions and edits are served without a restart.
 - Kubelet updates mounted ConfigMaps after a delay, but not when they are
-  mounted with `subPath`. Portal still needs a restart to re-read manifests.
+  mounted with `subPath`. Digital Fortress still needs a restart to re-read manifests.
 
 ### Example file-only deployment
 
@@ -345,7 +345,7 @@ source commit.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: portal-sites
+  name: digital-fortress-sites
 data:
   root.json: |
     { "name": "Homelab", "description": "Applications on the home network" }
@@ -358,20 +358,20 @@ data:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: portal
+  name: digital-fortress
 spec:
   replicas: 1
   selector:
-    matchLabels: { app: portal }
+    matchLabels: { app: digital-fortress }
   template:
     metadata:
-      labels: { app: portal }
+      labels: { app: digital-fortress }
     spec:
-      serviceAccountName: portal
+      serviceAccountName: digital-fortress
       automountServiceAccountToken: false
       containers:
-        - name: portal
-          image: ghcr.io/twsouthwick/portal:<exact-version>
+        - name: digital-fortress
+          image: ghcr.io/twsouthwick/digital-fortress:<exact-version>
           ports:
             - name: http
               containerPort: 8080
@@ -385,10 +385,10 @@ spec:
             - name: Oidc__Authority
               value: https://auth.example.com
             - name: Oidc__ClientId
-              value: portal
+              value: digital-fortress
             - name: Oidc__ClientSecret
               valueFrom:
-                secretKeyRef: { name: portal-oidc, key: client-secret }
+                secretKeyRef: { name: digital-fortress-oidc, key: client-secret }
           readinessProbe:
             httpGet: { path: /favicon.png, port: http }
           livenessProbe:
@@ -402,7 +402,7 @@ spec:
       volumes:
         - name: sites
           configMap:
-            name: portal-sites
+            name: digital-fortress-sites
             items:
               - { key: root.json, path: manifest.json }
               - { key: jellyfin.json, path: jellyfin/manifest.json }
@@ -413,9 +413,9 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: portal
+  name: digital-fortress
 spec:
-  selector: { app: portal }
+  selector: { app: digital-fortress }
   ports:
     - name: http
       port: 80
@@ -430,14 +430,14 @@ file-backed deployment, use plain manifests like the ones above.
 
 ### Authelia OIDC client
 
-Portal uses the authorization code flow with PKCE, a form-post response, and
+Digital Fortress uses the authorization code flow with PKCE, a form-post response, and
 `client_secret_post` client authentication. It requests the scopes `openid`,
 `profile`, and `groups`. It reads the display name from the `name` claim and
-roles from the `groups` claim of the **ID token**. Portal does not call the
+roles from the `groups` claim of the **ID token**. Digital Fortress does not call the
 userinfo endpoint, so those claims must be in the ID token. Authelia 4.39 or
 later supports this through a claims policy. By default, the `groups` scope
 makes the groups claim available from UserInfo; the claims policy's `id_token`
-list also places it in the ID token for Portal's web sign-in. Its
+list also places it in the ID token for Digital Fortress's web sign-in. Its
 `access_token` list places groups in JWT access tokens for the native client
 (see [Native Authelia client](#native-authelia-client)); it requires Authelia
 4.39.16 or later and has no effect on the web client's opaque access tokens.
@@ -446,22 +446,22 @@ list also places it in the ID token for Portal's web sign-in. Its
 identity_providers:
   oidc:
     claims_policies:
-      portal:
+      digital-fortress:
         id_token: ['groups', 'name']
         access_token: ['groups']
     clients:
-      - client_id: 'portal'
-        client_name: 'Portal'
+      - client_id: 'digital-fortress'
+        client_name: 'Digital Fortress'
         # authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
         client_secret: '$pbkdf2-sha512$...'
         public: false
-        claims_policy: 'portal'
+        claims_policy: 'digital-fortress'
         authorization_policy: 'one_factor'
         consent_mode: 'implicit'    # optional: skip the consent screen
         require_pkce: true
         pkce_challenge_method: 'S256'
         redirect_uris:
-          - 'https://portal.example.com/signin-oidc'
+          - 'https://digital-fortress.example.com/signin-oidc'
         scopes: ['openid', 'profile', 'groups']
         response_types: ['code']
         response_modes: ['form_post']
@@ -469,22 +469,22 @@ identity_providers:
         token_endpoint_auth_method: 'client_secret_post'
 ```
 
-- **Callback URI:** `https://<portal-host>/signin-oidc`, which must match
-  exactly. Portal builds it from the request's scheme and host, so a
-  TLS-terminating proxy must forward `X-Forwarded-Proto` and Portal must
+- **Callback URI:** `https://<digital-fortress-host>/signin-oidc`, which must match
+  exactly. Digital Fortress builds it from the request's scheme and host, so a
+  TLS-terminating proxy must forward `X-Forwarded-Proto` and Digital Fortress must
   trust it (see below). Otherwise Authelia rejects an `http://` redirect URI.
 - **Client secret:** Authelia stores the hash. Put the plain-text value in a
   Kubernetes Secret used as `Oidc__ClientSecret`:
-  `kubectl -n portal create secret generic portal-oidc --from-literal=client-secret='<plain secret>'`.
-- **Groups:** each Authelia group name becomes a Portal role. A site's `roles`
+  `kubectl -n digital-fortress create secret generic digital-fortress-oidc --from-literal=client-secret='<plain secret>'`.
+- **Groups:** each Authelia group name becomes a Digital Fortress role. A site's `roles`
   are matched against those names. A site with no roles is visible to any
   authenticated user. Grant the `groups` scope. Authelia returns the groups
-  from UserInfo by default; the claims policy above is needed because Portal's
+  from UserInfo by default; the claims policy above is needed because Digital Fortress's
   web sign-in reads the ID token instead.
-- Session cookie: `portal.session`, which is `Secure`, `HttpOnly`, and
+- Session cookie: `digital-fortress.session`, which is `Secure`, `HttpOnly`, and
   `SameSite=Lax`.
 
-For a local reference, see `Portal.AppHost/Authelia/configuration.yml`.
+For a local reference, see `DigitalFortress.AppHost/Authelia/configuration.yml`.
 
 ### Audiences
 
@@ -492,7 +492,7 @@ For a local reference, see `Portal.AppHost/Authelia/configuration.yml`.
   automatically, and no extra audience configuration is needed.
 - **Client API (`/api/manifest`):** accepts either the web session cookie or
   a signed JWT bearer access token whose audience is `Oidc__ApiAudience`
-  (default `portal-api`) and whose `groups` claim supplies the user's roles.
+  (default `digital-fortress-api`) and whose `groups` claim supplies the user's roles.
   JWT validation checks the configured audience but does not distinguish
   access tokens from ID tokens. An ID token is rejected only when its
   `aud` does not include `Oidc__ApiAudience`; keep that value distinct from
@@ -502,7 +502,7 @@ For a local reference, see `Portal.AppHost/Authelia/configuration.yml`.
 ### Native Authelia client
 
 A native app needs a separate public client; it must not use the confidential
-`portal` client's secret. The native client signs in through
+`digital-fortress` client's secret. The native client signs in through
 `http://127.0.0.1:49152/oidc-callback` on Linux and Windows and through the
 `digital-fortress:/oidc-callback` deep link on Android, so register both:
 
@@ -510,11 +510,11 @@ A native app needs a separate public client; it must not use the confidential
 identity_providers:
   oidc:
     clients:
-      - client_id: 'portal-native'
-        client_name: 'Portal Native'
+      - client_id: 'digital-fortress-native'
+        client_name: 'Digital Fortress Native'
         client_secret: ''
         public: true
-        claims_policy: 'portal'
+        claims_policy: 'digital-fortress'
         authorization_policy: 'one_factor'
         redirect_uris:
           - 'http://127.0.0.1:49152/oidc-callback'
@@ -525,52 +525,52 @@ identity_providers:
         token_endpoint_auth_method: 'none'
         require_pkce: true
         pkce_challenge_method: 'S256'
-        audience: ['portal-api']
+        audience: ['digital-fortress-api']
         requested_audience_mode: 'explicit'
         access_token_signed_response_alg: 'RS256'
 ```
 
-The `access_token: ['groups']` entry in the `portal` claims policy places the
-user's groups in the RS256 access JWT, which `/api/manifest` requires; Portal
+The `access_token: ['groups']` entry in the `digital-fortress` claims policy places the
+user's groups in the RS256 access JWT, which `/api/manifest` requires; Digital Fortress
 does not call UserInfo. Authelia 4.39.15 accepts that setting but ignores it,
 so use 4.39.16 or later. Authelia 4.39.28 was verified to accept a different
 port on the registered `127.0.0.1` callback, issue a refresh token, and issue
-an access JWT with the `portal-api` audience and `groups`, which
+an access JWT with the `digital-fortress-api` audience and `groups`, which
 `/api/manifest` accepted with role filtering applied. Do not send the ID token
 as the API bearer token.
 
 ### Reverse proxy and TLS
 
-Portal serves plain HTTP on port 8080 and expects TLS to be terminated by the
+Digital Fortress serves plain HTTP on port 8080 and expects TLS to be terminated by the
 ingress (for example, Traefik). Set
 `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`. The Helm chart sets it by default
-(`forwardedHeaders.enabled`). With it, Portal:
+(`forwardedHeaders.enabled`). With it, Digital Fortress:
 
 - Uses `X-Forwarded-Proto` to build the `https://` OIDC callback.
 - Uses `X-Forwarded-For` as the client address. `isInternal` depends on this.
   Without it, every client appears to come from the proxy's private address.
 
-This setting trusts forwarded headers from any source. Make Portal reachable
+This setting trusts forwarded headers from any source. Make Digital Fortress reachable
 only through the ingress, for example with a ClusterIP Service and, if needed,
 a NetworkPolicy.
 
 ### Traefik forward-auth
 
-Portal enforces OIDC itself and ignores forward-auth headers such as
-`Remote-User` and `Remote-Groups`. A forward-auth middleware in front of Portal
-is redundant. The recommended setup is to **leave it off Portal's route**.
+Digital Fortress enforces OIDC itself and ignores forward-auth headers such as
+`Remote-User` and `Remote-Groups`. A forward-auth middleware in front of Digital Fortress
+is redundant. The recommended setup is to **leave it off Digital Fortress's route**.
 
 If you keep it:
 
-- Sign-in still works when Authelia and Portal share a parent domain, such as
-  `auth.example.com` and `portal.example.com`. Authelia's SSO session
+- Sign-in still works when Authelia and Digital Fortress share a parent domain, such as
+  `auth.example.com` and `digital-fortress.example.com`. Authelia's SSO session
   completes the OIDC redirect without a prompt, and the browser sends the
   Authelia cookie with the `POST /signin-oidc` callback, so forward-auth lets
   it through. If they are on different sites, forward-auth redirects the
   callback POST and sign-in fails.
 - `/api/manifest` bearer requests from a future native client must bypass
   forward-auth.
-- **Sign-out:** Portal's sign-out (`POST /auth/logout`) clears only Portal's
+- **Sign-out:** Digital Fortress's sign-out (`POST /auth/logout`) clears only Digital Fortress's
   cookie and shows `/auth/signed-out`. It does not end the Authelia session,
   and forward-auth stays satisfied. The next visit signs in again without a
   prompt. To sign out completely, also visit Authelia's logout URL
@@ -581,7 +581,7 @@ If you keep it:
 | Destination | When | Notes |
 |---|---|---|
 | OIDC authority (`/.well-known/openid-configuration`, JWKS, token endpoint) | First sign-in and periodically after | The pod itself must resolve the authority URL and trust its TLS certificate. If Authelia is in the same cluster, the public hostname must resolve from inside it. For a private CA, mount the CA bundle and set `SSL_CERT_FILE` or `SSL_CERT_DIR`. |
-| Kubernetes API (`kubernetes.default.svc`) | Provider enabled | `list` PortalSites; `get` referenced workloads and available sites' ConfigMaps on catalog loads |
+| Kubernetes API (`kubernetes.default.svc`) | Provider enabled | `list` DigitalFortressSites; `get` referenced workloads and available sites' ConfigMaps on catalog loads |
 | OTLP endpoint | `OTEL_EXPORTER_OTLP_ENDPOINT` set | Optional telemetry |
 
 If the authority cannot be reached, unauthenticated requests return `500`
@@ -597,45 +597,45 @@ reachable and `500` when it is not. For rollout checks:
 - **Readiness:** `httpGet /favicon.png` on port 8080 returns `200` without
   authentication once the app is serving.
 - **Liveness:** `tcpSocket` on port 8080.
-- **End-to-end check:** `curl -sI https://portal.example.com/` should return
+- **End-to-end check:** `curl -sI https://digital-fortress.example.com/` should return
   `302` with a `Location` on the Authelia host whose `redirect_uri` is
-  `https://portal.example.com/signin-oidc`. Then sign in through a browser.
+  `https://digital-fortress.example.com/signin-oidc`. Then sign in through a browser.
 
-## Cross-namespace PortalSites
+## Cross-namespace DigitalFortressSites
 
-Portal discovers `PortalSite` resources across **all** namespaces. It uses
+Digital Fortress discovers `DigitalFortressSite` resources across **all** namespaces. It uses
 the cluster-wide list API; there is no watch or namespace filter to configure.
-`PORTAL_KUBERNETES_NAMESPACE` no longer limits discovery. Resources can be
+`DIGITAL_FORTRESS_KUBERNETES_NAMESPACE` no longer limits discovery. Resources can be
 placed alongside their applications.
 
-Before upgrading from a single-namespace version, inspect PortalSites across
+Before upgrading from a single-namespace version, inspect DigitalFortressSites across
 the entire cluster, not just the previously configured namespace. Additional
 sites become visible, and duplicates or errors in any namespace can break the
 catalog. The service account also needs the cluster-wide permissions below.
 
-- **Minimum RBAC:** cluster-wide `list` on `portalsites.portal.swick.app`,
+- **Minimum RBAC:** cluster-wide `list` on `digitalfortresssites.digitalfortress.swick.app`,
   plus `get` on referenced `configmaps` and linked `apps` deployments,
   statefulsets, or replicasets in each resource's namespace. The
   chart grants these permissions cluster-wide; see
   [CRD and RBAC](#crd-and-rbac-without-helm) for a narrower ConfigMap option.
-  Portal does not use `watch` or `get` on PortalSites.
-- **`contentRef`** resolves in the `PortalSite`'s own namespace, not Portal's
+  Digital Fortress does not use `watch` or `get` on DigitalFortressSites.
+- **`contentRef`** resolves in the `DigitalFortressSite`'s own namespace, not Digital Fortress's
   namespace. Missing resource namespace metadata is an error.
 - **`workloadRef`** optionally links an `apps/v1` Deployment, StatefulSet, or
-  ReplicaSet by `kind` and `name` in the PortalSite's namespace. Zero desired
+  ReplicaSet by `kind` and `name` in the DigitalFortressSite's namespace. Zero desired
   replicas or a missing workload hides the site from catalog and client
   manifest, and makes content lookup return 404. Readiness is not checked.
   Missing workloads log warnings; other API failures remain errors. Update
   CRD and RBAC before using this feature; see the
   [workload example](../chart/README.md#workload-references).
-- **Duplicate IDs:** two `PortalSite` resources with the same `spec.id`,
+- **Duplicate IDs:** two `DigitalFortressSite` resources with the same `spec.id`,
   case-insensitive, fail the whole catalog, including when they are in
   different namespaces, one is hidden by workload status, or a file entry
   overrides that ID.
 - **Errors:** API, permission, configuration, and validation errors fail the
   catalog request rather than being skipped (see
   [Failure behavior](#failure-behavior-when-site_path-is-set)).
-- **Change visibility:** Portal has no watch or cache. Catalog loads list
+- **Change visibility:** Digital Fortress has no watch or cache. Catalog loads list
   all resources, read linked workloads, and fetch available sites' referenced
   ConfigMaps; a content request for a
   Kubernetes-backed site lists all resources and reads the requested site's
@@ -670,19 +670,19 @@ File-backed site (`sites/jellyfin/manifest.json`, plus `usage.md` and
 }
 ```
 
-Equivalent `PortalSite`:
+Equivalent `DigitalFortressSite`:
 
 ```yaml
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: jellyfin-portal-content
+  name: jellyfin-digital-fortress-content
   namespace: media
 binaryData:
   logo.png: <base64>
 ---
-apiVersion: portal.swick.app/v1alpha1
-kind: PortalSite
+apiVersion: digitalfortress.swick.app/v1alpha1
+kind: DigitalFortressSite
 metadata:
   name: jellyfin
   namespace: media
@@ -708,7 +708,7 @@ spec:
       store: apple
       storeId: https://apps.apple.com/app/id1480192618
   contentRef:
-    name: jellyfin-portal-content
+    name: jellyfin-digital-fortress-content
 ```
 
 Field mapping and differences:
@@ -725,10 +725,10 @@ Field mapping and differences:
   is required. Valid values are `none`, `apple`, `macos`, `google`,
   `microsoft`, `windows`, and `linux`, case-insensitive. Use one app entry per
   store. In files, an unknown value or an array fails the whole catalog. In a
-  `PortalSite`, an unknown value is logged and treated as `none`. Only
+  `DigitalFortressSite`, an unknown value is logged and treated as `none`. Only
   `apple`, `google`, and `microsoft`/`windows` are shown, on iOS/macOS,
   Android, and Windows respectively.
-- `id` in a `PortalSite` must match `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$` (at most
+- `id` in a `DigitalFortressSite` must match `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$` (at most
   63 characters) and `name` must be non-empty. File IDs are not validated, so
   rename any file ID that does not fit before migrating.
 - `roles`: an empty list or no list means any authenticated user.
@@ -738,12 +738,12 @@ Field mapping and differences:
 ### Precedence and root metadata
 
 - When the file source and Kubernetes define the same `id`, compared
-  case-insensitively, the **file entry wins** silently. The `PortalSite` is
+  case-insensitively, the **file entry wins** silently. The `DigitalFortressSite` is
   ignored for both the list and the content. Duplicate IDs within Kubernetes,
   even across namespaces, are an error (see above).
-- The portal **name and description** come from the root `manifest.json` of
-  the file source. With only Kubernetes, the name is `Portal` and the
-  description is empty; `PortalSite` cannot set them. To keep them, leave
+- The Digital Fortress **name and description** come from the root `manifest.json` of
+  the file source. With only Kubernetes, the name is `Digital Fortress` and the
+  description is empty; `DigitalFortressSite` cannot set them. To keep them, leave
   `SITE_PATH` pointing to a directory that contains only the root
   `manifest.json` after all sites have moved.
 
@@ -753,32 +753,32 @@ Field mapping and differences:
    `KUBERNETES_SERVICE_HOST=""`, and the settings above. Verify sign-in, the
    site list for each role, app buttons, usage text, and every content URL.
 2. **Enable Kubernetes.** Apply the CRD and cluster-wide RBAC. Before enabling
-   the provider, inspect existing PortalSites in all namespaces for duplicates
+   the provider, inspect existing DigitalFortressSites in all namespaces for duplicates
    and invalid references. Then remove the `KUBERNETES_SERVICE_HOST` override
    and `automountServiceAccountToken: false` and roll out with the
-   service-account token mounted. Previously existing PortalSites in any
+   service-account token mounted. Previously existing DigitalFortressSites in any
    namespace will now appear unless a file entry overrides them. Check for
    catalog errors. **Rollback:** restore the override and roll out.
-3. **Shadow each site.** For one site, apply its ConfigMap and a `PortalSite`
+3. **Shadow each site.** For one site, apply its ConfigMap and a `DigitalFortressSite`
    in the application's namespace with the **same `id`**. Check it with
    `kubectl apply --dry-run=server -f site.yaml` first. Because the file entry
-   wins, users see no change. However, Portal now lists and validates the
-   resource on every load, so reload the portal and confirm the catalog still
+   wins, users see no change. However, Digital Fortress now lists and validates the
+   resource on every load, so reload the Digital Fortress and confirm the catalog still
    renders. A duplicate ID, schema problem, or missing ConfigMap or key breaks
    the catalog immediately. Before removing the file entry, verify the
-   Kubernetes version using a separate, access-restricted staging Portal
+   Kubernetes version using a separate, access-restricted staging Digital Fortress
    instance with `SITE_PATH` unset and Kubernetes access enabled. Register its
    OIDC callback and check visibility for each role, app links, usage text, and
-   each content URL. Its root portal metadata will use the Kubernetes defaults.
-   **Rollback:** delete the `PortalSite`.
+   each content URL. Its root Digital Fortress metadata will use the Kubernetes defaults.
+   **Rollback:** delete the `DigitalFortressSite`.
 4. **Remove the file entry.** Delete that site's directory (or ConfigMap
-   `items`) and restart Portal. Verify the site's visibility for each role,
+   `items`) and restart Digital Fortress. Verify the site's visibility for each role,
    its apps, its usage text, and each `/<id>/content/<key>` URL.
    **Rollback:** restore the file entry and restart. The file entry takes
    precedence again.
 5. Repeat steps 3 and 4 for each site. At the end, keep only the root
-   `manifest.json` under `SITE_PATH` to preserve the portal name and
+   `manifest.json` under `SITE_PATH` to preserve the Digital Fortress name and
    description.
 
 Avoid `helm uninstall` and CRD deletion during and after migration. Either
-one deletes every `PortalSite` (see [CRD lifecycle](#crd-lifecycle-and-deletion)).
+one deletes every `DigitalFortressSite` (see [CRD lifecycle](#crd-lifecycle-and-deletion)).

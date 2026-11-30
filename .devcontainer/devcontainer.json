@@ -1,5 +1,5 @@
 {
-  "name": "Portal (.NET Aspire)",
+  "name": "Digital Fortress (.NET Aspire)",
   "build": {
     "dockerfile": "Dockerfile",
     "context": ".."
@@ -16,8 +16,8 @@
     }
   },
   "mounts": [
-    "source=portal-docker-data,target=/var/lib/docker,type=volume",
-    "source=portal-nuget-cache,target=/home/vscode/.nuget/packages,type=volume"
+    "source=digital-fortress-docker-data,target=/var/lib/docker,type=volume",
+    "source=digital-fortress-nuget-cache,target=/home/vscode/.nuget/packages,type=volume"
   ],
   "postCreateCommand": "sudo chown -R vscode:vscode /home/vscode/.nuget && aspire certs trust",
   "customizations": {
