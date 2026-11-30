@@ -16,7 +16,7 @@ fn matches(ranges: Option<&[&str]>, addresses: &[&str]) -> Result<bool, String> 
     matches_home_network(ranges.as_deref(), &addresses)
 }
 
-// @spec CLIENT-054 CLIENT-055
+// @spec CLIENT-055 CLIENT-056
 #[test]
 fn omitted_and_empty_ranges_use_only_the_default_private_networks() {
     for ranges in [None, Some(&[][..])] {
@@ -49,7 +49,7 @@ fn omitted_and_empty_ranges_use_only_the_default_private_networks() {
     }
 }
 
-// @spec CLIENT-054 CLIENT-055
+// @spec CLIENT-055 CLIENT-056
 #[test]
 fn configured_ranges_replace_defaults_and_match_any_address_by_prefix() {
     let ranges = [
@@ -72,7 +72,7 @@ fn configured_ranges_replace_defaults_and_match_any_address_by_prefix() {
     assert!(!matches(Some(&ranges), &[]).unwrap());
 }
 
-// @spec CLIENT-054 CLIENT-055
+// @spec CLIENT-055 CLIENT-056
 #[test]
 fn invalid_ranges_are_reported_instead_of_granting_a_match() {
     for range in [

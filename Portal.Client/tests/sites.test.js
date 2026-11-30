@@ -158,7 +158,7 @@ it('offers Open in app only for HTTPS sites and sends the site ID to the host', 
   }
 });
 
-// @spec CLIENT-056 CLIENT-057
+// @spec CLIENT-057 CLIENT-058
 it('keeps internal sites hidden until the initial interface check succeeds', async () => {
   let resolveCheck;
   let notifyCheckStarted;
@@ -183,7 +183,7 @@ it('keeps internal sites hidden until the initial interface check succeeds', asy
   assert.match(groups.querySelectorAll('.category-card')[0].textContent, /2 sites/);
 });
 
-// @spec CLIENT-056 CLIENT-057
+// @spec CLIENT-057 CLIENT-058
 it('hides internal sites and category counts off network, then updates on network changes', async () => {
   const page = await catalogPage({ name: 'Portal', sites: [
     site('public', ['shared']), site('private', ['shared'], { isPrivate: true }),
@@ -211,7 +211,7 @@ it('hides internal sites and category counts off network, then updates on networ
   assert.equal(page.timers.size, 0);
 });
 
-// @spec CLIENT-056 CLIENT-057
+// @spec CLIENT-057 CLIENT-058
 it('reports interface inspection errors without showing internal sites and recovers', async () => {
   const page = await catalogPage({ name: 'Portal', sites: [
     site('public', ['shared']), site('internal', ['shared'], { isInternal: true }),
@@ -232,7 +232,7 @@ it('reports interface inspection errors without showing internal sites and recov
   assert.match(groups.querySelectorAll('.category-card')[0].textContent, /1 site/);
 });
 
-// @spec CLIENT-056 CLIENT-057
+// @spec CLIENT-057 CLIENT-058
 it('returns from a hidden internal-only category when the app returns to the foreground', async () => {
   const page = await catalogPage({ name: 'Portal', sites: [
     site('public', ['shared']), site('internal', ['local'], { isInternal: true }),
@@ -250,7 +250,7 @@ it('returns from a hidden internal-only category when the app returns to the for
   assert.equal(await page.platformBack(), false);
 });
 
-// @spec CLIENT-049 CLIENT-056 CLIENT-057
+// @spec CLIENT-049 CLIENT-057 CLIENT-058
 it('restarts network checks after platform back from Change address', async () => {
   const page = await catalogPage({ name: 'Portal', sites: [
     site('public', ['shared']), site('internal', ['shared'], { isInternal: true }),
@@ -270,7 +270,7 @@ it('restarts network checks after platform back from Change address', async () =
   assert.match(groups.querySelectorAll('.category-card')[0].textContent, /2 sites/);
 });
 
-// @spec CLIENT-056 CLIENT-057
+// @spec CLIENT-057 CLIENT-058
 it('preserves the focused details control when the network status is unchanged', async () => {
   const page = await catalogPage({ name: 'Portal', sites: [
     site('internal', ['local'], { isInternal: true }),
@@ -288,7 +288,7 @@ it('preserves the focused details control when the network status is unchanged',
   assert.equal(page.activeElement, back);
 });
 
-// @spec CLIENT-056 CLIENT-057
+// @spec CLIENT-057 CLIENT-058
 it('drops obsolete checks after a refreshed manifest changes the ranges', async () => {
   const page = await catalogPage({
     name: 'Portal', homeNetworkCidrs: ['10.0.0.0/8'],
@@ -311,7 +311,7 @@ it('drops obsolete checks after a refreshed manifest changes the ranges', async 
   assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 1);
 });
 
-// @spec CLIENT-057
+// @spec CLIENT-058
 it('does not let an older interface check override a newer result', async () => {
   const page = await catalogPage({ name: 'Portal', sites: [
     site('internal', ['local'], { isInternal: true }),

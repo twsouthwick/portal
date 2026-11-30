@@ -73,7 +73,7 @@ describe('Portal native client', { timeout: 180000 }, () => {
     assert.equal(await adapter.isVisible({ text: 'Enter your Digital Fortress web address to get started.' }), true);
   });
 
-  // @spec CLIENT-055 CLIENT-057
+  // @spec CLIENT-056 CLIENT-058
   it('evaluates and validates home-network ranges in the native host', {
     skip: typeof adapter.homeNetworkStatus !== 'function',
   }, async () => {

@@ -510,6 +510,8 @@ desktop uses a hidden blank webview against the dedicated profile for cleanup.
 Tauri's Android clear-browsing-data operation does not clear cookies, so
 Android uses a native WebView cookie-clear operation; this platform behavior
 remains unverified until tested on a device or emulator.
+The cookie-clear Android library uses a Gradle namespace distinct from the
+app namespace; Tauri registers the plugin using its Kotlin package.
 This does not promise that arbitrary sites accept Authelia authentication:
 SSO works only when the site is configured to trust the same provider.
 

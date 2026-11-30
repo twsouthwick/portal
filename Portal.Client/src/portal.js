@@ -76,7 +76,7 @@ function stopNetworkChecks() {
   networkStatus.textContent = '';
 }
 
-/** @spec CLIENT-055 CLIENT-056 CLIENT-057 */
+/** @spec CLIENT-056 CLIENT-057 CLIENT-058 */
 async function checkHomeNetwork() {
   const manifest = view?.manifest;
   if (!manifest || portalView.hidden) return;
@@ -165,7 +165,7 @@ function renderHeader() {
   headerSignin.disabled = signingIn;
 }
 
-/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 */
+/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-057 */
 function renderGrid() {
   const manifest = view.manifest;
   const visibleSites = (manifest?.sites ?? []).filter(site => !site.isInternal || homeNetwork);
@@ -249,7 +249,7 @@ function instructions(markdown) {
   return container;
 }
 
-/** @spec CLIENT-043 CLIENT-044 CLIENT-045 CLIENT-056 */
+/** @spec CLIENT-043 CLIENT-044 CLIENT-045 CLIENT-057 */
 function renderDetails() {
   const site = view.manifest?.sites.find(candidate =>
     candidate.id === openSiteId && (!candidate.isInternal || homeNetwork));
