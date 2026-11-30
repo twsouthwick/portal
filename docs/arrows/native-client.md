@@ -55,6 +55,7 @@ rename. Full-APK and native-device reproduction and verification remain pending.
 
 ### Tests
 - `DigitalFortress.Client/tests/client.test.js`
+- `DigitalFortress.Client/tests/footer-layout.js`
 - `DigitalFortress.Client/tests/onboarding.test.js`
 - `DigitalFortress.Client/tests/sites.test.js`
 - `DigitalFortress.Client/tests/embedded-frame.test.js`
@@ -119,7 +120,7 @@ smoke scripts.
 | Authenticated startup and manifest cache | CLIENT-014 to CLIENT-022, CLIENT-047 | 10 | 0 | Unit-tested against a mock IdP; Authelia and platform credential stores remain unverified |
 | Optional well-known discovery | CLIENT-023 to CLIENT-026 | 4 | 0 | Native UI flow lacks end-to-end coverage |
 | Onboarding presentation | CLIENT-027 to CLIENT-029 | 3 | 0 | Automated viewport, native UI, and screen-reader verification remain unverified |
-| Version footer | CLIENT-030 to CLIENT-033 | 4 | 0 | Browser geometry checked with a mocked host; native UI and device safe-area validation remain pending |
+| Version footer | CLIENT-030 to CLIENT-033, CLIENT-070 | 5 | 0 | Browser geometry regression covers alignment; native UI and device safe-area validation remain pending |
 | Sign-in, encrypted cache, and site list | CLIENT-034 to CLIENT-040, CLIENT-042 to CLIENT-046 | 12 | 0 | Real Authelia, Android deep link/keystore, and native UI E2E remain unverified |
 | Category navigation | CLIENT-041, CLIENT-048, CLIENT-049 | 3 | 0 | DOM regression covers drill-down, Back/focus, refresh membership, sign-out reset, and a mocked WebView history for platform back; Android device validation remains pending |
 | Embedded site browsing | CLIENT-050 to CLIENT-054 | 5 | 0 | Host-side resolution, navigation policy, sign-out cleanup, and Android cookie bridge are implemented; Android build rerun, target webview, and device behavior remain unverified |
@@ -139,6 +140,11 @@ CLIENT-023 to CLIENT-026, CLIENT-028 to CLIENT-029, and CLIENT-031 to
 CLIENT-032; UI tests cite CLIENT-030, CLIENT-032, and CLIENT-033; the Tauri commands
 and UI cite the applicable IDs at entry points. CLIENT-027 has been checked at
 320 and 800 CSS pixels in a browser but has no automated viewport test.
+
+CLIENT-070 is cited by the footer stylesheet and the shared native WebView
+regression. That regression has been run in a browser with injected version
+labels, including narrow, missing, and wrapped versions; native-device
+verification remains pending.
 
 CLIENT-041, CLIENT-048, and CLIENT-049 have DOM navigation regression coverage in
 `sites.test.js`; CLIENT-049 relies on the Android host popping WebView history

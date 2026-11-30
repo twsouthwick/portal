@@ -134,6 +134,11 @@ export async function createAdapter() {
       return isVisible(driver, query, observation => observations.add(observation));
     },
 
+    async evaluate(expression) {
+      webview ??= await connectWebView(packageName);
+      return webview.evaluate(expression);
+    },
+
     async captureScreenshot(file) {
       if (!driver) throw new Error('Cannot capture a screenshot: the Android driver did not start.');
       const screenshot = await driver.takeScreenshot();
