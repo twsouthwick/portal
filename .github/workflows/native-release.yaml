@@ -91,6 +91,31 @@ jobs:
           npm ci --prefix DigitalFortress.Client
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
           printf '{"version":"%s"}\n' "$VERSION" > "$RUNNER_TEMP/tauri-release.conf.json"
+      # The Tauri bundler stores the AppRun download unchecked; seed its cache with a verified copy.
+      - name: Prefetch verified AppRun
+        run: |
+          set -euo pipefail
+          arch="$(uname -m)"
+          case "$arch" in
+            x86_64) sha=f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f ;;
+            aarch64) sha=072f17c0895a85c490282fe5395c5007e5fc75da727e553b3b8fb680feb11578 ;;
+            *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
+          esac
+          dest="${XDG_CACHE_HOME:-$HOME/.cache}/tauri/AppRun-$arch"
+          mkdir -p "$(dirname "$dest")"
+          for attempt in 1 2 3 4 5; do
+            if curl -fsSL --retry 3 -o "$dest.tmp" \
+                "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$arch" &&
+              echo "$sha  $dest.tmp" | sha256sum -c --quiet -; then
+              chmod +x "$dest.tmp"
+              mv "$dest.tmp" "$dest"
+              exit 0
+            fi
+            echo "AppRun download attempt $attempt failed verification" >&2
+            rm -f "$dest.tmp"
+            sleep $((attempt * 10))
+          done
+          exit 1
       - name: Build release AppImage
         working-directory: DigitalFortress.Client
         run: npm run tauri -- build --ci --config "$RUNNER_TEMP/tauri-release.conf.json" --bundles appimage -- --locked
