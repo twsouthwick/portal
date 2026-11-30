@@ -457,6 +457,35 @@ on Android. Each app has an Open action for its launch URI, rejecting
 store ID is an `https` URL, the app also has a Get app action. All opening
 goes through the Rust host's opener, never WebView navigation.
 
+**Embedded site browsing (owner-approved 2026-11-29; implementation added, platform verification pending).**
+Keep the native client's public OIDC sign-in in the system browser. On an
+explicit Open in app action, the Rust host opens the authorized site's
+`https` URL in a separate remote Tauri webview, never in the Portal UI
+webview. The remote webview receives no Tauri IPC capabilities and no Portal
+access or refresh tokens. It uses its own embedded browser session: when a
+site redirects to the configured identity provider, the user may sign in
+there once; sites protected by that same provider can then use that
+webview-managed session. The system-browser cookie is never read, copied, or
+injected, so the first embedded visit can require an additional sign-in.
+On Linux and Windows desktop, store this session in a dedicated webview data
+directory rather than the Portal UI's profile. Android uses its app-wide
+WebView cookie manager, which is separate from the system browser.
+
+The host derives the identity-provider origin from the validated signed-in
+account. Top-level navigation is allowed only to the current site's HTTPS
+origin or that identity-provider origin (HTTPS, except loopback HTTP allowed
+by the existing development policy). Other origins and new-window
+requests go through the system opener. Keep the existing system-browser Open
+site action as the fallback. Reuse the embedded webview session across
+authorized sites; on Portal sign-out, close it and clear its cookies before
+completing sign-out. Close the active remote view before clearing its data;
+desktop uses a hidden blank webview against the dedicated profile for cleanup.
+Tauri's Android clear-browsing-data operation does not clear cookies, so
+Android uses a native WebView cookie-clear operation; this platform behavior
+remains unverified until tested on a device or emulator.
+This does not promise that arbitrary sites accept Authelia authentication:
+SSO works only when the site is configured to trust the same provider.
+
 ## Decisions & Alternatives
 
 | Decision | Current approach | Alternatives considered | Rationale |
@@ -469,6 +498,7 @@ goes through the Rust host's opener, never WebView navigation.
 | Sign-in redirect | Fixed `http://127.0.0.1:49152/oidc-callback` on desktop; `digital-fortress:/oidc-callback` custom scheme on Android. **[owner-selected 2026-11-28; desktop path updated 2026-11-28]** | Ephemeral loopback port; verified HTTPS app link; loopback on Android. | Matches the Authelia registration; app links need a build-time domain that self-hosted Portals cannot share. |
 | Cache protection | XChaCha20-Poly1305 file encrypted with a per-account key held in the platform credential store. **[owner-selected 2026-11-28]** | Owner-only file permissions. | Uses the credential store's protection on every target and makes sign-out cryptographically discard the cache. |
 | Site list presentation | Category-grouped card grid with Private/Internal badges and a details view rendering sanitized Markdown and current-platform apps. **[owner-selected 2026-11-28]** | Flat grid with filters; compact list; direct launch; hiding private sites. | Mirrors the web portal's catalog while keeping launch decisions explicit. |
+| Embedded site session | Separate remote webview; its own Authelia login and cookie session; only the current site and configured issuer origins may navigate; no Portal tokens or Tauri IPC. **[owner-approved 2026-11-29]** | Copying the system-browser cookie; injecting the Portal API token; opening all sites without navigation controls. | Browser cookie stores are not shared; the API token is audience-bound to Portal; per-site origin limits and no IPC keep remote content outside the native command boundary. |
 | Manual Portal URL check | Rust host optionally resolves an externally supplied well-known document, then probes `/api/manifest` without credentials or redirects; the confirmed origin is saved untrusted. **[issues #15 and #16]** | Probe from the WebView; follow redirects; save on entry. | Keeps the network policy out of the WebView CSP, avoids leaking requests to redirect targets, and preserves confirmation and no-trust criteria. |
 | Website version source | `Portal-Version` header on the existing manifest probe; startup re-probes the saved origin. **[owner-selected 2026-11-28]** | Anonymous `/api/version` endpoint; field in the well-known document. | No extra request during a check; works without a well-known document. |
 | UI verification | Shared Node E2E assertions use platform adapters. **[inferred]** | Separate assertions for each platform. | `Portal.Client/tests/client.test.js` shares assertions and adapters. |

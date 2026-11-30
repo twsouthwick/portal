@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "onboarding", "session"]
+members = [".", "onboarding", "session", "embedded-cookie-clear"]
 
 [package]
 name = "portalclient"
@@ -43,6 +43,7 @@ windows-native-keyring-store = "1"
 [target.'cfg(target_os = "android")'.dependencies]
 android-native-keyring-store = "1"
 tauri-plugin-deep-link = "2"
+tauri-plugin-embedded-cookie-clear = { path = "embedded-cookie-clear" }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

@@ -2,7 +2,7 @@
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import { appsFor, badges, groupSites, iconClass, isWebUrl, statusLine } from './sites.js';
+import { appsFor, badges, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine } from './sites.js';
 
 const invoke = window.__TAURI__?.core?.invoke;
 const $ = id => document.getElementById(id);
@@ -82,6 +82,15 @@ function showBanner(message, { state = 'info', cancellable = false } = {}) {
 async function openExternal(url, kind) {
   try {
     await invoke('open_external', { url, kind });
+  } catch (error) {
+    showBanner(String(error), { state: 'error' });
+  }
+}
+
+/** @spec CLIENT-050 */
+async function openSiteInApp(siteId) {
+  try {
+    await invoke('open_site_in_app', { siteId });
   } catch (error) {
     showBanner(String(error), { state: 'error' });
   }
@@ -206,6 +215,10 @@ function renderDetails() {
       isWebUrl(site.url)
         ? h('button', { class: 'primary-button details-open', type: 'button', onclick: () => openExternal(site.url, 'web') },
           'Open site', h('i', { class: 'bi bi-box-arrow-up-right', 'aria-hidden': 'true' }))
+        : null,
+      isHttpsUrl(site.url)
+        ? h('button', { class: 'primary-button details-open-in-app', type: 'button', onclick: () => openSiteInApp(site.id) },
+          'Open in app', h('i', { class: 'bi bi-window', 'aria-hidden': 'true' }))
         : null,
       apps.length ? h('section', { class: 'details-section' },
         h('h3', {}, 'Apps'),
@@ -374,6 +387,12 @@ window.addEventListener('popstate', event => {
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !detailsPanel.hidden) hideDetails();
 });
+
+const tauriEvents = window.__TAURI__?.event;
+if (tauriEvents?.listen) {
+  tauriEvents.listen('embedded-site-error', event => showBanner(String(event.payload), { state: 'error' }))
+    .catch(error => showBanner(String(error), { state: 'error' }));
+}
 
 window.portalApp = { showPortal };
 
