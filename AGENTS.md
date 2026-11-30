@@ -37,9 +37,10 @@
 - Site visibility and static-content authorization are both role-sensitive; when changing manifest or provider behavior, verify both the rendered site list and mapped content endpoints.
 - Keep changes scoped to the owning project and do not edit generated `artifacts`, `obj`, `node_modules`, or `wwwroot/dist` content.
 
-## Pull Requests
+## Commits and Pull Requests
 
-- Write PR descriptions around the user or operator scenario the change enables: who benefits, what they can now do, and how behavior differs from before. Avoid implementation lists and validation logs in the description.
+- Use Conventional Commits for commit subjects and PR titles (for example, `feat: ...` or `fix: ...`). Identify breaking changes with `!` and describe them in a `BREAKING CHANGE:` footer.
+- Start PR descriptions directly with the user or operator scenario the change enables: who benefits, what they can now do, and how behavior differs from before. Do not add a scenario heading, implementation lists, or validation logs to the description.
 - When useful, post a follow-up PR comment covering what changed, review focus areas, migration or compatibility notes, and validation performed or still pending.
 - Do not include Agent assessment blocks in PR descriptions.
 
