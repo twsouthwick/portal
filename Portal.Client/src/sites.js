@@ -19,6 +19,13 @@ export function groupSites(sites) {
   return [...groups].map(([category, sites]) => ({ category, sites }));
 }
 
+const TONES = 6;
+
+/** Category color slot ("1"–"6") by display order; style.css defines each tone. @spec CLIENT-055 */
+export function categoryTone(index) {
+  return String((index % TONES) + 1);
+}
+
 /** @spec CLIENT-042 */
 export function iconClass(icon) {
   const token = String(icon ?? '').split(/\s+/).find(part => part.startsWith('bi-'));

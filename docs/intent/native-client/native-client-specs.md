@@ -47,6 +47,13 @@ workflow and local-test coverage; hosted builds and signing remain unverified.
 - [ ] **CLIENT-028** When a connection check is pending, succeeds, or fails, the client shall visually distinguish and announce its status; when the address is edited, it shall clear the previous result and hide its save confirmation. Evidence: `Portal.Client/index.html`, `Portal.Client/src/main.js`, `Portal.Client/src/style.css`; test: `Portal.Client/tests/onboarding.test.js`.
 - [x] **CLIENT-029** When native onboarding rejects an address or reports a saved-address failure, it shall use the Digital Fortress name while retaining actionable error details. Evidence and tests: `Portal.Client/src-tauri/onboarding/src/origin.rs`, `Portal.Client/src-tauri/onboarding/src/store.rs`, `Portal.Client/src-tauri/onboarding/src/pending.rs`.
 
+### Visual identity (owner-selected 2026-11-29)
+
+- [ ] **CLIENT-054** The client shall follow the system light or dark color-scheme preference, with text and controls meeting WCAG AA contrast in both themes. Evidence: `Portal.Client/src/style.css`.
+- [ ] **CLIENT-055** When rendering categories, the client shall give each category tile a color from a fixed palette by display order, repeating after the palette ends, and shall show the icons of up to three of its sites; that category's site cards shall use the same color. Evidence: `Portal.Client/src/sites.js`, `Portal.Client/src/portal.js`; test: `Portal.Client/tests/sites.test.js`.
+- [ ] **CLIENT-056** The client shall use one castle mark as both its in-app brand and its packaged app icon, generating every bundled icon size from one checked-in SVG source. Evidence: `Portal.Client/index.html`, `Portal.Client/src-tauri/icons/`.
+- [ ] **CLIENT-057** When site details offer both Open site and Open in app, the client shall present Open site as the primary action and Open in app as a secondary action. Evidence: `Portal.Client/src/portal.js`; test: `Portal.Client/tests/sites.test.js`.
+
 ### Sign-in, encrypted cache, and site list (issue #12, owner-selected 2026-11-28)
 
 - [ ] **CLIENT-034** When the client signs in on Linux or Windows, it shall use the redirect URI `http://127.0.0.1:49152/oidc-callback`, listen only on `127.0.0.1:49152` for the duration of that sign-in, accept only `GET /oidc-callback`, and report an error when the port is unavailable.

@@ -11,20 +11,21 @@
   <body>
     <div class="app-shell">
       <header class="app-header">
+        <!-- @spec CLIENT-056: same artwork as src-tauri/icon-source/app-icon.svg -->
         <div class="brand">
-          <svg class="brand-mark" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="brand-gradient" x1="4" y1="4" x2="36" y2="36" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#C2B5FF" />
-                <stop offset="1" stop-color="#6E83F7" />
-              </linearGradient>
-            </defs>
-            <rect x="1" y="1" width="38" height="38" rx="13" fill="url(#brand-gradient)" />
-            <path d="M12 27V19a8 8 0 0 1 16 0v8M17 27v-8a3 3 0 0 1 6 0v8" stroke="#151630" stroke-width="2.5" stroke-linecap="round" />
+          <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+            <rect width="64" height="64" rx="14" fill="#25211c" />
+            <g transform="translate(0 2)">
+              <rect x="31" y="9" width="2" height="19" rx="1" fill="#f6f1e9" />
+              <path d="M33 9.5 43 12.5 33 15.5Z" fill="#ff6b57" />
+              <path d="M12 16h4v4h4v-4h4v8h4v4h8v-4h4v-8h4v4h4v-4h4v36H12Z" fill="#f5a524" />
+              <path d="M27 52V41a5 5 0 0 1 10 0v11Z" fill="#25211c" />
+              <rect x="17" y="27" width="2" height="6" rx="1" fill="#25211c" />
+              <rect x="45" y="27" width="2" height="6" rx="1" fill="#25211c" />
+            </g>
           </svg>
-          <span>Digital Fortress<span class="brand-period">.</span></span>
+          <span>Digital Fortress</span>
         </div>
-        <span class="header-label">A LITTLE MORE CONNECTED</span>
       </header>
 
       <div class="app-content">
@@ -32,48 +33,29 @@
       <main id="onboarding-view" class="onboarding">
         <section class="intro" aria-label="Welcome to Digital Fortress">
           <div class="intro-copy">
-            <p class="eyebrow"><span class="eyebrow-dot"></span> WELCOME TO DIGITAL FORTRESS</p>
-            <p class="intro-title">Your world.<br /><span>Your fortress.</span></p>
-            <p class="intro-description">Your digital space starts here.</p>
+            <p class="intro-title">Your sites, all in one place.</p>
+            <p class="intro-description">Connect this device to your Digital Fortress to open your media, files, and tools in a tap.</p>
           </div>
 
-          <svg class="portal-art" viewBox="0 0 360 250" fill="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="portal-arch" x1="103" y1="42" x2="257" y2="218" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#C9B9FF" />
-                <stop offset=".52" stop-color="#8E8DF7" />
-                <stop offset="1" stop-color="#5C76D9" />
-              </linearGradient>
-              <linearGradient id="portal-opening" x1="180" y1="71" x2="180" y2="209" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#323763" />
-                <stop offset="1" stop-color="#141D36" />
-              </linearGradient>
-              <radialGradient id="portal-glow" cx="0" cy="0" r="1" gradientTransform="translate(180 146) rotate(90) scale(100 155)" gradientUnits="userSpaceOnUse">
-                <stop stop-color="#A798FF" stop-opacity=".26" />
-                <stop offset="1" stop-color="#A798FF" stop-opacity="0" />
-              </radialGradient>
-            </defs>
-            <ellipse cx="180" cy="146" rx="155" ry="100" fill="url(#portal-glow)" />
-            <circle cx="180" cy="132" r="107" stroke="#A3AFFF" stroke-opacity=".14" />
-            <circle cx="180" cy="132" r="84" stroke="#A3AFFF" stroke-opacity=".12" stroke-dasharray="3 7" />
-            <ellipse cx="180" cy="214" rx="112" ry="14" fill="#8589F2" fill-opacity=".12" />
-            <path d="M109 207v-92a71 71 0 0 1 142 0v92c0 5-4 9-9 9H118c-5 0-9-4-9-9Z" fill="url(#portal-arch)" />
-            <path d="M123 208v-92a57 57 0 0 1 114 0v92H123Z" fill="url(#portal-opening)" />
-            <path d="M138 208v-91a42 42 0 0 1 84 0v91" stroke="#C1BAFF" stroke-opacity=".42" stroke-width="2" />
-            <circle cx="180" cy="131" r="15" fill="#B2A7FF" fill-opacity=".16" />
-            <path d="M180 119v24m-12-12h24" stroke="#D7D1FF" stroke-width="2" stroke-linecap="round" />
-            <rect x="59" y="87" width="45" height="45" rx="14" fill="#252D50" stroke="#A9B2FF" stroke-opacity=".3" />
-            <path d="M73 109h17m-8.5-8.5v17" stroke="#B9B7FF" stroke-width="2" stroke-linecap="round" />
-            <rect x="257" y="119" width="38" height="38" rx="12" fill="#252D50" stroke="#A9B2FF" stroke-opacity=".3" />
-            <circle cx="276" cy="138" r="6" stroke="#B9B7FF" stroke-width="2" />
-            <circle cx="79" cy="166" r="3" fill="#A8B5FF" />
-            <circle cx="278" cy="72" r="3" fill="#D1C5FF" />
-            <path d="M60 57v10m-5-5h10M301 184v10m-5-5h10" stroke="#B4B7FF" stroke-opacity=".7" stroke-width="2" stroke-linecap="round" />
+          <svg class="portal-art" viewBox="0 0 360 260" aria-hidden="true">
+            <circle class="art-sky" cx="180" cy="132" r="112" />
+            <path class="art-spark" d="M64 58c1.5 6 3 7.5 9 9-6 1.5-7.5 3-9 9-1.5-6-3-7.5-9-9 6-1.5 7.5-3 9-9Z" />
+            <path class="art-spark" d="M298 92c1 4 2 5 6 6-4 1-5 2-6 6-1-4-2-5-6-6 4-1 5-2 6-6Z" />
+            <rect class="art-cloud" x="44" y="128" width="62" height="18" rx="9" />
+            <rect class="art-cloud" x="262" y="150" width="54" height="16" rx="8" />
+            <path class="art-hill" d="M36 232c42-34 246-34 288 0Z" />
+            <g transform="translate(68 31) scale(3.5)">
+              <rect class="art-pole" x="31" y="9" width="2" height="19" rx="1" />
+              <path class="art-flag" d="M33 9.5 43 12.5 33 15.5Z" />
+              <path class="art-castle" d="M12 16h4v4h4v-4h4v8h4v4h8v-4h4v-8h4v4h4v-4h4v36H12Z" />
+              <path class="art-gate" d="M27 52V41a5 5 0 0 1 10 0v11Z" />
+              <rect class="art-gate" x="17" y="27" width="2" height="6" rx="1" />
+              <rect class="art-gate" x="45" y="27" width="2" height="6" rx="1" />
+            </g>
           </svg>
         </section>
 
         <section class="connection-card" aria-labelledby="onboarding-title">
-          <p class="card-eyebrow">LET'S GET STARTED</p>
           <h1 id="onboarding-title">Add your Digital Fortress</h1>
           <p class="card-description">Enter your Digital Fortress web address to get started.</p>
 
@@ -88,7 +70,7 @@
                 autocomplete="url" autocapitalize="off" spellcheck="false"
                 placeholder="https://fortress.example.com" aria-describedby="portal-url-hint" required />
             </div>
-            <p id="portal-url-hint" class="input-hint">The address usually starts with https://</p>
+            <p id="portal-url-hint" class="input-hint">It usually starts with https://</p>
             <button class="primary-button" type="submit">
               Check connection
               <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
@@ -123,7 +105,6 @@
         </div>
 
         <section id="signin-panel" class="connection-card signin-card" aria-labelledby="signin-title" hidden>
-          <p class="card-eyebrow">YOUR DIGITAL FORTRESS</p>
           <h1 id="signin-title">Sign in to continue</h1>
           <p class="card-description">Sign in with your browser to see your sites at <strong id="signin-origin"></strong>.</p>
           <button id="signin-button" class="primary-button" type="button">
@@ -135,7 +116,6 @@
         <section id="sites-panel" class="sites" aria-labelledby="manifest-name" hidden>
           <header class="sites-header">
             <div class="sites-heading">
-              <p class="eyebrow"><span class="eyebrow-dot"></span> YOUR SITES</p>
               <h1 id="manifest-name"></h1>
               <p id="manifest-description" class="card-description"></p>
             </div>
@@ -156,7 +136,6 @@
       </div>
       <!-- @spec CLIENT-030 CLIENT-032 CLIENT-033 -->
       <footer class="app-footer">
-        <span class="footer-dot"></span> YOUR DIGITAL FORTRESS
         <span id="app-version" class="footer-version"></span>
         <span id="website-version" class="footer-version" hidden></span>
       </footer>

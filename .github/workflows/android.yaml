@@ -74,6 +74,7 @@ jobs:
         working-directory: Portal.Client
         run: |
           npm run tauri -- android init --ci --skip-targets-install
+          cp -R src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
           npm run tauri -- android build --ci --debug --apk --target x86_64
 
       - name: Upload debug APK

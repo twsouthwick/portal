@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { appsFor, badges, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine } from '../src/sites.js';
+import { appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine } from '../src/sites.js';
 
 const settle = () => new Promise(resolve => setTimeout(resolve));
 const site = (id, categories = [], extra = {}) => ({ id, name: id, categories, apps: [], ...extra });
@@ -82,7 +82,7 @@ async function catalogPage(manifest, { windowsLineEndings = false } = {}) {
   const source = await readFile(new URL('../src/portal.js', import.meta.url), 'utf8');
   const script = (windowsLineEndings ? source.replace(/\r?\n/g, '\r\n') : source).replace(/^import .*;\r?\n/gm, '');
   runInNewContext(script, {
-    appsFor, badges, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine,
+    appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine,
     URL,
     CSS: { escape: value => value },
     document: {
@@ -134,6 +134,39 @@ it('offers Open in app only for HTTPS sites and sends the site ID to the host', 
     groups.querySelectorAll('.site-card').find(card => card.dataset.siteId === siteId).click();
     assert.equal(page.elements['site-details'].querySelectorAll('.details-open-in-app').length, 0);
   }
+});
+
+// @spec CLIENT-055
+it('assigns category tones by display order and repeats after the palette ends', () => {
+  assert.deepEqual([0, 1, 5, 6, 7].map(categoryTone), ['1', '2', '6', '1', '2']);
+});
+
+// @spec CLIENT-055
+it('colors category tiles and their site cards and previews up to three site icons', async () => {
+  const page = await catalogPage({ name: 'Portal', sites: [
+    site('a', ['media'], { icon: 'bi-film' }), site('b', ['media'], { icon: 'bi-music-note' }),
+    site('c', ['media'], { icon: 'bi-camera' }), site('d', ['media'], { icon: 'bi-book' }), site('e', ['family']),
+  ] });
+  const groups = page.elements['site-groups'];
+  const categories = groups.querySelectorAll('.category-card');
+  assert.deepEqual(categories.map(card => card.dataset.tone), ['1', '2']);
+  const preview = categories[0].querySelectorAll('.category-preview')[0];
+  assert.deepEqual(preview.children.map(child => child.className), ['bi bi-film', 'bi bi-music-note', 'bi bi-camera']);
+  categories[1].click();
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.tone), ['2']);
+});
+
+// @spec CLIENT-057
+it('presents Open site as the primary action and Open in app as secondary', async () => {
+  const page = await catalogPage({ name: 'Portal', sites: [site('media', ['media'], { url: 'https://media.example.com' })] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  groups.querySelectorAll('.site-card')[0].click();
+  const details = page.elements['site-details'];
+  assert.match(details.querySelectorAll('.details-open')[0].className, /\bprimary-button\b/);
+  const inApp = details.querySelectorAll('.details-open-in-app')[0].className;
+  assert.match(inApp, /\bsecondary-button\b/);
+  assert.doesNotMatch(inApp, /\bprimary-button\b/);
 });
 
 // @spec CLIENT-041 CLIENT-048

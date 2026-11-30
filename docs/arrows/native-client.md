@@ -25,7 +25,7 @@ coverage remains pending. The owner selected the public-client authentication de
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 53 specs
+- `docs/intent/native-client/native-client-specs.md` — 57 specs
 
 ### Tests
 - `Portal.Client/tests/client.test.js`
@@ -54,6 +54,8 @@ coverage remains pending. The owner selected the public-client authentication de
 - `Portal.AppHost/Authelia/configuration.yml` — `portal-native` redirect URIs
 - `Portal.Client/vite.config.ts`
 - `Portal.Client/src-tauri/`
+- `Portal.Client/src-tauri/icon-source/` — castle mark SVG sources for `tauri icon`
+- `Portal.Client/src-tauri/icons/` — generated desktop and Android launcher icons
 - `Portal.Client/tests/adapters/`
 - `.github/workflows/build.yaml`
 - `.github/workflows/android.yaml`
@@ -84,6 +86,7 @@ smoke scripts.
 | Sign-in, encrypted cache, and site list | CLIENT-034 to CLIENT-040, CLIENT-042 to CLIENT-046 | 12 | 0 | Real Authelia, Android deep link/keystore, and native UI E2E remain unverified |
 | Category navigation | CLIENT-041, CLIENT-048, CLIENT-049 | 3 | 0 | DOM regression covers drill-down, Back/focus, refresh membership, sign-out reset, and a mocked WebView history for platform back; Android device validation remains pending |
 | Embedded site browsing | CLIENT-050 to CLIENT-053 | 4 | 0 | Host-side resolution, navigation policy, sign-out cleanup, and Android cookie bridge are implemented; target webview and device behavior remain unverified |
+| Visual identity | CLIENT-054 to CLIENT-057 | 4 | 0 | Mocked-host screenshots checked in dark, light, 390 and 320 CSS pixels; WebView rendering, contrast audit, and the CI Android icon copy remain unverified |
 
 **Traceability:** Android signing, ABI, versioning, and release workflow tests
 cite the approved EARS IDs. CLIENT-014 to CLIENT-022, CLIENT-034 to CLIENT-039,
@@ -122,6 +125,13 @@ builds passed on Linux with DBus, GTK, and WebKitGTK development libraries, and
 --features tauri/custom-protocol --lib` passed with NDK 27.3.13750724. Windows
 compilation relies on CI. These checks do not validate embedded webview
 behavior or Android cookie clearing.
+
+CLIENT-055 and CLIENT-057 are cited by `sites.test.js`, `sites.js`, and
+`portal.js`; CLIENT-054 and CLIENT-056 are cited in `style.css`, `index.html`,
+and `native-release.yaml`. App icons are regenerated with
+`npx tauri icon icon-source/icon.json` from `Portal.Client/src-tauri`, and the
+Android workflows copy `icons/android` into the generated project after
+`tauri android init`. All four remain `[ ]` pending native-target checks.
 
 ## Key Findings
 
