@@ -79,6 +79,92 @@ test('Helm renders cross-namespace reads and chart runtime settings', () => {
   assert.doesNotMatch(render('first', ['--set', 'forwardedHeaders.enabled=false']), /ASPNETCORE_FORWARDEDHEADERS_ENABLED/);
 });
 
+// @spec K8S-012 K8S-013 K8S-014 K8S-015 K8S-016 K8S-017 K8S-018
+test('Helm exposes operator configuration without changing default workloads', async () => {
+  const { writeFile, mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const render = (values) => {
+    const args = ['template', 'digital-fortress', './chart', '--namespace', 'apps',
+      '--set', 'oidc.authority=https://identity.example.com',
+      '--set', 'oidc.existingSecret=digital-fortress-oidc'];
+    return values ? execFileSync('helm', [...args, '-f', values], { encoding: 'utf8' })
+      : execFileSync('helm', args, { encoding: 'utf8' });
+  };
+  const defaults = render();
+  assert.match(defaults, /kind: CustomResourceDefinition\nmetadata:\n  name: digitalfortresssites\.digitalfortress\.swick\.app\n  annotations:\n    helm\.sh\/resource-policy: keep/);
+  assert.doesNotMatch(defaults, /Oidc__Native|Oidc__ApiAudience|imagePullSecrets|^\s+(resources|livenessProbe|readinessProbe|startupProbe|volumeMounts|volumes):\s*$/m);
+  assert.match(defaults, /resources: \["configmaps"\]/);
+  assert.match(defaults, /resources: \["pods"\]/);
+
+  const dir = await mkdtemp(join(tmpdir(), 'df-chart-'));
+  const values = join(dir, 'values.yaml');
+  await writeFile(values, `
+crds:
+  install: false
+oidc:
+  nativeClientId: digital-fortress-native
+  nativeScopes: openid groups offline_access
+  apiAudience: custom-api
+extraEnv:
+  - name: SITE_PATH
+    value: /sites
+extraVolumes:
+  - name: sites
+    configMap:
+      name: root-catalog
+extraVolumeMounts:
+  - name: sites
+    mountPath: /sites
+podLabels:
+  app: ignored
+  team: platform
+podAnnotations:
+  example.com/scrape: "true"
+resources:
+  limits:
+    memory: 256Mi
+livenessProbe:
+  tcpSocket:
+    port: 8080
+readinessProbe:
+  tcpSocket:
+    port: 8080
+startupProbe:
+  tcpSocket:
+    port: 8080
+imagePullSecrets:
+  - name: registry
+rbac:
+  pods: false
+  namespaces: [team-a, team-b]
+`);
+  const custom = render(values);
+  assert.doesNotMatch(custom, /kind: CustomResourceDefinition/);
+  assert.match(custom, /name: Oidc__NativeClientId\s+value: "digital-fortress-native"/);
+  assert.match(custom, /name: Oidc__NativeScopes\s+value: "openid groups offline_access"/);
+  assert.match(custom, /name: Oidc__ApiAudience\s+value: "custom-api"/);
+  assert.match(custom, /- name: SITE_PATH\n\s+value: \/sites/);
+  assert.match(custom, /volumeMounts:\n\s+- mountPath: \/sites\n\s+name: sites/);
+  assert.match(custom, /volumes:\n\s+- configMap:\n\s+name: root-catalog\n\s+name: sites/);
+  assert.match(custom, /labels:\n\s+app: digital-fortress-digital-fortress\n\s+team: platform/);
+  assert.match(custom, /annotations:\n\s+example\.com\/scrape: "true"/);
+  assert.match(custom, /resources:\n\s+limits:\n\s+memory: 256Mi/);
+  for (const probe of ['livenessProbe', 'readinessProbe', 'startupProbe']) {
+    assert.match(custom, new RegExp(`${probe}:\\n\\s+tcpSocket:\\n\\s+port: 8080`));
+  }
+  assert.match(custom, /imagePullSecrets:\n\s+- name: registry/);
+  assert.doesNotMatch(custom, /resources: \["pods"\]/);
+  const clusterRole = custom.split('---').find((doc) => /kind: ClusterRole\n/.test(doc));
+  assert.match(clusterRole, /digitalfortresssites/);
+  assert.doesNotMatch(clusterRole, /configmaps/);
+  for (const namespace of ['team-a', 'team-b']) {
+    assert.match(custom, new RegExp(`kind: Role\\nmetadata:\\n  name: apps-digital-fortress-digital-fortress-reader\\n  namespace: ${namespace}\\nrules:\\n  - apiGroups: \\[""\\]\\n    resources: \\["configmaps"\\]\\n    verbs: \\["get", "list", "watch"\\]`));
+    assert.match(custom, new RegExp(`kind: RoleBinding\\nmetadata:\\n  name: apps-digital-fortress-digital-fortress-reader\\n  namespace: ${namespace}\\nroleRef:\\n  apiGroup: rbac.authorization.k8s.io\\n  kind: Role`));
+  }
+  assert.doesNotMatch(custom, /secrets|"(create|update|patch|delete|deletecollection)"/);
+});
+
 // @spec DELIVERY-029
 test('Android emulator has headroom and each smoke stage waits for a ready device', async () => {
   const workflow = await readFile(new URL('../workflows/android.yaml', import.meta.url), 'utf8');

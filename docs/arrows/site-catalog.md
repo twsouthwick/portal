@@ -48,7 +48,7 @@ with fake-API watcher tests; live cluster watch behavior remains unverified.
 - `DigitalFortress.Web/Services/`
 - `DigitalFortress.Web/Program.cs`
 - `DigitalFortress.Web/sites/`
-- `chart/templates/crds/digitalfortresssites.digitalfortress.swick.app.yaml`
+- `chart/files/digitalfortresssites.digitalfortress.swick.app.yaml`
 
 ## Architecture
 

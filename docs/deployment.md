@@ -91,15 +91,11 @@ The source repository is public, but the GHCR image and chart packages are
      --docker-server=ghcr.io --docker-username=<user> --docker-password=<token>
    ```
 
-The chart has no `imagePullSecrets` value. With the chart, patch its service
-account instead, then restart the deployment so its new pods inherit the pull
-secret:
+With the chart, reference the secret in `imagePullSecrets`:
 
-```bash
-RELEASE=digital-fortress
-kubectl -n digital-fortress patch serviceaccount "${RELEASE}-digital-fortress" \
-  -p '{"imagePullSecrets":[{"name":"ghcr-pull"}]}'
-kubectl -n digital-fortress rollout restart deployment/"${RELEASE}-digital-fortress"
+```yaml
+imagePullSecrets:
+  - name: ghcr-pull
 ```
 
 The package owner can also make the packages public in the GitHub package
@@ -113,7 +109,7 @@ commit-pinned raw URL. Use the commit that matches your image version (see
 above):
 
 ```text
-https://raw.githubusercontent.com/twsouthwick/portal/<sha>/chart/templates/crds/digitalfortresssites.digitalfortress.swick.app.yaml
+https://raw.githubusercontent.com/twsouthwick/portal/<sha>/chart/files/digitalfortresssites.digitalfortress.swick.app.yaml
 ```
 
 The RBAC exists only as Helm templates. This is equivalent cluster-wide RBAC
@@ -166,7 +162,7 @@ For plain manifests, apply the pinned CRD and RBAC, then wait for the CRD to
 be established:
 
 ```bash
-kubectl apply -f 'https://raw.githubusercontent.com/twsouthwick/portal/<sha>/chart/templates/crds/digitalfortresssites.digitalfortress.swick.app.yaml'
+kubectl apply -f 'https://raw.githubusercontent.com/twsouthwick/portal/<sha>/chart/files/digitalfortresssites.digitalfortress.swick.app.yaml'
 kubectl wait --for=condition=Established --timeout=60s crd/digitalfortresssites.digitalfortress.swick.app
 kubectl -n digital-fortress apply -f rbac.yaml
 ```
@@ -182,7 +178,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: digital-fortress
 resources:
-  - https://raw.githubusercontent.com/twsouthwick/portal/<sha>/chart/templates/crds/digitalfortresssites.digitalfortress.swick.app.yaml
+  - https://raw.githubusercontent.com/twsouthwick/portal/<sha>/chart/files/digitalfortresssites.digitalfortress.swick.app.yaml
   - rbac.yaml
   - deployment.yaml
 ```
@@ -191,7 +187,13 @@ To upgrade the CRD, change `<sha>` and apply it again. The CRD has one served
 and stored version, `v1alpha1`. The `namespace:` setting does not affect it,
 because CRDs are cluster-scoped.
 
-The chart's ClusterRole grants `get`, `list`, and `watch` on **all** ConfigMaps
+With Helm, set `rbac.namespaces` to the namespaces containing referenced
+ConfigMaps and selected pods; the chart then grants those reads through a Role
+and RoleBinding per namespace and keeps only DigitalFortressSite discovery in
+its ClusterRole. Set `rbac.configMaps=false` or `rbac.pods=false` when no site
+uses `contentRef` or `podSelector`.
+
+By default, the chart's ClusterRole grants `get`, `list`, and `watch` on **all** ConfigMaps
 cluster-wide. The watcher reads referenced ConfigMaps with namespaced,
 name-filtered requests, so namespace Roles are sufficient. To
 limit that access, remove its ConfigMap rule and instead apply this Role and
@@ -233,18 +235,21 @@ specific ConfigMap names with `resourceNames`.
 
 ### CRD lifecycle and deletion
 
-- The chart installs the CRD as a regular template in `templates/crds/`, not
-  through Helm's `crds/` directory. Helm therefore creates, updates, and
-  **deletes** it with the release. `helm uninstall` deletes the CRD, and
-  Kubernetes then deletes **every `DigitalFortressSite` in every namespace**. The CRD
-  has no `helm.sh/resource-policy: keep` annotation.
-- Deleting the CRD by any other means, such as `kubectl delete`, or a GitOps
-  prune after removing it from a Kustomization, has the same cluster-wide
-  effect. Protect it from pruning, for example with
+- With `crds.install=true` (the default), the chart installs the CRD from
+  `files/` as a regular template, not through Helm's `crds/` directory, so
+  Helm creates and upgrades it with the release. The CRD carries
+  `helm.sh/resource-policy: keep`, so `helm uninstall` leaves the CRD and
+  every `DigitalFortressSite` in place. Releases before this annotation delete
+  the CRD on uninstall; upgrade before uninstalling.
+- After uninstall the kept CRD is no longer owned by a release. Reinstall with
+  `crds.install=false`, or delete the CRD (and every site) first.
+- Deleting the CRD by any means, such as `kubectl delete` or a GitOps prune
+  after removing it from a Kustomization, removes **every
+  `DigitalFortressSite` in every namespace**. Protect it from pruning, for example with
   `kustomize.toolkit.fluxcd.io/prune: disabled` (Flux) or
   `argocd.argoproj.io/sync-options: Prune=false,Delete=false` (Argo CD).
-- The chart cannot skip its CRD. Install the CRD either through the chart or
-  separately, not both. Helm refuses to adopt an existing CRD that it does not
+- To manage the CRD outside the chart, apply it separately and set
+  `crds.install=false`. Helm refuses to adopt an existing CRD that it does not
   own.
 - ConfigMaps referenced by `contentRef` are ordinary resources and are not
   deleted with the CRD.
@@ -298,6 +303,10 @@ Startup does fail without `Oidc:Authority`, `Oidc:ClientId`, and
 `Oidc:ClientSecret`.
 
 ### Required settings
+
+The chart maps `oidc.apiAudience`, `oidc.nativeClientId`, and
+`oidc.nativeScopes` to the matching `Oidc__` variables; set other variables
+with `extraEnv`.
 
 | Setting | Required | Notes |
 |---|---|---|
@@ -429,9 +438,11 @@ spec:
       targetPort: http
 ```
 
-The Helm chart currently has no values for `SITE_PATH` volumes, extra
-environment variables, probes, or disabling the Kubernetes provider. For a
-file-backed deployment, use plain manifests like the ones above.
+With the chart, mount the same files with `extraVolumes`,
+`extraVolumeMounts`, and `extraEnv` (for example `SITE_PATH`, or
+`KUBERNETES_SERVICE_HOST: ""` for file-only catalogs), and set probes with
+`livenessProbe`, `readinessProbe`, and `startupProbe`. The chart sets no probes
+by default because production builds expose no health endpoint.
 
 ## Authentication and networking
 
@@ -623,8 +634,8 @@ catalog. The service account also needs the cluster-wide permissions below.
 - **Minimum RBAC:** cluster-wide `list` and `watch` on `digitalfortresssites.digitalfortress.swick.app`,
   plus `list` and `watch` on referenced `configmaps` and selected `pods` in each
   resource's namespace. The
-  chart grants these permissions cluster-wide; see
-  [CRD and RBAC](#crd-and-rbac-without-helm) for a narrower ConfigMap option.
+  chart grants these permissions cluster-wide unless `rbac.namespaces` is set;
+  see [CRD and RBAC](#crd-and-rbac-without-helm).
   Digital Fortress does not use `get` on DigitalFortressSites.
 - **`contentRef`** resolves in the `DigitalFortressSite`'s own namespace, not Digital Fortress's
   namespace. Missing resource namespace metadata is an error.
@@ -789,5 +800,5 @@ Field mapping and differences:
    `manifest.json` under `SITE_PATH` to preserve the Digital Fortress name and
    description.
 
-Avoid `helm uninstall` and CRD deletion during and after migration. Either
-one deletes every `DigitalFortressSite` (see [CRD lifecycle](#crd-lifecycle-and-deletion)).
+Avoid CRD deletion during and after migration; it deletes every
+`DigitalFortressSite` (see [CRD lifecycle](#crd-lifecycle-and-deletion)).

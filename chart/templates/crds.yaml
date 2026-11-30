@@ -1,0 +1,4 @@
+{{/* @spec K8S-012 The CRD stays plain YAML so it can also be applied without Helm. */}}
+{{- if .Values.crds.install }}
+{{ .Files.Get "files/digitalfortresssites.digitalfortress.swick.app.yaml" }}
+{{- end }}

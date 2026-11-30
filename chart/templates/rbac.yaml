@@ -1,30 +1,55 @@
-{{/* @spec K8S-003 K8S-010 K8S-011 */}}
+{{/* @spec K8S-003 K8S-010 K8S-011 K8S-018 */}}
 {{- if .Values.rbac.create }}
+{{- $name := printf "%s-%s-digital-fortress-reader" .Release.Namespace .Release.Name }}
+{{- $namespaced := gt (len (.Values.rbac.namespaces | default list)) 0 }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ .Release.Namespace }}-{{ .Release.Name }}-digital-fortress-reader
+  name: {{ $name }}
 rules:
   - apiGroups: ["digitalfortress.swick.app"]
     resources: ["digitalfortresssites"]
     verbs: ["list", "watch"]
-  - apiGroups: [""]
-    resources: ["configmaps"]
-    verbs: ["get", "list", "watch"]
-  - apiGroups: [""]
-    resources: ["pods"]
-    verbs: ["list", "watch"]
+{{- if not $namespaced }}
+{{- include "digital-fortress.dependencyRules" . }}
+{{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ .Release.Namespace }}-{{ .Release.Name }}-digital-fortress-reader
+  name: {{ $name }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ .Release.Namespace }}-{{ .Release.Name }}-digital-fortress-reader
+  name: {{ $name }}
 subjects:
   - kind: ServiceAccount
     name: {{ .Release.Name }}-digital-fortress
     namespace: {{ .Release.Namespace }}
+{{- if and $namespaced (or .Values.rbac.configMaps .Values.rbac.pods) }}
+{{- range .Values.rbac.namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ . }}
+rules:
+{{- include "digital-fortress.dependencyRules" $ }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ . }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $.Release.Name }}-digital-fortress
+    namespace: {{ $.Release.Namespace }}
+{{- end }}
+{{- end }}
 {{- end }}

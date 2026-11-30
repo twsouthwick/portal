@@ -84,7 +84,10 @@ on DigitalFortressSites and pods, and `get`, `list`, and `watch` on ConfigMaps a
 namespaces. The watcher only reads referenced ConfigMaps, by name, but the role
 lets the service account list and watch every ConfigMap in the cluster. No
 Secret access or write verbs are granted. Installing or upgrading requires
-permission to manage these cluster-scoped resources. Set `rbac.create=false`
+permission to manage these cluster-scoped resources. Set `rbac.namespaces` to grant ConfigMap and pod reads only in listed
+namespaces; DigitalFortressSite discovery stays cluster-wide, and sites
+elsewhere that use `contentRef` or `podSelector` fail the catalog. Set
+`rbac.create=false`
 only when equivalent permissions are provided externally; update externally
 managed RBAC with the `list` and `watch` verbs before upgrading to a watching
 release, because missing permissions fail the catalog.
@@ -127,12 +130,47 @@ and upgrade CRD, RBAC, and app together. Legacy references fail explicitly,
 including on stored resources, until migrated. Other undeclared selector fields
 follow Kubernetes schema pruning; runtime validation rejects unsupported fields.
 
+## Operator values
+
+| Value | Default | Purpose |
+|---|---|---|
+| `crds.install` | `true` | Install and upgrade the CRD; set `false` when it is managed externally |
+| `oidc.nativeClientId`, `oidc.nativeScopes`, `oidc.apiAudience` | `""` | Native sign-in settings; empty keeps application defaults |
+| `extraEnv`, `extraVolumes`, `extraVolumeMounts` | `[]` | Appended verbatim, for example for `SITE_PATH` and root catalog metadata |
+| `podLabels`, `podAnnotations` | `{}` | Added to the pod; the `app` selector label cannot be overridden |
+| `resources` | `{}` | Container requests and limits |
+| `livenessProbe`, `readinessProbe`, `startupProbe` | `{}` | Container probes; none by default because production exposes no health endpoint |
+| `imagePullSecrets` | `[]` | Pull secrets for private registries |
+| `rbac.configMaps`, `rbac.pods` | `true` | Grant reads for `contentRef` and `podSelector`; disable only when unused |
+| `rbac.namespaces` | `[]` | Grant ConfigMap and pod reads only in these namespaces through Roles |
+
+For example, to probe the port and serve a root catalog manifest:
+
+```yaml
+readinessProbe:
+  tcpSocket:
+    port: 8080
+extraEnv:
+  - name: SITE_PATH
+    value: /sites
+extraVolumes:
+  - name: sites
+    configMap:
+      name: digital-fortress-root
+      items:
+        - { key: root.json, path: manifest.json }
+extraVolumeMounts:
+  - { name: sites, mountPath: /sites, readOnly: true }
+```
+
 ## CRD lifecycle
 
-The CRD is managed by this Helm release. Uninstalling the release removes the
-CRD and every DigitalFortressSite resource in every namespace. The chart has no values
-for `SITE_PATH`, probes, or disabling the Kubernetes provider, and it cannot
-skip the CRD; see the [deployment guide](../docs/deployment.md).
+The chart installs and upgrades the CRD, annotated
+`helm.sh/resource-policy: keep`, so `helm uninstall` leaves the CRD and every
+DigitalFortressSite resource in place. Deleting the CRD by other means still
+deletes every site. Set `crds.install=false` to manage the CRD outside this
+release, including when reinstalling over a kept CRD. The chart cannot disable
+the Kubernetes provider; see the [deployment guide](../docs/deployment.md).
 
 ## OCI packaging
 
@@ -150,8 +188,8 @@ Authenticate Helm to GHCR to install a private chart:
 helm install digital-fortress oci://ghcr.io/twsouthwick/charts/digital-fortress --version <version> -n default -f values.production.yaml
 ```
 
-For a private image, configure registry pull credentials for the Kubernetes
-service account or namespace before installing. Override `image.repository`
+For a private image, create a registry pull secret and list it in
+`imagePullSecrets`. Override `image.repository`
 and `image.tag` when using a fork or a specific image version.
 
 To package and publish a chart manually:
