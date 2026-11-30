@@ -78,7 +78,7 @@ remains pending.
 - `DigitalFortress.AppHost/Authelia/configuration.yml` — `digital-fortress-native` redirect URIs
 - `DigitalFortress.Client/vite.config.ts`
 - `DigitalFortress.Client/src-tauri/`
-- `DigitalFortress.Client/src-tauri/icon-source/` — castle mark SVG sources for `tauri icon`
+- `DigitalFortress.Client/src-tauri/icon-source/` — concentric-walls mark SVG sources (also copied to `DigitalFortress.Web/wwwroot/icon.svg`) for `tauri icon`
 - `DigitalFortress.Client/src-tauri/icons/` — generated desktop and Android launcher icons
 - `DigitalFortress.Client/tests/adapters/`
 - `.github/workflows/build.yaml`

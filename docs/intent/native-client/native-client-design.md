@@ -106,11 +106,17 @@ Fortress naming above are unchanged.
   off-white surfaces. One amber accent marks primary actions, focus, and the
   brand. Body text and controls meet WCAG AA contrast in both themes. There
   are no decorative gradients, glows, or blurred backdrops.
-- **Mark and app icon.** One flat castle mark (a crenellated tower with an
-  arched gate in the accent color) is the in-app brand and the packaged app
-  icon on Linux, Windows, and Android. One checked-in SVG is the source for
-  every bundled icon size, which replaces the default Tauri icon. Onboarding
-  uses a simple flat illustration built from the same shapes.
+- **Mark and app icon.** **[owner-selected 2026-11-30]** One abstract
+  "concentric walls" mark replaces the 2026-11-29 castle mark. It is a
+  rounded paper tile (`#f6f1e9`) containing a solid charcoal (`#25211c`)
+  outer wall with a gate gap at the bottom center, a solid charcoal keep, and
+  a red (`#e0533f`) core. It uses solid fills at every size and the same
+  paper tile in light and dark themes. It is the in-app brand and the
+  packaged app icon on Linux, Windows, and Android. One checked-in SVG
+  (`src-tauri/icon-source/app-icon.svg`) is the source for every bundled icon
+  size and for the web service's icons (UX-014). Onboarding keeps its sky,
+  hill, cloud, and spark scene but shows the mark's walls, keep, and core in
+  place of the castle.
 - **Copy.** Headings and helper text are short and friendly. There are no
   all-caps eyebrows or slogans. The `Add your Digital Fortress` heading and
   the safety explanations stay: a reachable endpoint is not a verified
@@ -606,7 +612,7 @@ while the embedded view is active.
 | Embedded site session | Separate remote webview; its own Authelia login and cookie session; only the current site and configured issuer origins may navigate; no Digital Fortress tokens or Tauri IPC. **[owner-approved 2026-11-29]** | Copying the system-browser cookie; injecting the Digital Fortress API token; opening all sites without navigation controls. | Browser cookie stores are not shared; the API token is audience-bound to Digital Fortress; per-site origin limits and no IPC keep remote content outside the native command boundary. |
 | Home-network presentation | **[owner-approved; issue #53]** Hide internal sites unless an assigned local interface matches the configured or default CIDRs. | Disable internal sites; check only the Digital Fortress route. | Uses the digital fortress's visibility hint without treating a private address as proof of trust. |
 | Manual Digital Fortress URL check | Rust host optionally resolves an externally supplied well-known document, then probes `/api/manifest` without credentials or redirects; the confirmed origin is saved untrusted. **[issues #15 and #16]** | Probe from the WebView; follow redirects; save on entry. | Keeps the network policy out of the WebView CSP, avoids leaking requests to redirect targets, and preserves confirmation and no-trust criteria. |
-| Visual identity | System light/dark theme, a single amber accent, a castle mark shared with the app icon, and category colors assigned by display order. **[owner-selected 2026-11-29]** | Keep the dark blue-violet digital fortress motif; dark only; leave the default Tauri icon. | Gives the client a distinct, polished identity that matches the installed icon, and makes categories easy to tell apart. |
+| Visual identity | System light/dark theme, a single amber accent, an abstract concentric-walls mark (paper tile, solid charcoal walls, red core) shared with the app icon and web service, and category colors assigned by display order. **[owner-selected 2026-11-29; mark 2026-11-30]** | Keep the dark blue-violet digital fortress motif; dark only; leave the default Tauri icon. | Gives the client a distinct, polished identity that matches the installed icon, and makes categories easy to tell apart. |
 | Website version source | `Digital-Fortress-Version` header on the existing manifest probe; startup re-probes the saved origin. **[owner-selected 2026-11-28]** | Anonymous `/api/version` endpoint; field in the well-known document. | No extra request during a check; works without a well-known document. |
 | UI verification | Shared Node E2E assertions use platform adapters. **[inferred]** | Separate assertions for each platform. | `DigitalFortress.Client/tests/client.test.js` shares assertions and adapters. |
 

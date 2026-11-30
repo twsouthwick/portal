@@ -188,7 +188,7 @@ authenticated `GET /api/manifest` endpoint to display the authorized site list.
 client does not read site files or Kubernetes resources directly. The
 client's Tauri frontend output is `DigitalFortress.Client/dist`, separate from
 `DigitalFortress.Web/wwwroot/dist`. The native app uses the Digital Fortress
-name and castle icons.
+name and concentric-walls mark.
 
 ### Embedded site navigation
 
@@ -217,12 +217,23 @@ These Android unit tests exercise frame controls, Back dispatch, cookie
 retention, and narrow layout through Robolectric; they do not replace testing
 embedded browsing and gestures on a device.
 
-The UI follows the system light/dark setting, and its castle mark doubles as
-the app icon. To change the icon, edit `src-tauri/icon-source/*.svg` (keep the
-inline brand SVG in `index.html` in sync) and regenerate with
+The UI follows the system light/dark setting, and its concentric-walls mark
+doubles as the app icon and the web service icon. To change the icon, edit
+`src-tauri/icon-source/*.svg` (keep the inline brand SVG and onboarding art in
+`index.html` in sync) and regenerate with
 `cd DigitalFortress.Client/src-tauri && npx tauri icon icon-source/icon.json`, then
 delete the generated `icons/ios` and `icons/64x64.png`. The Android workflows
 copy `icons/android` into the generated project after `tauri android init`.
+
+Then refresh the web icons in `DigitalFortress.Web/wwwroot` (the tests require
+`icon.svg` to be byte-identical to `app-icon.svg`): copy `app-icon.svg` to
+`icon.svg`, and render the PNGs with ImageMagick, for example
+`magick -background none -density 2400 icon.svg -resize 32x32 PNG32:favicon.png`
+(also `icon-192.png` and `icon-512.png`). For `apple-touch-icon.png` (180) and
+`icon-maskable-512.png`, render a full-bleed copy with `rx="14"` removed; the
+maskable copy also wraps the mark in
+`transform="translate(32 32) scale(.75) translate(-32 -32)"` to stay inside the
+safe zone.
 
 ### Manual Digital Fortress URL onboarding
 
