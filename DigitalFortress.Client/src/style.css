@@ -522,6 +522,39 @@ button:focus-visible {
 
 /* Signed-in experience */
 
+/* @spec CLIENT-071 CLIENT-072 */
+.offline-filter {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  margin-bottom: 1rem;
+}
+
+.offline-filter input {
+  accent-color: var(--accent);
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.site-card[data-available="false"] {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.site-card[data-available="false"] .site-icon {
+  filter: grayscale(1);
+}
+
+.badge-offline {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.secondary-button:disabled {
+  cursor: default;
+  opacity: .55;
+}
+
 [hidden] {
   display: none !important;
 }

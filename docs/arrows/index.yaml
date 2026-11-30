@@ -43,7 +43,8 @@ arrows:
     drift:
       - SITE-027–029 have provider, endpoint, and authorization tests.
       - ZIP-backed CIDR configuration was checked manually but lacks an automated regression.
-      - Live workload reads remain unverified.
+      - SITE-021–026 and SITE-030 have pod-status, offline retention, manifest, ETag, and authorization regressions.
+      - Live pod availability reads remain unverified.
       - SITE-001–004, SITE-006, SITE-008–009 still lack citations.
   digital-fortress-experience:
     status: MAPPED
@@ -59,6 +60,7 @@ arrows:
       - Confirm intended filtering and launch behavior for private and internal sites.
     drift:
       - UX-012/UX-013 are implemented with rendering/event regression and manual footer geometry checks.
+      - UX-014–015 have offline-card, launch-control, filter-persistence, and restoration regressions.
       - Main-layout rendering, browser focus, automated viewport, and device safe-area coverage remain incomplete.
   native-client:
     status: MAPPED
@@ -72,6 +74,7 @@ arrows:
     next:
       - Validate startup bootstrap and CLIENT-063–066 embedded frame history, return navigation, and safe areas on native targets.
       - Retain pending provider, home-network, and visual-identity validation.
+      - Validate CLIENT-070–072 offline presentation and persisted filtering on native targets.
     drift:
       - CLIENT-063–066 have frontend, Rust, and Android Robolectric history/control/layout/safe-area coverage, Linux and Windows/Android Rust compilation, and an Android x86_64 APK build.
       - Native-device frame validation remains pending.
@@ -81,6 +84,7 @@ arrows:
       - CLIENT-054 has Android plugin namespace regression coverage.
       - CLIENT-055–058 (visual identity, castle app icon) have DOM tests and mocked-host screenshots.
       - CLIENT-059–062 have Rust and DOM coverage plus pre-rebase Linux Tauri IPC and Windows and Android network-module cross-compilation.
+      - CLIENT-070–072 have Rust cache and embedded-opening tests, DOM regressions, a production frontend build, and mocked-host browser checks; native-device validation remains pending.
       - Embedded webview behavior, Android cookie clearing, WebView theme/contrast rendering, the Android icon copy step, Windows and Android network detection, authenticated native UI, provider, credential-store, viewport, and device safe-area coverage remain unverified.
   runtime-services:
     status: MAPPED
@@ -110,7 +114,8 @@ arrows:
       - Confirm production scaling and image-pull configuration.
     drift:
       - K8S-002, K8S-003, K8S-007–010 have local chart test coverage.
-      - Hosted chart packaging, live CRD admission, and live cluster behavior remain unverified.
+      - K8S-009 passed CRD admission and 20 dry-run validation cases against a disposable Kubernetes v1.34.2 API server.
+      - Hosted chart packaging and production cluster behavior remain unverified.
   build-delivery:
     status: MAPPED
     parent: null

@@ -14,6 +14,26 @@ crate; it has no manifest client or authentication flow.
 
 ## Shell and Build Configuration
 
+### Offline apps (owner-approved 2026-11-30)
+
+The shared Android, Windows, and Linux UI retains offline apps with muted/grayscale
+cards and visible `Offline` badges. Cards still open details and usage guides;
+Open site, embedded Open in app, and app-protocol launches are disabled while
+offline. Usage-guide links and store destinations remain accessible. The host
+also rejects embedded opening for an offline site in its active manifest.
+
+The DTO/cache preserves additive boolean `isAvailable`, defaulting to true for
+older responses and caches; invalid non-boolean values reject the manifest.
+The existing global stale/offline refresh status is separate from individual
+app availability. No new health probes are added.
+
+A keyboard-operable `Hide offline apps` switch is off initially and remembers
+its choice in WebView-local storage. It filters category counts, membership,
+and cards alongside internal-network visibility. It stays accessible in empty
+states and details; filtering away the current site/category returns to a
+valid navigation destination using existing history/focus handling. Storage
+failures are shown explicitly and do not prevent using the in-memory toggle.
+
 Tauri config defines the window, frontend build/dev commands, content security
 policy, bundle icons, and mobile entry point. Desktop and Android build/test
 automation lives in the GitHub workflows. The shared E2E assertions use

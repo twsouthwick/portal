@@ -133,6 +133,12 @@
               <button id="signout-button" class="chip-button" type="button">Sign out</button>
             </div>
           </header>
+          <!-- @spec CLIENT-072 -->
+          <label class="offline-filter">
+            <input id="hide-offline-apps" type="checkbox" role="switch" />
+            Hide offline apps
+          </label>
+          <p id="offline-filter-status" class="digital-fortress-banner" data-state="warn" role="status" hidden></p>
           <p id="network-status" class="digital-fortress-banner" data-state="warn" role="status" aria-live="polite" hidden></p>
           <div id="site-groups"></div>
           <section id="site-details" class="site-details" aria-labelledby="details-name" hidden></section>

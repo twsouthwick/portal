@@ -3,8 +3,8 @@
 @inject IDialogService DialogService
 @inject ISiteClickTracker ClickTracker
 
-@* @spec UX-009 UX-011 *@
-<div class="subsite-card-wrapper">
+@* @spec UX-009 UX-011 UX-014 *@
+<div class="subsite-card-wrapper @(!Site.IsAvailable ? "offline" : null)" data-available="@Site.IsAvailable.ToString().ToLowerInvariant()">
     <FluentCard Class="subsite-card" Height="100%" Style="@CardStyle" @onclick="HandleCardClick">
         <FluentStack Orientation="Orientation.Vertical" Width="100%" VerticalGap="12" Style="flex: 1;">
             @if (IsDisabledDueToRemote)
@@ -18,6 +18,10 @@
 
             <FluentStack Orientation="Orientation.Vertical" VerticalGap="8" Style="flex: 1;">
                 <FluentText As="TextTag.H3" Size="TextSize.Size400" Weight="TextWeight.Semibold">@Site.Name</FluentText>
+                @if (!Site.IsAvailable)
+                {
+                    <span class="offline-label">Offline</span>
+                }
                 <FluentText Size="TextSize.Size300" Style="color: var(--neutral-foreground-rest);">
                     @Site.Description
                 </FluentText>
@@ -34,7 +38,7 @@
                 </div>
 
                 <div @onclick:stopPropagation="true">
-                    <SiteLinks Site="@Site" IsDisabled="@IsDisabledDueToRemote" />
+                    <SiteLinks Site="@Site" IsDisabled="@IsDisabled" />
                 </div>
             </div>
         </FluentStack>
@@ -49,16 +53,17 @@
     public string? RemoteIp { get; set; } = null!;
 
     private bool IsDisabledDueToRemote => RemoteIp is { } && Site.IsInternal;
+    private bool IsDisabled => !Site.IsAvailable || IsDisabledDueToRemote;
 
     private bool HasHttpUrl => !string.IsNullOrEmpty(Site.Url);
 
     private bool HasAppsOrUrl => Site.Apps.Count > 0 || HasHttpUrl;
 
-    private string CardStyle => HasAppsOrUrl && !IsDisabledDueToRemote ? "cursor: pointer;" : "";
+    private string CardStyle => HasAppsOrUrl && !IsDisabled ? "cursor: pointer;" : "";
 
     private async Task HandleCardClick()
     {
-        if (IsDisabledDueToRemote || !HasAppsOrUrl)
+        if (IsDisabled || !HasAppsOrUrl)
         {
             return;
         }

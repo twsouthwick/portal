@@ -1,4 +1,5 @@
 @using DigitalFortress.Web.Services
+@inject ILocalStorageProvider Storage
 
 <div style="margin-bottom: 1.5rem;">
     <FluentTextInput @bind-Value="searchQuery"
@@ -10,12 +11,40 @@
             <FluentIcon Value="@(new Icons.Regular.Size20.Search())" />
         </StartTemplate>
     </FluentTextInput>
+    @* @spec UX-015 *@
+    <FluentSwitch Value="@hideOffline" ValueChanged="@OnHideOfflineChanged">
+        Hide offline apps
+    </FluentSwitch>
 </div>
 
 @ChildContent?.Invoke(FilteredSites)
 
 @code {
     private string searchQuery = string.Empty;
+    private const string HideOfflineStorageKey = "hideOfflineApps";
+    private bool hideOffline;
+    private bool preferenceChanged;
+
+    // @spec UX-015
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            var saved = await Storage.GetItemAsync<bool>(HideOfflineStorageKey);
+            if (!preferenceChanged)
+            {
+                hideOffline = saved;
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task OnHideOfflineChanged(bool value)
+    {
+        preferenceChanged = true;
+        hideOffline = value;
+        await Storage.SetItemAsync(HideOfflineStorageKey, value);
+    }
 
     [Parameter]
     public IEnumerable<SiteInfo> Sites { get; set; } = [];
@@ -30,15 +59,14 @@
     {
         get
         {
-            if (!Sites.Any())
-                return [];
+            var sites = hideOffline ? Sites.Where(site => site.IsAvailable) : Sites;
 
             if (string.IsNullOrWhiteSpace(searchQuery))
-                return Sites;
+                return sites;
 
             var query = searchQuery.Trim().ToLowerInvariant();
 
-            return Sites.Where(site =>
+            return sites.Where(site =>
                 site.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                 site.Description.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                 site.Categories.Any(c => c.Contains(query, StringComparison.OrdinalIgnoreCase))

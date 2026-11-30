@@ -32,9 +32,9 @@ export function iconClass(icon) {
   return /^bi-[a-z0-9-]+$/.test(token ?? '') ? `bi ${token}` : 'bi bi-globe';
 }
 
-/** @spec CLIENT-042 */
+/** @spec CLIENT-042 CLIENT-071 */
 export function badges(site) {
-  return [site.isPrivate && 'Private', site.isInternal && 'Internal'].filter(Boolean);
+  return [site.isAvailable === false && 'Offline', site.isPrivate && 'Private', site.isInternal && 'Internal'].filter(Boolean);
 }
 
 function scheme(url) {

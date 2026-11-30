@@ -14,13 +14,15 @@ remains unverified.
 - [ ] **K8S-007** When the chart is rendered without an explicit `image.tag` override, the Deployment shall use the chart's `appVersion` as its image tag. Evidence: `chart/templates/deployment.yaml`, `.github/scripts/release-workflow.test.mjs`.
 - [x] **K8S-008** Where `forwardedHeaders.enabled` is true (the default), the chart shall set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` so that `X-Forwarded-Proto` and `X-Forwarded-For` from the TLS-terminating proxy determine the OIDC callback scheme and client address. Evidence: `chart/templates/deployment.yaml`, `chart/values.yaml`; test: `.github/scripts/release-workflow.test.mjs`.
 
-## Workload References
+## Pod Selectors
 
-Owner-approved requirements. Implementation:
+Owner-approved replacement design (2026-11-30), implemented in:
 `chart/templates/crds/digitalfortresssites.digitalfortress.swick.app.yaml`,
 `chart/templates/rbac.yaml`. Rendered-chart tests:
-`.github/scripts/release-workflow.test.mjs`. Live cluster admission and reads
-remain unverified.
+`.github/scripts/release-workflow.test.mjs`. A disposable Kubernetes v1.34.2
+API server admitted the CRD and passed 20 dry-run resource-validation cases,
+including label boundaries, invalid DNS prefixes, namespace overrides, and
+legacy objects/null. Production cluster pod reads remain unverified.
 
-- [x] **K8S-009** When the CRD is installed, its optional `spec.workloadRef` schema shall require a `kind` of Deployment, StatefulSet, or ReplicaSet and a Kubernetes DNS-subdomain `name`, and shall reject namespace overrides; other undeclared fields follow Kubernetes schema pruning.
-- [x] **K8S-010** When chart RBAC is enabled, its ClusterRole shall additionally grant cluster-wide `get` on `apps` deployments, statefulsets, and replicasets without granting workload list, watch, or write permissions; when RBAC is disabled it shall omit these permissions.
+- [x] **K8S-009** When the CRD is installed, its optional `spec.podSelector` schema shall require a nonempty `matchLabels` map of valid Kubernetes label keys and values, reject namespace overrides and legacy `workloadRef`, and leave other undeclared fields subject to Kubernetes schema pruning.
+- [x] **K8S-010** When chart RBAC is enabled, its ClusterRole shall additionally grant cluster-wide core `pods` `list` permission without pod get, watch, write, or former apps workload permissions; when RBAC is disabled it shall omit these permissions.

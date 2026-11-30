@@ -21,6 +21,21 @@ workflow and local-test coverage; hosted builds and signing remain unverified.
 - [ ] **CLIENT-012** When the check fails, the client shall report distinct TLS, network, timeout, authentication (`401` without a bearer challenge, `403`, or `407`), redirect, and unexpected-response errors. Evidence: `DigitalFortress.Client/src-tauri/onboarding/src/probe.rs`, `DigitalFortress.Client/src/main.js`.
 - [ ] **CLIENT-013** The client shall save an origin only when the user confirms the most recent successfully checked origin; a new check shall supersede earlier checks, and only a current check's successful result may update the pending origin. The client shall store only the origin, revalidate it when loaded, and not present it as trusted or authenticated. Evidence: `DigitalFortress.Client/src-tauri/onboarding/src/pending.rs`, `DigitalFortress.Client/src-tauri/onboarding/src/store.rs`, `DigitalFortress.Client/src-tauri/src/lib.rs`, `DigitalFortress.Client/src/main.js`.
 
+### Offline apps (owner-approved 2026-11-30)
+
+Implemented with Rust manifest/cache and embedded-opening regressions plus
+shared UI DOM tests in
+`DigitalFortress.Client/src-tauri/session/src/manifest.rs`,
+`DigitalFortress.Client/src-tauri/session/src/session.rs`,
+and `DigitalFortress.Client/tests/sites.test.js`. A production-bundle browser
+preview with a mocked host confirmed muted cards, disabled launches, guide
+access, filtering, and preference restoration. Native-device validation
+remains pending, so these requirements remain `[ ]`.
+
+- [ ] **CLIENT-070** When parsing, caching, or restoring a manifest, the native client shall preserve boolean site isAvailable, default it to true when absent for compatibility, reject invalid values, and distinguish individual app availability from stale/offline manifest refresh state.
+- [ ] **CLIENT-071** When displaying an offline site, the shared native UI shall retain a muted/grayscale card with an Offline badge, allow details and usage guides, and disable web, embedded-site, and protocol launches; the host shall reject embedded opening from an offline active-manifest entry.
+- [ ] **CLIENT-072** When browsing a native catalog, the UI shall offer a keyboard-operable Hide offline apps switch, off without a saved preference, remember changes in WebView-local storage with visible storage errors, apply it alongside internal-network filtering to category counts and membership, leave it reachable in empty states, and reconcile details/category navigation when filtering removes the current destination.
+
 ### Authenticated startup and manifest cache (issue #12)
 
 - [ ] **CLIENT-067** While the native frontend loads its saved origin and local session, it shall display a themed bootstrap status reading `Opening your Digital Fortress...` with the existing brand and footer; onboarding and digital fortress controls shall be hidden from the initial HTML until the destination is resolved. Evidence: `DigitalFortress.Client/index.html`, `DigitalFortress.Client/src/style.css`, `DigitalFortress.Client/src/digital-fortress.js`; test: `DigitalFortress.Client/tests/sites.test.js`.

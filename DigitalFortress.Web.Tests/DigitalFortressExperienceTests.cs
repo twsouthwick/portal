@@ -14,6 +14,79 @@ namespace DigitalFortress.Web.Tests;
 
 public sealed class DigitalFortressExperienceTests
 {
+    // @spec UX-014
+    [Fact]
+    public async Task OfflineCard_ShowsStatusAndDisabledLaunchesButKeepsGuide()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddFluentUIComponents();
+        services.AddClientBrowserSession();
+        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
+        services.AddSingleton<NavigationManager, TestNavigationManager>();
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>());
+        var html = await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var result = await renderer.RenderComponentAsync<SiteCard>(ParameterView.FromDictionary(
+                new Dictionary<string, object?>
+                {
+                    [nameof(SiteCard.Site)] = new SiteInfo
+                    {
+                        Id = "offline", Name = "Offline app", IsAvailable = false,
+                        Url = "https://offline.example", UsageInstructions = "Guide",
+                        Apps = [new SiteApp { Name = "Player", Scheme = "player://", StoreId = "id" }]
+                    }
+                }));
+            return result.ToHtmlString();
+        });
+        Assert.Contains("data-available=\"false\"", html);
+        Assert.Contains(">Offline<", html);
+        Assert.True(Regex.Matches(html, "<(?:button|fluent-button)[^>]*disabled").Count == 2, html);
+        Assert.Equal(3, Regex.Matches(html, "<(?:button|fluent-button)\\s").Count);
+        Assert.DoesNotContain("cursor: pointer", html);
+    }
+
+    // @spec UX-015
+    [Fact]
+    public async Task OfflineFilter_DefaultsOffPersistsAndRestoresEmptyCategories()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddFluentUIComponents();
+        services.AddClientBrowserSession();
+        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
+        services.AddSingleton<NavigationManager, TestNavigationManager>();
+        var storage = new PreferenceStorage();
+        services.AddSingleton<ILocalStorageProvider>(storage);
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new CategoryRenderer(provider);
+        var sites = new[] { new SiteInfo { Id = "offline", IsAvailable = false, Categories = ["Tools"] } };
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.ShowSearch(sites);
+            Assert.Contains("Hide offline apps", renderer.Text());
+            Assert.Contains("Tools", renderer.Text());
+            await renderer.HideOffline(true);
+            Assert.DoesNotContain("Tools", renderer.Text());
+            Assert.Contains("Hide offline apps", renderer.Text());
+            Assert.Equal(true, storage.Saved);
+            await renderer.HideOffline(false);
+            Assert.Contains("Tools", renderer.Text());
+            await renderer.HideOffline(true);
+        });
+        await using var restored = new CategoryRenderer(provider);
+        await restored.Dispatcher.InvokeAsync(async () =>
+        {
+            await restored.ShowSearch(sites);
+            Assert.DoesNotContain("Tools", restored.Text());
+            await restored.HideOffline(false);
+            Assert.Contains("Tools", restored.Text());
+        });
+    }
+
     // @spec UX-013
     [Fact]
     public async Task Categories_SelectBackAndFilterPreserveNavigation()
@@ -171,9 +244,11 @@ public sealed class DigitalFortressExperienceTests
     {
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
         {
-            if (identifier == "Blazor._internal.domWrapper.focus")
+            if (identifier is "Blazor._internal.domWrapper.focus" or
+                "Microsoft.FluentUI.Blazor.Utilities.Attributes.observeAttributeChange" or
+                "Microsoft.FluentUI.Blazor.Components.TextInput.attachImmediateEvent")
                 return ValueTask.FromResult(default(TValue)!);
-            throw new NotSupportedException("Rendering must not invoke other JavaScript.");
+            throw new NotSupportedException($"Rendering must not invoke other JavaScript: {identifier}.");
         }
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
@@ -181,6 +256,17 @@ public sealed class DigitalFortressExperienceTests
     }
 
 #pragma warning disable BL0006 // Exercise actual component events without introducing another test framework.
+    private sealed class PreferenceStorage : ILocalStorageProvider
+    {
+        public object? Saved { get; private set; }
+        public Task<T?> GetItemAsync<T>(string key) => Task.FromResult(Saved is T value ? value : default);
+        public Task SetItemAsync<T>(string key, T value) { Saved = value; return Task.CompletedTask; }
+        public Task RemoveItemAsync(string key) => throw new NotSupportedException();
+        public Task ClearAsync() => throw new NotSupportedException();
+        public Task<string[]> GetKeysAsync() => throw new NotSupportedException();
+        public Task<bool> HasKeyAsync(string key) => throw new NotSupportedException();
+    }
+
     private sealed class CategoryRenderer : Renderer
     {
         public CategoryRenderer(IServiceProvider services)
@@ -199,6 +285,29 @@ public sealed class DigitalFortressExperienceTests
             rootId ??= AssignRootComponentId(InstantiateComponent(typeof(SiteCategoryView)));
             return RenderRootComponentAsync(rootId.Value, ParameterView.FromDictionary(
                 new Dictionary<string, object?> { [nameof(SiteCategoryView.Sites)] = sites }));
+        }
+
+        public Task ShowSearch(SiteInfo[] sites)
+        {
+            rootId ??= AssignRootComponentId(InstantiateComponent(typeof(SiteSearchBar)));
+            return RenderRootComponentAsync(rootId.Value, ParameterView.FromDictionary(
+                new Dictionary<string, object?>
+                {
+                    [nameof(SiteSearchBar.Sites)] = sites,
+                    [nameof(SiteSearchBar.ChildContent)] = (RenderFragment<IEnumerable<SiteInfo>>)(filtered => builder =>
+                    {
+                        builder.OpenComponent<SiteCategoryView>(0);
+                        builder.AddAttribute(1, nameof(SiteCategoryView.Sites), filtered);
+                        builder.CloseComponent();
+                    })
+                }));
+        }
+
+        public Task HideOffline(bool value)
+        {
+            var control = Frames(rootId!.Value).Single(frame =>
+                frame.FrameType == RenderTreeFrameType.Component && frame.ComponentType == typeof(FluentSwitch));
+            return ((FluentSwitch)control.Component).ValueChanged.InvokeAsync(value);
         }
 
         private IEnumerable<RenderTreeFrame> Frames(int componentId)

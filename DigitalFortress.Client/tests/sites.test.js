@@ -10,6 +10,7 @@ const site = (id, categories = [], extra = {}) => ({ id, name: id, categories, a
 async function catalogPage(manifest, {
   windowsLineEndings = false, homeNetwork = true, waitForStartup = true,
   commands = {}, startDigitalFortress = true, nativeHost = true,
+  storage = new Map(), storageError = null,
 } = {}) {
   let activeElement;
   const nodes = [];
@@ -29,6 +30,7 @@ async function catalogPage(manifest, {
       replaceChildren(...children) { this.children = []; this.append(...children); },
       focus() { activeElement = this; },
       click() { return this.listeners.click?.({ currentTarget: this }); },
+      change(checked) { this.checked = checked; return this.listeners.change?.({ currentTarget: this }); },
       get textContent() { return this.text ?? this.children.map(child => typeof child === 'string' ? child : child.textContent).join(''); },
       set textContent(value) { this.text = value; this.children = []; },
       querySelectorAll(selector) {
@@ -56,6 +58,7 @@ async function catalogPage(manifest, {
     'signin-panel', 'signin-title', 'signin-origin', 'signin-button', 'change-address', 'sites-panel',
     'manifest-name', 'manifest-description', 'refresh-status', 'refresh-button', 'header-signin',
     'signout-button', 'site-groups', 'site-details', 'network-status', 'bootstrap-view', 'digital-fortress-status',
+    'hide-offline-apps', 'offline-filter-status',
   ];
   const elements = Object.fromEntries(ids.map(id => [id, element()]));
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
@@ -81,6 +84,10 @@ async function catalogPage(manifest, {
   };
   const window = {
     history,
+    localStorage: {
+      getItem(key) { if (storageError) throw storageError; return storage.get(key) ?? null; },
+      setItem(key, value) { if (storageError) throw storageError; storage.set(key, value); },
+    },
     addEventListener(name, handler) { listeners[name] = handler; },
     setInterval(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, delay }); return id; },
     clearInterval(id) { timers.delete(id); },
@@ -112,6 +119,8 @@ async function catalogPage(manifest, {
   };
   runInNewContext(script, {
     appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine,
+    marked: { parse: markdown => markdown },
+    DOMPurify: { sanitize: html => html },
     URL,
     CSS: { escape: value => value },
     document,
@@ -121,7 +130,7 @@ async function catalogPage(manifest, {
   const startup = startDigitalFortress ? window.digitalFortressApp.showDigitalFortress('https://digital-fortress.example') : undefined;
   if (waitForStartup) await startup;
   return {
-    elements, nodes, calls, startup, showDigitalFortress: window.digitalFortressApp.showDigitalFortress,
+    elements, nodes, calls, startup, storage, showDigitalFortress: window.digitalFortressApp.showDigitalFortress,
     get activeElement() { return activeElement; },
     setManifest(value) { currentManifest = value; },
     setHomeNetwork(value) { homeNetwork = value; },
@@ -140,6 +149,72 @@ async function catalogPage(manifest, {
     },
   };
 }
+
+// @spec CLIENT-071 CLIENT-072
+it('shows muted offline apps by default, keeps guides, and blocks launches', async () => {
+  const page = await catalogPage({ sites: [site('offline', ['Tools'], {
+    isAvailable: false, url: 'https://offline.example', usageInstructions: 'Offline guide',
+    apps: [{ name: 'Player', store: 'google', scheme: 'player://open', storeId: 'https://store.example/player' }],
+  })] });
+  assert.equal(page.elements['hide-offline-apps'].checked, false);
+  const groups = page.elements['site-groups'];
+  assert.match(groups.textContent, /1 site/);
+  groups.querySelectorAll('.category-card')[0].click();
+  const card = groups.querySelectorAll('.site-card')[0];
+  assert.equal(card.dataset.available, 'false');
+  assert.match(card.textContent, /Offline/);
+  card.click();
+  const details = page.elements['site-details'];
+  assert.equal(details.hidden, false);
+  assert.match(details.textContent, /Offline/);
+  assert.match(details.querySelectorAll('.instructions')[0].innerHTML, /Offline guide/);
+  for (const selector of ['.details-open', '.details-open-in-app']) {
+    const button = details.querySelectorAll(selector)[0];
+    assert.ok(Object.hasOwn(button.attributes, 'disabled'));
+    await button.click();
+  }
+  const openApp = details.querySelectorAll('.chip-button').find(button => button.textContent === 'Open');
+  assert.ok(Object.hasOwn(openApp.attributes, 'disabled'));
+  await openApp.click();
+  assert.equal(page.calls.some(call => call.command === 'open_external' || call.command === 'open_site_in_app'), false);
+});
+
+// @spec CLIENT-070 CLIENT-072
+it('persists hide-offline choice, updates categories, and restores an all-offline catalog', async () => {
+  const manifest = { sites: [
+    site('offline', ['Offline category'], { isAvailable: false }),
+    site('old-server', ['Online category']),
+  ] };
+  const page = await catalogPage(manifest);
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  groups.querySelectorAll('.site-card')[0].click();
+  await page.elements['hide-offline-apps'].change(true);
+  assert.equal(page.elements['site-details'].hidden, true);
+  assert.doesNotMatch(groups.textContent, /Offline category/);
+  assert.match(groups.textContent, /Online category/);
+  const restored = await catalogPage(manifest, { storage: page.storage });
+  assert.equal(restored.elements['hide-offline-apps'].checked, true);
+  assert.doesNotMatch(restored.elements['site-groups'].textContent, /Offline category/);
+
+  page.setManifest({ sites: [manifest.sites[0]] });
+  await page.elements['refresh-button'].click();
+  assert.equal(page.elements['hide-offline-apps'].hidden, false);
+  assert.equal(groups.querySelectorAll('.category-card').length, 0);
+  await page.elements['hide-offline-apps'].change(false);
+  assert.match(groups.textContent, /Offline category/);
+});
+
+// @spec CLIENT-072
+it('reports preference storage failures without breaking in-memory filtering', async () => {
+  const page = await catalogPage({ sites: [site('offline', ['Tools'], { isAvailable: false })] }, {
+    storageError: new Error('Storage unavailable'),
+  });
+  assert.match(page.elements['offline-filter-status'].textContent, /Storage unavailable/);
+  await page.elements['hide-offline-apps'].change(true);
+  assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 0);
+  assert.match(page.elements['offline-filter-status'].textContent, /Storage unavailable/);
+});
 
 // @spec CLIENT-067 CLIENT-068
 it('shows only bootstrap until the saved origin and session resolve, then displays cached sites without a network wait', async () => {
