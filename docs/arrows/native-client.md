@@ -112,13 +112,16 @@ identity-provider origins. The separate webview,
 system-browser isolation, cookie clearing, and Android plugin still need
 platform-level validation; the segment remains `MAPPED`.
 
-The native-build repair reproduced the insecure-origin `String`/`&str`
-compilation error, then passed all four `portalclient` library unit tests and
-`cargo build --locked -p portalclient --lib` in an isolated Linux container
-with DBus, GTK, and WebKitGTK development libraries. Android compilation remains
-unverified: the local check lacks the `x86_64-linux-android` Rust target, and
-the Android SDK/NDK are not configured. These Linux checks do not validate
-embedded webview behavior or Android cookie clearing.
+The native-build repair fixed the insecure-origin `String`/`&str` compilation
+error that failed every Linux, Windows, and Android CI build after the embedded
+change merged, and scoped platform-only helpers so Android builds without
+warnings. In isolated containers, `cargo test --locked -p portalclient
+-p portal-onboarding -p portal-session` and debug and release `portalclient`
+builds passed on Linux with DBus, GTK, and WebKitGTK development libraries, and
+`cargo build --locked --package portalclient --target x86_64-linux-android
+--features tauri/custom-protocol --lib` passed with NDK 27.3.13750724. Windows
+compilation relies on CI. These checks do not validate embedded webview
+behavior or Android cookie clearing.
 
 ## Key Findings
 

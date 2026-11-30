@@ -1,5 +1,4 @@
 use std::net::IpAddr;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use portal_session::{ExternalKind, SessionManager, SessionView, validate_external};
@@ -32,6 +31,7 @@ impl NavigationPolicy {
         })
     }
 
+    #[cfg(not(target_os = "android"))]
     fn cleanup() -> Self {
         Self {
             site_origin: String::new(),
@@ -74,7 +74,8 @@ pub struct EmbeddedViewState {
     lifecycle: Arc<tokio::sync::Mutex<()>>,
 }
 
-fn profile_directory(app: &AppHandle) -> Result<PathBuf, String> {
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn profile_directory(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     let directory = app
         .path()
         .app_data_dir()
