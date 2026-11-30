@@ -53,6 +53,9 @@ duplicate submissions, save errors, cancellation, retry, and catalog display.
 The frontend production build passes; browser geometry at 320 and 800 CSS
 pixels shows no horizontal overflow and keeps the version footer visible.
 Real-provider and native-device validation remain pending.
+The desktop WebDriver adapter now checks visible buttons as well as paragraphs
+for text queries; a regression covers the Connect assertion that failed on
+both Windows CI architectures. A new hosted CI run remains pending.
 
 ### HLD
 - `docs/high-level-design.md` — Approach and System Design
@@ -65,6 +68,7 @@ Real-provider and native-device validation remain pending.
 
 ### Tests
 - `DigitalFortress.Client/tests/client.test.js`
+- `DigitalFortress.Client/tests/desktop-tauri.test.js`
 - `DigitalFortress.Client/tests/footer-layout.js`
 - `DigitalFortress.Client/tests/onboarding.test.js`
 - `DigitalFortress.Client/tests/sites.test.js`

@@ -76,6 +76,7 @@ arrows:
       - Validate startup bootstrap and CLIENT-063–066 embedded frame history, return navigation, and safe areas on native targets.
       - Retain pending provider, home-network, and visual-identity validation.
     drift:
+      - CLIENT-003 desktop WebDriver text lookup includes buttons, with a regression for the Connect smoke assertion; Windows and Linux CI verification remains pending.
       - CLIENT-071–073 have DOM regression coverage and a production frontend build; browser geometry at 320 and 800 CSS pixels passes, while real-provider and native-device validation remain pending.
       - CLIENT-070's dedicated Android activity has Robolectric regression coverage, a release library build, an Android Rust host check, and shared frontend coverage; full-APK and device lifecycle validation remain pending.
       - CLIENT-063–066 have frontend, Rust, and Android Robolectric history/control/layout/safe-area coverage, Linux and Windows/Android Rust compilation, and an Android x86_64 APK build.
