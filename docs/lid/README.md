@@ -23,28 +23,30 @@ The project instructions follow [Linked-Intent Development](https://github.com/j
 - For opencode, load those upstream plugin directories through its `skills.paths` setting as described in the setup guide. Other agents that natively read `AGENTS.md` need no additional adapter.
 - Copilot has no direct `/map-codebase` command. Follow the manual, approval-gated mapping phases in [`workflow.md`](workflow.md). Do not claim automatic plugin behavior in Copilot.
 
-## Map status
+## Work tracking
 
-The delegated brownfield sweep has been followed by an agent-selected
-behavior-oriented medium slicing with seven leaf segments. The owner authorized
-the agent to make the best choices and document assumptions; the exact
-boundaries and inferred design decisions are therefore recorded as provisional
-for later reconciliation. The maps are `MAPPED`, not `AUDITED` or `OK`.
+Planned work, progress, blockers, and verification gaps live in GitHub Issues
+(Epic → Feature → User Story/Task sub-issues, "blocked by" links, and the
+[project board](https://github.com/users/twsouthwick/projects/1)). LID
+documents hold durable intent only: designs, EARS requirements, and arrow
+navigation pages. See [`workflow.md`](workflow.md#work-tracking).
+
+## Map layout
+
+The repository is mapped into seven behavior-oriented leaf segments. The
+boundaries were agent-selected and remain provisional.
 
 Start at [`docs/arrows/index.yaml`](../arrows/index.yaml), then follow the
 segment documents under `docs/arrows/` to their designs and EARS specifications
 under `docs/intent/`. [`docs/arrows/README.md`](../arrows/README.md) records
-the selected lens/granularity and alternatives. Existing discrepancies are
-listed there and in the relevant LLDs for later resolution.
+the selected lens/granularity and alternatives.
 
-## Maintaining maps for a future change
+## Making a change
 
 For a representative change to Kubernetes-backed site content:
 
-1. Start at `docs/arrows/index.yaml` and follow the segment reference for the behavior. Read the linked LLD, EARS file, tests, and implementation.
-2. Check that the intended change is consistent with the HLD and the segment's current design. Update the design and EARS requirement first, then inspect and approve them.
+1. Start from the issue. Use `docs/arrows/index.yaml` to find the owning segment, then read the linked LLD, EARS file, tests, and implementation.
+2. If the intended behavior changes, update the design and EARS requirement first, then inspect and approve them.
 3. Add a test that cites the requirement ID with `@spec` and verify the test fails for the expected reason before changing implementation.
 4. Implement the behavior with a matching `@spec` annotation at its owning entry point. Run the existing targeted tests and the repository's applicable build checks.
-5. Update the segment's arrow references, spec coverage, and index status. Check that every link resolves, every cited ID exists, and no new behavior is left without a specification or test. If the change crosses a segment boundary, stop for the owner's decision before cascading into that segment.
-
-These are maintenance instructions, not a claim that Digital Fortress already has a Kubernetes content segment or coverage map; the approved breakdown will establish those names and relationships.
+5. Update arrow references only if files or spec ranges moved. Record leftover verification work in an issue. If the change crosses a segment boundary, stop for the owner's decision before cascading into that segment.

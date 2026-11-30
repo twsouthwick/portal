@@ -1,6 +1,6 @@
 ---
 name: arrow-maintenance
-description: Use when orienting through Digital Fortress's docs/arrows maps, auditing spec-to-test/code coherence, updating map references or status, or restructuring mapped segments.
+description: Use when orienting through Digital Fortress's docs/arrows maps, auditing spec-to-test/code coherence, updating map references, filing audit findings as issues, or restructuring mapped segments.
 ---
 
 # Digital Fortress Arrow Maintenance
@@ -11,9 +11,11 @@ does not provide its `/arrow-maintenance` command or automated phase gates.
 
 ## Orientation
 
-1. Always begin with `docs/arrows/index.yaml`; its segment state is authoritative.
+1. Begin with `docs/arrows/index.yaml` to find the segment; it is static
+   navigation (taxonomy, parent, detail) only.
 2. Open only the relevant segment document, then follow its HLD, LLD, EARS,
-   tests, and code references.
+   tests, and code references. Its Work Tracking section links the Feature
+   issue that holds status and open gaps.
 3. Read `docs/arrows/README.md` for the selected segmentation and known
    discrepancies. Treat provisional design decisions as unresolved.
 
@@ -22,23 +24,19 @@ does not provide its `/arrow-maintenance` command or automated phase gates.
 When asked to audit the maps, check every segment and report:
 
 - Broken index, detail, HLD, LLD, EARS, test, and code references.
-- EARS IDs that are missing, duplicated, absent from the arrow coverage table,
-  or not cited by tests/code where applicable.
+- EARS IDs that are missing, duplicated, absent from the arrow Spec Coverage
+  table, or not cited by tests/code where applicable.
 - Implementation or test changes that indicate drift from the mapped EARS.
 - Relevant source/test/code artifacts not referenced by any arrow document.
 - Normative requirements embedded in a design document instead of its
   sibling EARS file.
-- Current `status`, `next`, and `drift` fields compared with the evidence.
 
-The current maps are `MAPPED`; no code or test files yet contain `@spec`
-citations. Report this as missing traceability, not as passing citation
-coverage. Do not advance a segment to `AUDITED` or `OK` until its EARS have
-actually been checked against implementation and tests.
-
-Apply only mechanically clear corrections to links and derived coverage.
-Refresh `audited` and `audited_sha` only after a real audit. Surface behavior
-choices, mismatches, and uncertain segment assignments for owner direction;
-do not silently rewrite intent or hide discrepancies.
+Apply only mechanically clear corrections to links and spec ranges. File each
+remaining finding as a GitHub issue (Task or Bug) under the segment's Feature,
+with "blocked by" links where real; do not write status, audit dates, or
+findings into `docs/`. Surface behavior choices, mismatches, and uncertain
+segment assignments for owner direction; do not silently rewrite intent or
+hide discrepancies.
 
 ## Segment lifecycle
 
