@@ -130,3 +130,4 @@ arrows:
       - Change-aware selection and aggregate gates (DELIVERY-023–028) are locally tested only.
       - Local tests cover versioned prereleases, immutable reruns, collisions, release presentation, and Android signing imports.
       - Hosted versioned publication, GHCR, and signing details remain unverified.
+      - Android emulator resilience (DELIVERY-029–030) and native artifact discovery (DELIVERY-031) are locally tested only.

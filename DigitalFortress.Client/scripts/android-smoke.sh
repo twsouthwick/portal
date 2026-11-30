@@ -31,6 +31,22 @@ diagnostics() {
 }
 trap diagnostics EXIT
 
+# @spec DELIVERY-029
+wait_for_device() {
+  local state
+  for ((second = 0; second < 120; second += 2)); do
+    state=$(timeout 10 adb get-state 2>/dev/null | tr -d '\r' || true)
+    if [[ $state == device ]] &&
+      [[ $(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true) == 1 ]]; then
+      return 0
+    fi
+    [[ $state == device ]] || timeout 10 adb reconnect offline > /dev/null 2>&1 || true
+    sleep 2
+  done
+  echo "Android device was not ready within 120 seconds" >&2
+  return 1
+}
+
 install_apk() {
   echo "::group::Install Android APK"
   mapfile -t apks < <(find "$apk_dir" -type f -name '*.apk')
@@ -92,6 +108,7 @@ ui_test() {
   echo "::endgroup::"
 }
 
+wait_for_device
 case "$stage" in
   install) install_apk ;;
   smoke) smoke_test ;;
