@@ -2,11 +2,11 @@
 
 Application startup, Aspire development topology, and shared runtime defaults.
 
-## Status
+## Work Tracking
 
-**MAPPED** — first reconstructed 2026-11-27. Six EARS requirements capture
-configured local runtime behavior; production key persistence and health policy
-remain open.
+Status, next steps, and verification gaps are tracked in GitHub Issues under
+[#110](https://github.com/twsouthwick/portal/issues/110). This page is
+navigation only; update it when references or spec ranges change.
 
 ## References
 
@@ -44,13 +44,9 @@ configuration.
 
 ## Spec Coverage
 
-| Category | Spec IDs | Implemented | Deferred | Gaps |
-|---|---|---:|---:|---:|
-| AppHost, defaults, health, SDK, key storage | RUNTIME-001, RUNTIME-002, RUNTIME-003, RUNTIME-004, RUNTIME-005, RUNTIME-006 | 6 | 0 | No automated AppHost topology coverage |
-
-**Traceability:** AppHost entry points cite RUNTIME-001 and RUNTIME-002; the
-running topology was verified manually. No automated test cites those IDs.
-Other runtime requirements lack citations.
+| Category | Spec IDs |
+|---|---|
+| AppHost, defaults, health, SDK, key storage | RUNTIME-001, RUNTIME-002, RUNTIME-003, RUNTIME-004, RUNTIME-005, RUNTIME-006 |
 
 ## Key Findings
 
@@ -61,16 +57,3 @@ Other runtime requirements lack citations.
 3. Data-protection keys currently use a temporary-directory path
    (`DigitalFortress.Web/Program.cs:82-87`); restart and multi-replica intent is
    unresolved.
-
-## Work Required
-
-### Must Fix
-1. No confirmed implementation defect is asserted by this mapping.
-
-### Should Fix
-1. Reconcile `AGENTS.md` .NET 10 guidance with the pinned .NET 11 SDK and
-   project targets.
-2. Confirm key persistence and production health endpoint requirements.
-
-### Nice to Have
-1. Add dedicated tests for AppHost topology and shared-default endpoint policy.

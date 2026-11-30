@@ -3,16 +3,11 @@
 Interactive site discovery, browser-aware presentation, usage guidance, and
 launch behavior in the web Digital Fortress.
 
-## Status
+## Work Tracking
 
-**MAPPED** — first reconstructed 2026-11-27. Twenty EARS requirements describe
-current UI behavior, including the version footer (UX-012); several have no direct component or browser tests.
-The owner approved category-first browsing and always-visible footers on
-2026-11-28; updated UX-012 and new UX-013 are implemented.
-The owner approved live catalog presentation on 2026-11-30; UX-018–021 are
-implemented in `SiteProvider.razor` and `UsageModal.razor` with renderer tests.
-Owner-approved offline cards and the persisted, default-off Hide offline apps
-switch (UX-015–016) are implemented with rendering and event regressions.
+Status, next steps, and verification gaps are tracked in GitHub Issues under
+[#108](https://github.com/twsouthwick/portal/issues/108). This page is
+navigation only; update it when references or spec ranges change.
 
 ## References
 
@@ -55,39 +50,15 @@ abstraction; TypeScript launch, detection, and storage modules.
 
 ## Spec Coverage
 
-| Category | Spec IDs | Implemented | Deferred | Gaps |
-|---|---|---:|---:|---:|
-| Discovery, browser filtering, launch, usage | UX-001, UX-002, UX-003, UX-004, UX-005, UX-006, UX-007, UX-008 | 8 | 0 | 0 known implementation gaps |
-| Card layout, header sizing, typography | UX-009, UX-010, UX-011 | 3 | 0 | Automated computed-layout and viewport coverage missing |
-| Version footer | UX-012 | 1 | 0 | Browser geometry checked; main-layout rendering, automated viewport, and device safe-area coverage remain missing |
-| Brand mark and icons | UX-014 | 1 | 0 | Component render and HTTP asset tests (link tags, SVG identity with client source, PNG sizes, manifest); main-layout header mark and device home-screen rendering not verified |
-| Category-first navigation | UX-013 | 1 | 0 | Rendering and event regressions cover categories, counts, selection/Back, and filtered membership; actual browser focus verification remains pending |
-| Live catalog presentation | UX-018, UX-019, UX-020, UX-021 | 4 | 0 | Renderer tests cover live update, role reapplication, navigation retention, unavailable/recovery states, and closing open usage dialogs; real browser circuits unverified |
-| Offline cards and persisted filtering | UX-015, UX-016 | 2 | 0 | Rendering and event regressions and local browser layout checks pass; physical keyboard focus remains unverified |
-
-**Traceability:** Layout entry points cite UX-009–011; the component rendering
-test cites UX-009 and UX-011. `VersionFooter.razor` and
-`DigitalFortressVersion.cs` cite UX-012; tests cover the signed-out layout, while the
-main-layout footer is not rendered by a test. UX-013 is cited by the layout,
-view selector, category component, and rendering/event tests. UX-014 is
-cited by `App.razor`, `MainLayout.razor`, `BrandMark.razor`, and
-`DigitalFortressExperienceTests.cs`.
-UX-001–008 still lack direct UI test citations.
-Site-card, usage-modal, and search entry points and rendering/event regressions
-cite UX-015–016.
-Computed layout was checked using a temporary browser preview, not automated
-viewport tests; the segment has not been audited.
-
-For UX-016, a temporary local host using sample sites and test authentication
-showed the actual web component at desktop and 320 CSS-pixel widths without
-horizontal overflow. Browser checks exercised filtering, local storage, switch
-thumb positions, and simulated Space-key events. Physical keyboard focus remains
-unverified, so UX-016 remains `[ ]`.
-
-The always-visible footer was checked at 320×640 and 800×600 using the actual
-signed-out page and the main shell's scoped CSS with synthetic long content,
-including a wrapped 64-character version. These are manual browser checks,
-not persisted viewport automation or native safe-area verification.
+| Category | Spec IDs |
+|---|---|
+| Discovery, browser filtering, launch, usage | UX-001, UX-002, UX-003, UX-004, UX-005, UX-006, UX-007, UX-008 |
+| Card layout, header sizing, typography | UX-009, UX-010, UX-011 |
+| Version footer | UX-012 |
+| Brand mark and icons | UX-014 |
+| Category-first navigation | UX-013 |
+| Offline cards and persisted filtering | UX-015, UX-016 |
+| Live catalog presentation | UX-018, UX-019, UX-020, UX-021 |
 
 ## Key Findings
 
@@ -103,16 +74,3 @@ not persisted viewport automation or native safe-area verification.
 5. Offline cards stay visible with muted styling and an Offline label. Launch
    actions are disabled while guides remain available. Hide offline apps is
    applied with search before category/frequency views and remembered locally.
-
-## Work Required
-
-### Must Fix
-1. No confirmed implementation defect is asserted by this mapping.
-
-### Should Fix
-1. Confirm intended private/internal filtering and app-launch fallback policy.
-2. Add component/browser tests and `@spec` annotations as those behaviors are
-   next changed.
-
-### Nice to Have
-1. Verify Markdown content and browser failure behavior with UI-level tests.
