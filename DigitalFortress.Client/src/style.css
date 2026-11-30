@@ -88,50 +88,15 @@ button:focus-visible {
 
 /* Onboarding */
 
+/* @spec CLIENT-073 */
 .onboarding {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
+  width: min(100%, 28rem);
   min-height: 100%;
-  gap: clamp(2rem, 5vw, 4.5rem);
+  margin: 0 auto;
   padding: 2rem 0;
 }
-
-.intro {
-  min-width: 0;
-}
-
-.intro-title {
-  margin: 0 0 .85rem;
-  font-size: clamp(2.2rem, 4.4vw, 3.3rem);
-  font-weight: 800;
-  letter-spacing: -.04em;
-  line-height: 1.08;
-  text-wrap: balance;
-}
-
-.intro-description {
-  max-width: 24rem;
-  margin: 0;
-  color: var(--muted);
-  font-size: 1rem;
-  line-height: 1.6;
-}
-
-.digital-fortress-art {
-  display: block;
-  width: min(100%, 340px);
-  height: auto;
-  margin-top: 1.5rem;
-}
-
-.art-sky { fill: var(--art-sky); }
-.art-hill { fill: var(--art-hill); }
-.art-cloud { fill: var(--art-cloud); }
-.art-spark { fill: var(--accent); }
-.art-tile { fill: #f6f1e9; }
-.art-wall { fill: #25211c; }
-.art-core { fill: #e0533f; }
 
 .connection-card,
 .details-card {
@@ -217,8 +182,7 @@ button:focus-visible {
 }
 
 .primary-button,
-.secondary-button,
-.save-button {
+.secondary-button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -243,21 +207,18 @@ button:focus-visible {
   background: var(--accent-hover);
 }
 
-.secondary-button,
-.save-button {
+.secondary-button {
   border: 1px solid var(--border-strong);
   color: var(--text);
   background: var(--surface-2);
 }
 
-.secondary-button:hover,
-.save-button:hover {
+.secondary-button:hover {
   border-color: var(--focus);
 }
 
 .primary-button:active,
-.secondary-button:active,
-.save-button:active {
+.secondary-button:active {
   transform: translateY(1px);
 }
 
@@ -315,63 +276,7 @@ button:focus-visible {
   background: var(--error-bg);
 }
 
-.confirmation,
-.saved-address {
-  margin: .85rem 0 0;
-  padding: 1rem;
-  border: 1px solid var(--border);
-  border-radius: .5rem;
-  background: var(--surface-2);
-  color: var(--muted);
-  font-size: .85rem;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.confirmation p {
-  margin: 0;
-}
-
-.confirmation .confirmation-title {
-  margin-bottom: .3rem;
-  color: var(--text);
-  font-weight: 700;
-}
-
-.save-button {
-  min-height: 2.75rem;
-  margin-top: .85rem;
-  background: var(--surface);
-}
-
-.notice {
-  display: flex;
-  align-items: flex-start;
-  gap: .7rem;
-  margin-top: 1.5rem;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--border);
-  color: var(--muted);
-  font-size: .8rem;
-  line-height: 1.55;
-}
-
-.notice svg {
-  width: 1.2rem;
-  height: 1.2rem;
-  flex: none;
-  color: var(--accent-text);
-}
-
-.notice p {
-  margin: 0;
-}
-
-.notice strong {
-  color: var(--text);
-}
-
-/* @spec CLIENT-030 CLIENT-032 CLIENT-070 */
+/* @spec CLIENT-030 CLIENT-032 CLIENT-074 */
 .app-footer {
   display: flex;
   flex-shrink: 0;
@@ -408,45 +313,7 @@ button:focus-visible {
   }
 
   .onboarding {
-    display: block;
     padding: 1.5rem 0;
-  }
-
-  .intro {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-  }
-
-  .intro-copy {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .intro-title {
-    margin-bottom: .5rem;
-    font-size: clamp(1.6rem, 7vw, 2.2rem);
-  }
-
-  .intro-description {
-    font-size: .88rem;
-  }
-
-  .digital-fortress-art {
-    width: 112px;
-    flex: 0 0 112px;
-    margin: 0;
-  }
-
-  .connection-card {
-    margin-top: 1.5rem;
-  }
-}
-
-@media (max-width: 400px) {
-  .digital-fortress-art {
-    width: 80px;
-    flex-basis: 80px;
   }
 }
 

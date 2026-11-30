@@ -49,6 +49,23 @@ rename. Full-APK and native-device reproduction and verification remain pending.
 
 ## References
 
+Owner-approved one-action onboarding (2026-11-30, CLIENT-071–073) replaces
+the introduction and separate check/save/sign-in controls with a compact,
+centered Connect form. Connect checks asynchronously, displays and saves the
+resolved origin (including discovery aliases), and automatically starts the
+existing browser sign-in. DOM regressions cover sequencing, stale checks,
+duplicate submissions, save errors, cancellation, retry, and catalog display.
+The frontend production build passes; browser geometry at 320 and 800 CSS
+pixels shows no horizontal overflow and keeps the version footer visible.
+Real-provider and native-device validation remain pending.
+The desktop WebDriver adapter now checks visible buttons as well as paragraphs
+for text queries; a regression covers the Connect assertion that failed on
+both Windows CI architectures. A new hosted CI run remains pending.
+Platform Back during an address check invalidates the attempt; during saving
+and handoff it preserves the address flow. Cross-module regressions cover late
+results, repeated Back, and save failure; Android-device validation remains
+pending.
+
 ### HLD
 - `docs/high-level-design.md` — Approach and System Design
 
@@ -56,10 +73,11 @@ rename. Full-APK and native-device reproduction and verification remain pending.
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 70 specs
+- `docs/intent/native-client/native-client-specs.md` — 74 specs
 
 ### Tests
 - `DigitalFortress.Client/tests/client.test.js`
+- `DigitalFortress.Client/tests/desktop-tauri.test.js`
 - `DigitalFortress.Client/tests/footer-layout.js`
 - `DigitalFortress.Client/tests/onboarding.test.js`
 - `DigitalFortress.Client/tests/sites.test.js`
@@ -127,7 +145,7 @@ smoke scripts.
 | Authenticated startup and manifest cache | CLIENT-014 to CLIENT-022, CLIENT-047 | 10 | 0 | Unit-tested against a mock IdP; Authelia and platform credential stores remain unverified |
 | Optional well-known discovery | CLIENT-023 to CLIENT-026 | 4 | 0 | Native UI flow lacks end-to-end coverage |
 | Onboarding presentation | CLIENT-027 to CLIENT-029 | 3 | 0 | Automated viewport, native UI, and screen-reader verification remain unverified |
-| Version footer | CLIENT-030 to CLIENT-033, CLIENT-070 | 5 | 0 | Browser geometry regression covers alignment; native UI and device safe-area validation remain pending |
+| Version footer | CLIENT-030 to CLIENT-033, CLIENT-074 | 5 | 0 | Browser geometry regression covers alignment; native UI and device safe-area validation remain pending |
 | Sign-in, encrypted cache, and site list | CLIENT-034 to CLIENT-040, CLIENT-042 to CLIENT-046 | 12 | 0 | Real Authelia, Android deep link/keystore, and native UI E2E remain unverified |
 | Category navigation | CLIENT-041, CLIENT-048, CLIENT-049 | 3 | 0 | DOM regression covers drill-down, Back/focus, refresh membership, sign-out reset, and a mocked WebView history for platform back; Android device validation remains pending |
 | Embedded site browsing | CLIENT-050 to CLIENT-054 | 5 | 0 | Host-side resolution, navigation policy, sign-out cleanup, and Android cookie bridge are implemented; Android build rerun, target webview, and device behavior remain unverified |
@@ -136,6 +154,7 @@ smoke scripts.
 | Visual identity | CLIENT-055 to CLIENT-058 | 4 | 0 | Shared theme and Android frame contrast regressions pass; mocked-host dark/light screenshots predate the merge, and native WebView rendering and the CI Android icon copy remain unverified |
 | Home-network presentation | CLIENT-059 to CLIENT-062 | 4 | 0 | Authenticated native UI and Windows/Android network detection remain unverified |
 | Startup bootstrap | CLIENT-067 to CLIENT-069 | 3 | 0 | DOM tests cover delayed restoration, network-independent cached display, destinations, and errors; Android-device startup remains unverified |
+| One-action connection | CLIENT-071 to CLIENT-073 | 3 | 0 | DOM regressions and browser geometry cover the compact form and automatic login handoff; real-provider and native-device validation remain pending |
 
 **Traceability:** Android signing, ABI, versioning, and release workflow tests
 cite the approved EARS IDs. CLIENT-014 to CLIENT-022, CLIENT-034 to CLIENT-039,
@@ -148,7 +167,7 @@ CLIENT-032; UI tests cite CLIENT-030, CLIENT-032, and CLIENT-033; the Tauri comm
 and UI cite the applicable IDs at entry points. CLIENT-027 has been checked at
 320 and 800 CSS pixels in a browser but has no automated viewport test.
 
-CLIENT-070 is cited by the footer stylesheet and the shared native WebView
+CLIENT-074 is cited by the footer stylesheet and the shared native WebView
 regression. That regression has been run in a browser with injected version
 labels, including narrow, missing, and wrapped versions; native-device
 verification remains pending.
@@ -206,8 +225,8 @@ Android launch-theme or device rendering behavior.
    sign-in/cancel, sign-out, validated external opening, and app-version and
    saved-Digital Fortress-version commands
    (`DigitalFortress.Client/src-tauri/src/lib.rs`).
-2. The Digital Fortress onboarding page presents the address check, its
-   outcome, and explicit save confirmation (`DigitalFortress.Client/index.html`,
+2. The Digital Fortress onboarding page presents a compact Connect form,
+   asynchronous checking, and automatic save and browser sign-in (`DigitalFortress.Client/index.html`,
    `DigitalFortress.Client/src/main.js`, `DigitalFortress.Client/src/style.css`).
 3. Without a usable OS credential store, the session falls back to memory
    only and the cache is not persisted (`credential_store()` in

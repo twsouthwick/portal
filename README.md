@@ -45,8 +45,9 @@ emulator, while the ARM64 libraries are inspected but not device-tested.
 
 The desktop binaries are unsigned; Windows needs the WebView2 runtime, and
 Linux needs a compatible desktop and AppImage/FUSE support (or extraction).
-The client can save a Digital Fortress address, sign in, and display the authorized
-site catalog. See the [developer guide](developer.md#ci-and-contribution-checks)
+Enter a Digital Fortress address and select **Connect** to check it, save the
+resolved address, and open browser sign-in automatically. The client then
+displays the authorized site catalog. See the [developer guide](developer.md#ci-and-contribution-checks)
 for release channels, verification, provenance, and signing details.
 
 ## Authentication

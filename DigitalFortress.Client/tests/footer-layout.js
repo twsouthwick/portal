@@ -1,4 +1,4 @@
-// @spec CLIENT-070
+// @spec CLIENT-074
 export function verifyFooterAlignment() {
   const footer = document.querySelector('.app-footer');
   const content = document.querySelector('.app-content');

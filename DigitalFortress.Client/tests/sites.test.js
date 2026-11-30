@@ -9,7 +9,7 @@ const site = (id, categories = [], extra = {}) => ({ id, name: id, categories, a
 
 async function catalogPage(manifest, {
   windowsLineEndings = false, homeNetwork = true, waitForStartup = true,
-  commands = {}, startDigitalFortress = true, nativeHost = true,
+  commands = {}, startDigitalFortress = true, nativeHost = true, withOnboarding = false,
 } = {}) {
   let activeElement;
   const nodes = [];
@@ -56,6 +56,7 @@ async function catalogPage(manifest, {
     'signin-panel', 'signin-title', 'signin-origin', 'signin-button', 'change-address', 'sites-panel',
     'manifest-name', 'manifest-description', 'refresh-status', 'refresh-button', 'header-signin',
     'signout-button', 'site-groups', 'site-details', 'network-status', 'bootstrap-view', 'digital-fortress-status',
+    'digital-fortress-url-form', 'digital-fortress-url', 'digital-fortress-connect', 'app-version', 'website-version',
   ];
   const elements = Object.fromEntries(ids.map(id => [id, element()]));
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
@@ -81,6 +82,7 @@ async function catalogPage(manifest, {
   };
   const window = {
     history,
+    digitalFortressOnboarding: { leave: () => true },
     addEventListener(name, handler) { listeners[name] = handler; },
     setInterval(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, delay }); return id; },
     clearInterval(id) { timers.delete(id); },
@@ -88,6 +90,8 @@ async function catalogPage(manifest, {
     calls.push({ command, args });
     if (Object.hasOwn(commands, command)) return commands[command](args);
     if (command === 'saved_digital_fortress_url') return null;
+    if (command === 'saved_digital_fortress_version') return null;
+    if (command === 'app_version') return '1.2.3';
     if (command === 'platform') return 'android';
     if (command === 'sign_out') return { status: 'signedOut', manifest: null };
     if (command === 'open_site_in_app') return undefined;
@@ -117,6 +121,10 @@ async function catalogPage(manifest, {
     document,
     window,
   });
+  if (withOnboarding) {
+    const onboarding = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
+    runInNewContext(onboarding, { document, window });
+  }
   await settle();
   const startup = startDigitalFortress ? window.digitalFortressApp.showDigitalFortress('https://digital-fortress.example') : undefined;
   if (waitForStartup) await startup;
@@ -206,6 +214,196 @@ it('dismisses bootstrap for a missing origin, a signed-out session, or a non-nat
       assert.equal(page.calls.some(call => call.command === 'refresh_manifest'), false);
     }
   }
+});
+
+// @spec CLIENT-015 CLIENT-036 CLIENT-071
+it('automatically starts browser sign-in only for an explicit Connect handoff and preserves cancellation and retry', async () => {
+  let rejectSignIn;
+  const page = await catalogPage(null, {
+    startDigitalFortress: false,
+    commands: {
+      session_startup: () => ({ status: 'signedOut', manifest: null }),
+      sign_in: () => new Promise((resolve, reject) => { rejectSignIn = reject; }),
+      cancel_sign_in: () => { rejectSignIn(new Error('Sign-in cancelled')); },
+    },
+  });
+  await page.showDigitalFortress('https://saved.example.com');
+  assert.equal(page.calls.some(call => call.command === 'sign_in'), false);
+
+  const pending = page.showDigitalFortress('https://resolved.example.com', { autoSignIn: true });
+  await settle();
+  assert.equal(page.calls.filter(call => call.command === 'sign_in').length, 1);
+  assert.equal(page.elements['signin-origin'].textContent, 'https://resolved.example.com');
+  assert.equal(page.elements['digital-fortress-view'].hidden, false);
+  assert.equal(page.elements['change-address'].disabled, true);
+  assert.equal(page.elements['digital-fortress-banner-cancel'].hidden, false);
+  await page.elements['signin-button'].click();
+  assert.equal(page.calls.filter(call => call.command === 'sign_in').length, 1);
+  await page.elements['digital-fortress-banner-cancel'].click();
+  await pending;
+  assert.match(page.elements['digital-fortress-banner-text'].textContent, /Sign-in cancelled/);
+  assert.equal(page.elements['signin-button'].disabled, false);
+  assert.equal(page.elements['change-address'].disabled, false);
+  const retry = page.elements['signin-button'].click();
+  await settle();
+  assert.equal(page.calls.filter(call => call.command === 'sign_in').length, 2);
+  await page.elements['digital-fortress-banner-cancel'].click();
+  await retry;
+});
+
+// @spec CLIENT-071
+it('refreshes and displays the catalog after automatically signing in', async () => {
+  const manifest = { name: 'Connected Fortress', sites: [site('media', ['Entertainment'])] };
+  const page = await catalogPage(manifest, {
+    startDigitalFortress: false,
+    commands: {
+      session_startup: () => ({ status: 'signedOut', manifest: null }),
+      sign_in: () => ({ status: 'refreshing', manifest: null }),
+    },
+  });
+
+  await page.showDigitalFortress('https://resolved.example.com', { autoSignIn: true });
+  await settle();
+  assert.equal(page.calls.filter(call => call.command === 'sign_in').length, 1);
+  assert.equal(page.elements['signin-panel'].hidden, true);
+  assert.equal(page.elements['sites-panel'].hidden, false);
+  assert.equal(page.elements['manifest-name'].textContent, 'Connected Fortress');
+});
+
+// @spec CLIENT-071 CLIENT-072
+it('connects through both frontend modules and leaves the address usable while the post-login catalog refresh is pending', async () => {
+  let resolveRefresh;
+  const refresh = new Promise(resolve => { resolveRefresh = resolve; });
+  const page = await catalogPage(null, {
+    startDigitalFortress: false,
+    withOnboarding: true,
+    commands: {
+      check_digital_fortress_url: () => ({ origin: 'https://resolved.example.com', outcome: { kind: 'signInRequired' } }),
+      save_digital_fortress_url: args => args.origin,
+      session_startup: () => ({ status: 'signedOut', manifest: null }),
+      sign_in: () => ({ status: 'refreshing', manifest: null }),
+      refresh_manifest: () => refresh,
+    },
+  });
+  page.elements['digital-fortress-url'].value = 'alias.example.com';
+  const connecting = page.elements['digital-fortress-url-form'].listeners.submit({ preventDefault() {} });
+  await settle();
+  const connectCommands = page.calls.map(call => call.command).filter(command =>
+    ['check_digital_fortress_url', 'save_digital_fortress_url', 'sign_in', 'refresh_manifest'].includes(command));
+  assert.deepEqual(connectCommands, ['check_digital_fortress_url', 'save_digital_fortress_url', 'sign_in', 'refresh_manifest']);
+  await page.elements['change-address'].click();
+  assert.equal(page.elements['onboarding-view'].hidden, false);
+  assert.equal(page.elements['digital-fortress-url'].disabled, false);
+  assert.equal(page.elements['digital-fortress-connect'].disabled, false);
+  resolveRefresh({ status: 'signedOut', manifest: null });
+  await connecting;
+  await settle();
+});
+
+// @spec CLIENT-028 CLIENT-049 CLIENT-071
+it('invalidates a pending check when platform Back leaves Change address', async () => {
+  let resolveCheck;
+  const check = new Promise(resolve => { resolveCheck = resolve; });
+  let resolveSignIn;
+  const signIn = new Promise(resolve => { resolveSignIn = resolve; });
+  const page = await catalogPage(null, {
+    startDigitalFortress: false,
+    withOnboarding: true,
+    commands: {
+      session_startup: () => ({ status: 'signedOut', manifest: null }),
+      check_digital_fortress_url: () => check,
+      sign_in: () => signIn,
+    },
+  });
+  await page.showDigitalFortress('https://old.example.com');
+  page.elements['change-address'].click();
+  page.elements['digital-fortress-url'].value = 'new.example.com';
+  const connecting = page.elements['digital-fortress-url-form'].listeners.submit({ preventDefault() {} });
+  assert.equal(await page.platformBack(), true);
+  assert.equal(page.elements['onboarding-view'].hidden, true);
+  assert.equal(page.elements['digital-fortress-view'].hidden, false);
+  const signingIn = page.elements['signin-button'].click();
+  resolveCheck({ origin: 'https://new.example.com', outcome: { kind: 'reachable' } });
+  await connecting;
+  assert.equal(page.calls.some(call => call.command === 'save_digital_fortress_url'), false);
+  assert.equal(page.calls.filter(call => call.command === 'sign_in').length, 1);
+  assert.equal(page.elements['signin-origin'].textContent, 'https://old.example.com');
+  resolveSignIn({ status: 'signedOut', manifest: null });
+  await signingIn;
+  page.elements['change-address'].click();
+  assert.equal(page.elements['digital-fortress-connect'].disabled, false);
+  assert.equal(page.elements['digital-fortress-status'].textContent, '');
+});
+
+// @spec CLIENT-049 CLIENT-071 CLIENT-072
+it('keeps platform Back in Change address while saving and handing off to sign-in', async () => {
+  let resolveSave;
+  let resolveStartup;
+  let resolveSignIn;
+  const save = new Promise(resolve => { resolveSave = resolve; });
+  const startup = new Promise(resolve => { resolveStartup = resolve; });
+  const signIn = new Promise(resolve => { resolveSignIn = resolve; });
+  let starts = 0;
+  const page = await catalogPage(null, {
+    startDigitalFortress: false,
+    withOnboarding: true,
+    commands: {
+      check_digital_fortress_url: () => ({ origin: 'https://new.example.com', outcome: { kind: 'reachable' } }),
+      save_digital_fortress_url: () => save,
+      session_startup: () => ++starts === 1 ? { status: 'signedOut', manifest: null } : startup,
+      sign_in: () => signIn,
+    },
+  });
+  await page.showDigitalFortress('https://old.example.com');
+  page.elements['change-address'].click();
+  const connecting = page.elements['digital-fortress-url-form'].listeners.submit({ preventDefault() {} });
+  await settle();
+  assert.equal(page.elements['digital-fortress-url'].disabled, true);
+  assert.equal(await page.platformBack(), true);
+  assert.equal(page.elements['onboarding-view'].hidden, false);
+  assert.equal(page.elements['digital-fortress-view'].hidden, true);
+  assert.equal(await page.platformBack(), true);
+  assert.equal(page.elements['onboarding-view'].hidden, false);
+  resolveSave('https://new.example.com');
+  await settle();
+  assert.equal(page.elements['bootstrap-view'].hidden, false);
+  assert.equal(await page.platformBack(), true);
+  assert.equal(page.elements['bootstrap-view'].hidden, false);
+  assert.equal(page.elements['digital-fortress-view'].hidden, true);
+  resolveStartup({ status: 'signedOut', manifest: null });
+  await connecting;
+  assert.equal(page.calls.filter(call => call.command === 'sign_in').length, 1);
+  assert.equal(page.elements['signin-origin'].textContent, 'https://new.example.com');
+  assert.equal(page.elements['digital-fortress-view'].hidden, false);
+  resolveSignIn({ status: 'signedOut', manifest: null });
+  await settle();
+});
+
+// @spec CLIENT-049 CLIENT-071 CLIENT-072
+it('allows platform Back after a save failure without starting sign-in', async () => {
+  let rejectSave;
+  const save = new Promise((resolve, reject) => { rejectSave = reject; });
+  const page = await catalogPage(null, {
+    startDigitalFortress: false,
+    withOnboarding: true,
+    commands: {
+      check_digital_fortress_url: () => ({ origin: 'https://new.example.com', outcome: { kind: 'reachable' } }),
+      save_digital_fortress_url: () => save,
+      session_startup: () => ({ status: 'signedOut', manifest: null }),
+    },
+  });
+  await page.showDigitalFortress('https://old.example.com');
+  page.elements['change-address'].click();
+  const connecting = page.elements['digital-fortress-url-form'].listeners.submit({ preventDefault() {} });
+  await settle();
+  assert.equal(await page.platformBack(), true);
+  assert.equal(page.elements['onboarding-view'].hidden, false);
+  rejectSave(new Error('Could not save address'));
+  await connecting;
+  assert.match(page.elements['digital-fortress-status'].textContent, /Could not save address/);
+  assert.equal(await page.platformBack(), true);
+  assert.equal(page.elements['digital-fortress-view'].hidden, false);
+  assert.equal(page.calls.some(call => call.command === 'sign_in'), false);
 });
 
 // @spec CLIENT-069
