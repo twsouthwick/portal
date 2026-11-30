@@ -289,6 +289,7 @@ The site list starts with category buttons and site counts, then shows only
 the selected category's cards. Details return to that category; Back to
 categories returns to the chooser. The version footer stays outside the
 scrolling content on onboarding, sign-in, category lists, and details.
+The app version is left-aligned and the website version is right-aligned.
 The details view includes apps for the current platform and sanitized usage
 instructions. The client hides internal sites unless a local interface matches
 the manifest's configured or default home-network CIDRs. This is a presentation
