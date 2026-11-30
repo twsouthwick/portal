@@ -296,35 +296,6 @@ button:focus-visible {
   background: var(--error-bg);
 }
 
-/* @spec CLIENT-030 CLIENT-032 CLIENT-074 */
-.app-footer {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .25rem .5rem;
-  padding-top: .75rem;
-  color: var(--muted);
-  font-size: .75rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-#app-version {
-  text-align: left;
-}
-
-#website-version {
-  margin-left: auto;
-  text-align: right;
-}
-
-.footer-version:empty,
-.footer-version[hidden] {
-  display: none;
-}
-
 @media (max-width: 720px) {
   .app-shell {
     padding: 1rem 1.125rem;
@@ -341,7 +312,64 @@ button:focus-visible {
 
 /* Signed-in experience */
 
-/* @spec CLIENT-077 CLIENT-085 */
+/* @spec CLIENT-030 CLIENT-032 CLIENT-077 CLIENT-086 */
+.settings {
+  display: grid;
+  gap: 1rem;
+  width: min(100%, 36rem);
+  min-width: 0;
+}
+
+.settings .group-title {
+  margin: 0;
+}
+
+.settings-card {
+  display: grid;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  min-width: 0;
+  padding: .85rem 1rem;
+}
+
+.settings-row + .settings-row {
+  border-top: 1px solid var(--border);
+}
+
+.settings-label {
+  font-weight: 650;
+}
+
+.settings-value {
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.settings-versions {
+  color: var(--muted);
+  font-size: .8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.settings-version:empty,
+.settings-version[hidden] {
+  display: none;
+}
+
+/* @spec CLIENT-085 CLIENT-086 */
 .catalog-header-controls {
   display: flex;
   flex: 1 1 30rem;

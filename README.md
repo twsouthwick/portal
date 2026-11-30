@@ -15,7 +15,8 @@ access control.
 - **Native home-network visibility** for internal sites
 - **Category-first browsing** in native apps and the web digital fortress: select a
   category to see its sites, then return with Back to categories
-- **Always-visible version footer** while page content scrolls
+- **Always-visible version footer** in the web digital fortress; native apps
+  show versions on their Settings page
 - **Native embedded-site frame** with Back and Return to Digital Fortress controls;
   Android Back follows site history before returning to Digital Fortress
 

@@ -30,6 +30,10 @@ const signoutButton = $('signout-button');
 const siteGroups = $('site-groups');
 const detailsPanel = $('site-details');
 const hideOfflineSwitch = $('hide-offline-apps');
+const settingsButton = $('settings-button');
+const settingsPanel = $('settings-panel');
+const settingsBack = $('settings-back');
+const settingsOrigin = $('settings-origin');
 const offlineFilterStatus = $('offline-filter-status');
 const HIDE_OFFLINE_KEY = 'hideOfflineApps';
 
@@ -48,6 +52,7 @@ let networkSequence = 0;
 let liveConnection = null;
 let hideOffline = false;
 let latestViewRevision = -1;
+let settingsOpen = false;
 
 /** Records a navigation step so platform back (Android's WebView `goBack`) returns to it. */
 function pushStep(step) {
@@ -178,7 +183,7 @@ function resetHeader() {
   catalogHeaderControls.hidden = true;
 }
 
-/** @spec CLIENT-040 CLIENT-085 */
+/** @spec CLIENT-040 CLIENT-085 CLIENT-086 */
 function renderHeader() {
   if (addressFromDigitalFortress) {
     resetHeader();
@@ -195,6 +200,27 @@ function renderHeader() {
   refreshButton.disabled = view.status === 'refreshing' || signingIn;
   headerSignin.hidden = view.status !== 'signInRequired';
   headerSignin.disabled = signingIn;
+  settingsOrigin.textContent = signinOrigin.textContent;
+}
+
+/** @spec CLIENT-049 CLIENT-086 */
+function showSettings() {
+  settingsOpen = true;
+  render();
+  pushStep('settings');
+  settingsBack.focus();
+  resetScroll();
+}
+
+function hideSettings() {
+  discardSteps(navDepth - 1);
+  closeSettings();
+}
+
+function closeSettings() {
+  settingsOpen = false;
+  render();
+  settingsButton.focus();
 }
 
 function visibleSites() {
@@ -364,11 +390,13 @@ function closeDetails() {
   card?.focus();
 }
 
-/** @spec CLIENT-036 CLIENT-048 */
+/** @spec CLIENT-036 CLIENT-048 CLIENT-086 */
 function render() {
   const showSignin = view.status === 'signedOut' || (!view.manifest && view.status === 'signInRequired');
+  if (showSignin) settingsOpen = false;
   signinPanel.hidden = !showSignin;
-  sitesPanel.hidden = showSignin;
+  sitesPanel.hidden = showSignin || settingsOpen;
+  settingsPanel.hidden = showSignin || !settingsOpen;
   signinTitle.textContent = view.status === 'signInRequired' ? 'Sign in again' : 'Sign in to continue';
   signinButton.disabled = signingIn;
   changeAddress.disabled = signingIn;
@@ -386,8 +414,8 @@ function render() {
   const detailsOpen = openSiteId !== null && renderDetails();
   siteGroups.hidden = detailsOpen;
   if (!detailsOpen) detailsPanel.hidden = true;
-  discardSteps((selectedCategory !== null ? 1 : 0) + (detailsOpen ? 1 : 0));
-  if (previousSite !== openSiteId || previousCategory !== selectedCategory) {
+  discardSteps((selectedCategory !== null ? 1 : 0) + (detailsOpen ? 1 : 0) + (settingsOpen ? 1 : 0));
+  if (!settingsOpen && (previousSite !== openSiteId || previousCategory !== selectedCategory)) {
     if (selectedCategory !== null) $('categories-back')?.focus();
     else siteGroups.querySelectorAll('.category-card')[0]?.focus();
   }
@@ -456,6 +484,7 @@ async function showDigitalFortress(origin, { autoSignIn = false } = {}) {
   signinOrigin.textContent = origin;
   platform = await invoke('platform').catch(() => 'unknown');
   liveConnection = null;
+  settingsOpen = false;
   try {
     setView(await invoke('session_startup'));
   } catch (error) {
@@ -477,6 +506,8 @@ async function showDigitalFortress(origin, { autoSignIn = false } = {}) {
 
 signinButton.addEventListener('click', signIn);
 headerSignin.addEventListener('click', signIn);
+settingsButton.addEventListener('click', showSettings);
+settingsBack.addEventListener('click', hideSettings);
 bannerCancel.addEventListener('click', () => invoke('cancel_sign_in'));
 refreshButton.addEventListener('click', refresh);
 /** @spec CLIENT-077 */
@@ -535,6 +566,7 @@ window.addEventListener('popstate', event => {
     }
     closeAddress();
   }
+  if (settingsOpen && state?.step !== 'settings') closeSettings();
   if (openSiteId !== null && (state?.siteId ?? null) === null) closeDetails();
   if (selectedCategory !== null && (state?.category ?? null) === null) closeCategory();
 });
@@ -544,7 +576,9 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return checkHomeNetwork();
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !detailsPanel.hidden) hideDetails();
+  if (event.key !== 'Escape' || digitalFortressView.hidden) return;
+  if (settingsOpen) hideSettings();
+  else if (!detailsPanel.hidden) hideDetails();
 });
 
 /** Applies a host-pushed catalog view; navigation that is no longer valid is dropped by `render`.
@@ -561,7 +595,7 @@ function applyLiveView(next) {
 /** @spec CLIENT-080 */
 function applyLiveConnection(state) {
   liveConnection = state === 'stopped' ? null : state;
-  if (view && !digitalFortressView.hidden && !sitesPanel.hidden) renderHeader();
+  if (view && !digitalFortressView.hidden && signinPanel.hidden) renderHeader();
 }
 
 const tauriEvents = window.__TAURI__?.event;

@@ -10,7 +10,7 @@
   </head>
   <body>
     <div class="app-shell">
-      <!-- @spec CLIENT-040 CLIENT-077 CLIENT-085 -->
+      <!-- @spec CLIENT-040 CLIENT-085 CLIENT-086 -->
       <header class="app-header">
         <!-- @spec CLIENT-057: same artwork as src-tauri/icon-source/app-icon.svg -->
         <div class="brand">
@@ -26,16 +26,10 @@
           </div>
         </div>
         <div id="catalog-header-controls" class="catalog-header-controls" hidden>
-          <span id="refresh-status" class="refresh-status"></span>
-          <button id="refresh-button" class="icon-button" type="button" aria-label="Refresh sites" title="Refresh">
-            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
-          </button>
           <button id="header-signin" class="chip-button" type="button" hidden>Sign in</button>
-          <button id="signout-button" class="chip-button" type="button">Sign out</button>
-          <label class="offline-filter">
-            <span>Hide offline apps</span>
-            <input id="hide-offline-apps" type="checkbox" role="switch" />
-          </label>
+          <button id="settings-button" class="icon-button" type="button" aria-label="Settings" title="Settings">
+            <i class="bi bi-gear" aria-hidden="true"></i>
+          </button>
         </div>
       </header>
 
@@ -75,6 +69,7 @@
           <p id="digital-fortress-banner-text"></p>
           <button id="digital-fortress-banner-cancel" class="text-button" type="button" hidden>Cancel</button>
         </div>
+        <p id="offline-filter-status" class="digital-fortress-banner" data-state="warn" role="status" hidden></p>
 
         <section id="signin-panel" class="connection-card signin-card" aria-labelledby="signin-title" hidden>
           <h1 id="signin-title">Sign in to continue</h1>
@@ -86,19 +81,48 @@
         </section>
 
         <section id="sites-panel" class="sites" aria-labelledby="manifest-name" hidden>
-          <p id="offline-filter-status" class="digital-fortress-banner" data-state="warn" role="status" hidden></p>
           <p id="network-status" class="digital-fortress-banner" data-state="warn" role="status" aria-live="polite" hidden></p>
           <div id="site-groups"></div>
           <section id="site-details" class="site-details" aria-labelledby="details-name" hidden></section>
         </section>
+
+        <!-- @spec CLIENT-030 CLIENT-032 CLIENT-033 CLIENT-040 CLIENT-077 CLIENT-086 -->
+        <section id="settings-panel" class="settings" aria-labelledby="settings-title" hidden>
+          <button id="settings-back" class="back-button" type="button">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i>Back
+          </button>
+          <h2 id="settings-title" class="group-title">Settings</h2>
+          <div class="settings-card">
+            <div class="settings-row">
+              <span class="settings-label">Digital Fortress</span>
+              <span id="settings-origin" class="settings-value"></span>
+            </div>
+            <div class="settings-row">
+              <span id="refresh-status" class="refresh-status"></span>
+              <button id="refresh-button" class="chip-button" type="button">
+                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh
+              </button>
+            </div>
+            <div class="settings-row">
+              <label class="offline-filter">
+                <span>Hide offline apps</span>
+                <input id="hide-offline-apps" type="checkbox" role="switch" />
+              </label>
+            </div>
+            <div class="settings-row">
+              <button id="signout-button" class="chip-button" type="button">
+                <i class="bi bi-box-arrow-right" aria-hidden="true"></i> Sign out
+              </button>
+            </div>
+            <div class="settings-row settings-versions">
+              <span id="app-version" class="settings-version"></span>
+              <span id="website-version" class="settings-version" hidden></span>
+            </div>
+          </div>
+        </section>
       </main>
 
       </div>
-      <!-- @spec CLIENT-030 CLIENT-032 CLIENT-033 -->
-      <footer class="app-footer">
-        <span id="app-version" class="footer-version"></span>
-        <span id="website-version" class="footer-version" hidden></span>
-      </footer>
     </div>
   </body>
 </html>

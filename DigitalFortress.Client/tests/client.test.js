@@ -3,7 +3,6 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
-import { verifyFooterAlignment } from './footer-layout.js';
 import { verifyHeaderLayout } from './header-layout.js';
 
 const clientDir = fileURLToPath(new URL('../', import.meta.url));
@@ -77,13 +76,8 @@ describe('Digital Fortress native client', { timeout: 180000 }, () => {
     assert.equal(await adapter.isVisible({ text: 'Connect' }), true);
   });
 
-  // @spec CLIENT-074
-  it('aligns app and website versions at opposite footer edges', async () => {
-    assert.equal(await adapter.evaluate(`(${verifyFooterAlignment})()`), true);
-  });
-
-  // @spec CLIENT-077 CLIENT-085
-  it('keeps the catalog header usable at narrow widths', async () => {
+  // @spec CLIENT-077 CLIENT-085 CLIENT-086
+  it('keeps the catalog header and Settings usable at narrow widths', async () => {
     assert.equal(await adapter.evaluate(`(${verifyHeaderLayout})()`), true);
   });
 

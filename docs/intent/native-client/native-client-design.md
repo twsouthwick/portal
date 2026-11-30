@@ -28,9 +28,9 @@ The existing global stale/offline refresh status is separate from individual
 app availability. No new health probes are added.
 
 A keyboard-operable `Hide offline apps` switch is off initially and remembers
-its choice in WebView-local storage. It appears in the shared catalog header,
+its choice in WebView-local storage. It appears on the catalog Settings page,
 with a switch, surface, border, and focus indicator matching the native
-light/dark theme. The header fits narrow screens without horizontal overflow.
+light/dark theme. Settings fits narrow screens without horizontal overflow.
 It filters category counts, membership, and cards
 alongside internal-network visibility. It stays accessible in empty states and
 details; filtering away the current site/category returns to a valid navigation
@@ -59,12 +59,12 @@ The owner approved checking after Connect, rather than while typing, and
 automatically continuing even when discovery resolves to a different origin.
 
 The initial screen is one compact, centered form with the existing header
-brand and version footer. It keeps `Add your Digital Fortress`, the labeled
+brand. It keeps `Add your Digital Fortress`, the labeled
 address field, one `Connect` primary action, and one helper line:
 `Connect to open sign-in in your browser.` The separate marketing introduction,
 large illustration, save-confirmation panel, saved-address summary, and
 password notice are removed. Existing light/dark themes, keyboard focus,
-320 CSS pixel layout support, scrolling, and footer safe areas remain.
+320 CSS pixel layout support, scrolling, and bottom safe areas remain.
 
 Connect explicitly authorizes checking and saving the resulting origin and
 starting browser sign-in. It runs the existing asynchronous Rust discovery
@@ -205,23 +205,28 @@ site content. Preserve the shared concentric-walls mark and navigation behavior.
   primary and Open in app is secondary. Back actions are compact text buttons
   with rounded focus rings.
 - **Small screens.** At narrow widths, header content and actions wrap as
-  needed and the footer stays compact. CLIENT-027 and CLIENT-030 still apply.
+  needed. CLIENT-027 and CLIENT-086 still apply.
 
-### Version footer (owner-approved 2026-11-28)
+### Settings and versions (owner-approved 2026-11-30)
 
-The onboarding footer shows the native app version, read from the Tauri
-package version through a host command (MinVer in release builds per
-CLIENT-007; `0.1.0` in local builds), labeled `App:`, and the website version,
-labeled `Website:`.
-The app version is aligned to the footer's left edge and the website version
-to its right edge, without a separator. Each stays aligned to its edge when
-the other version is unavailable or either version wraps.
+**[owner-approved 2026-11-30]** This supersedes the 2026-11-28 version
+footer: the client has no footer. While a catalog is displayed, the header
+offers a labeled gear (`bi-gear`) Settings button; onboarding, bootstrap, and
+sign-in screens do not show it. Settings replaces the catalog content below
+the header and contains, in order: a Back action; the connected Digital
+Fortress address; the refresh status with a Refresh button; the Hide offline
+apps switch; Sign out; and the native app version labeled `App:` (the Tauri
+package version through a host command, MinVer in release builds per
+CLIENT-007, `0.1.0` locally) and the website version labeled `Website:`,
+omitted when unavailable.
 
-**[owner-approved 2026-11-28]** The footer stays visible on onboarding,
-sign-in, category selection, category lists, and site details. A
-viewport-height shell reserves a non-scrolling footer row; only the content
-region scrolls. Footer spacing respects Android safe-area insets, and wrapped
-version text grows the reserved row rather than overlapping content.
+Back and platform Back leave Settings for the catalog view that was open
+(categories, a category, or site details) and return focus to the gear,
+using the same-document history handling as other steps. Signing out from
+Settings leaves it for the sign-in panel. Refresh results and live updates
+while Settings is open update its status and the catalog beneath. Settings
+uses the shared theme, keyboard focus, and 320 CSS pixel layout support, and
+the scrolling content respects Android bottom safe-area insets.
 
 The Rust host reads the website version from the `Digital-Fortress-Version` header
 (AUTH-023) of the existing `/api/manifest` probe, so no additional request is
@@ -232,8 +237,8 @@ check finds the Digital Fortress; editing the address or a failed check clears i
 
 On startup with a saved origin, the host probes that saved origin's
 `/api/manifest` once with the CLIENT-010 rules and without well-known
-discovery. If the probe finds the Digital Fortress, the footer shows its version;
-otherwise the footer silently omits the website version and the saved origin,
+discovery. If the probe finds the Digital Fortress, Settings shows its version;
+otherwise Settings silently omits the website version and the saved origin,
 status message, and confirmation state are unchanged. The startup probe does
 not authenticate or establish trust.
 
@@ -388,7 +393,7 @@ platform compatibility.
 
 The shared native frontend initially displays a centered
 `Opening your Digital Fortress...` status in the existing themed shell, with
-the brand and version footer unchanged. Onboarding and the digital fortress view are
+the brand header unchanged. Onboarding and the digital fortress view are
 hidden in the initial HTML, before JavaScript or host calls complete.
 The bootstrap stays visible while the saved origin and local session are
 loaded. A restored account's cached catalog replaces it immediately, without
@@ -588,9 +593,9 @@ provider from displaying another Digital Fortress's sites.
 replaces onboarding and uses the existing brand mark and system theme. Its
 shared top header shows the manifest name instead of the default Digital
 Fortress title, without repeating that name in the catalog below. It retains
-the manifest description, refresh action and status, Sign in or Sign out
-actions, and the Hide offline apps switch. Sign in is offered when required
-alongside the existing Sign out action. The header content wraps on narrow
+the manifest description and the Settings gear, plus Sign in when sign-in is
+required; refresh action and status, Sign out, and the Hide offline apps
+switch are on the Settings page. The header content wraps on narrow
 screens without horizontal overflow, with space below it before the scrolling
 content. When no catalog is shown, the default Digital Fortress title remains
 and catalog controls are hidden. The refresh status is one of: refreshing; up
