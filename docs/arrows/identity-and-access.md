@@ -11,6 +11,8 @@ The client manifest endpoint and Development-only OpenAPI document (issue #7)
 implement AUTH-008 to AUTH-019 and AUTH-023 (`Digital-Fortress-Version` header), using the issue #6 contract merged in PR #54.
 Native OIDC discovery implements AUTH-020 to AUTH-022. Local Authelia
 public-client interoperability was checked manually, not by an automated test.
+The owner approved bearer-authenticated live manifest notifications on
+2026-11-30; AUTH-024–028 are implemented by `/api/manifest/changes` with endpoint tests.
 
 ## References
 
@@ -21,7 +23,7 @@ public-client interoperability was checked manually, not by an automated test.
 - `docs/intent/identity-and-access/identity-and-access-design.md`
 
 ### EARS
-- `docs/intent/identity-and-access/identity-and-access-specs.md` — 22 implemented, 1 non-want
+- `docs/intent/identity-and-access/identity-and-access-specs.md` — 27 implemented, 1 non-want
 
 ### Tests
 - `DigitalFortress.Web.Tests/AuthenticationTests.cs`
@@ -58,6 +60,7 @@ endpoint in `SiteDetailsExtensions.cs`; role-aware UI filtering in
 | Manifest version header | AUTH-023 | 1 | 0 | 0 known gaps |
 | Development OpenAPI (#7) | AUTH-017, AUTH-018, AUTH-019 | 2 | 0 | 1 explicit non-want |
 | Native OIDC discovery (#12) | AUTH-020, AUTH-021, AUTH-022 | 3 | 0 | Local provider integration is not automated |
+| Live manifest notifications | AUTH-024, AUTH-025, AUTH-026, AUTH-027, AUTH-028 | 5 | 0 | Endpoint tests cover auth, events, heartbeats, and token-expiry closure; reverse-proxy buffering unverified |
 
 **Traceability:** Tests cite AUTH-001, AUTH-002, AUTH-004, AUTH-005, and
 AUTH-008 through AUTH-023; direct test citations for AUTH-003 and AUTH-006

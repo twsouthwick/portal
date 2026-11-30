@@ -14,11 +14,15 @@ The owner-approved all-namespace Kubernetes scope (SITE-005, SITE-007,
 SITE-020) is implemented with targeted provider and registration coverage.
 Owner-approved pod-label linkage and the injectable status abstraction
 (SITE-021–026), with retained offline sites and additive manifest availability
-(SITE-030), are implemented with provider, DI, manifest, ETag, and
+(SITE-037), are implemented with provider, DI, manifest, ETag, and
 content-authorization coverage; live cluster pod reads remain unverified.
 The owner-approved home-network manifest extension (SITE-027–029) is
 implemented with provider, endpoint, and authorization tests. ZIP-backed
 CIDR configuration has been checked manually; automated coverage is pending.
+On 2026-11-30 the owner approved the BackgroundService/IChangeToken live-snapshot
+design. New SITE-030–036 and revised SITE-005/SITE-022/SITE-023/SITE-026 are
+implemented by `KubernetesCatalogWatcher` and `KubernetesCatalogSnapshotStore`
+with fake-API watcher tests; live cluster watch behavior remains unverified.
 
 ## References
 
@@ -29,13 +33,14 @@ CIDR configuration has been checked manually; automated coverage is pending.
 - `docs/intent/site-catalog/site-catalog-design.md`
 
 ### EARS
-- `docs/intent/site-catalog/site-catalog-specs.md` — 30 specs
+- `docs/intent/site-catalog/site-catalog-specs.md` — 37 specs
 
 ### Tests
 - `DigitalFortress.Web.Tests/ClientManifestTests.cs`
 - `DigitalFortress.Web.Tests/ClientManifestEndpointTests.cs`
 - `DigitalFortress.Web.Tests/CompositeDigitalFortressProviderTests.cs`
 - `DigitalFortress.Web.Tests/KubernetesDigitalFortressProviderTests.cs`
+- `DigitalFortress.Web.Tests/KubernetesPodStatusTests.cs`
 - `DigitalFortress.Web.Tests/DigitalFortressProviderRegistrationTests.cs`
 - `DigitalFortress.Web.Tests/SiteContentTests.cs`
 
@@ -66,7 +71,8 @@ Running, Ready=True, and a missing deletion timestamp.
 | Cross-namespace duplicate rejection | SITE-020 | 1 | 0 | 0 known implementation gaps |
 | Pod availability and status abstraction | SITE-021, SITE-022, SITE-023, SITE-024, SITE-025, SITE-026 | 6 | 0 | Live cluster pod reads unverified |
 | Home-network manifest configuration | SITE-027, SITE-028, SITE-029 | 3 | 0 | ZIP-backed configuration checked manually; automated regression pending |
-| Retained offline sites and additive availability | SITE-030 | 1 | 0 | Provider, projection, ETag, and authorization regressions pass |
+| Live snapshots and change tokens | SITE-030, SITE-031, SITE-032, SITE-033, SITE-034, SITE-035, SITE-036 | 7 | 0 | Fake-API tests cover relist, resource-version expiry, dependency subscriptions, and fail-closed states; live cluster unverified |
+| Retained offline sites and additive availability | SITE-037 | 1 | 0 | Provider, projection, ETag, and authorization regressions pass |
 
 **Traceability:** Provider and content tests cover portions of SITE-001–009,
 with citations for SITE-005 and SITE-007; the other requirements in that range
@@ -76,7 +82,7 @@ points cite SITE-020. Client manifest code and tests cite SITE-010–019 with
 mechanically checked test coverage.
 Pod status code and tests cite SITE-021–026; DI registration tests cite
 SITE-026. Catalog, manifest, ETag, and content-authorization regressions cite
-SITE-030.
+SITE-037.
 Home-network file loading, projection, endpoint, and authorization tests cite
 SITE-027–029; loading, validation, and projection entry points cite the
 corresponding requirements.

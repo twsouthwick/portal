@@ -465,6 +465,49 @@ account in memory, even if an encrypted cache write fails, so later refreshes
 can send the matching ETag and failure views can retain the latest data. This
 in-memory entry is discarded on sign-out or account change.
 
+#### Live catalog subscription (owner-approved design, 2026-11-30)
+
+The owner selected live native updates and fail-closed behavior for server
+Kubernetes synchronization failures. The approved Rust session host maintains
+one authenticated `/api/manifest/changes` SSE subscription for the active
+account. Bearer credentials remain in Rust and are sent in the Authorization
+header, never in URLs or WebView storage. Stream parsing is incremental and
+bounded; heartbeats do not cause manifest requests.
+
+An initial/changed notification invokes the existing conditional manifest
+refresh and publishes the resulting `SessionView` to the frontend. Reconnects
+also revalidate the manifest, renew expiring tokens, and use bounded backoff.
+Burst notifications are coalesced with a fixed maximum delay measured from the
+first pending invalidation, and the long-lived stream does not hold the
+session-state mutex. A stream `401` causes one token refresh and retry; if the
+retry is also unauthorized, the host publishes a sign-in-required view and
+stops that subscription. Sign-out, account/origin changes, and shutdown cancel
+the subscription; an account/session generation rejects late events and
+refresh results.
+
+Every host-produced `SessionView` includes a monotonically increasing revision
+for the lifetime of the host session manager. Command responses and pushed
+events use this same sequence. The frontend ignores a view whose revision is
+not newer than the latest applied view, preventing a delayed command response
+from restoring data invalidated by a later push. The frontend retains valid
+category/details navigation and existing manual Refresh behavior.
+
+A confirmed server `unavailable` notification or manifest 503 hides the current
+catalog, invalidates the account's in-memory and encrypted manifest cache, and
+shows an explicit unavailable state. Credentials are retained for recovery,
+and new embedded-site opens cannot resolve against invalidated cached data.
+The stream continues reconnecting or listening for recovery; only a validated
+manifest restores site data.
+
+**Owner-approved policy change:** this is a narrow exception to the existing
+owner-selected stale-cache policy above. Ordinary client network outages keep
+the existing visibly offline cache behavior; a confirmed server synchronization
+failure does not. Removing the encrypted manifest on confirmed unavailability
+prevents restart from restoring a catalog already known to be invalid.
+Previously opened external sites are not revoked by catalog notifications;
+their own authentication remains independent. The owner approved these details,
+and they are implemented.
+
 Persistent cache data uses the platform-protected application-private storage
 available to the client target; credentials remain in the separate OS
 credential store and are never copied into the cache. If the required

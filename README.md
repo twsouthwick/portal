@@ -106,8 +106,10 @@ Once configured, Kubernetes errors are surfaced rather than silently ignored.
 File manifests are loaded on first use and require a restart to refresh.
 
 The [Helm chart](chart/README.md) installs the CRD and configures these
-permissions. Changes to Kubernetes resources are picked up on subsequent
-Digital Fortress loads.
+permissions. Digital Fortress watches these resources, their referenced
+ConfigMaps, and selected pods, so open web pages and signed-in native
+clients update live. While it cannot synchronize with Kubernetes, the catalog
+fails closed (UI error, manifest `503`) instead of serving stale data.
 
 ### Digital Fortress manifest
 

@@ -38,12 +38,13 @@ arrows:
     blockedBy: []
     detail: site-catalog.md
     next:
-      - Confirm provider precedence and runtime refresh expectations.
+      - Validate live-snapshot watches (SITE-030–036) against a real cluster.
+      - Confirm provider precedence.
       - Add automated ZIP-backed CIDR coverage.
     drift:
       - SITE-027–029 have provider, endpoint, and authorization tests.
       - ZIP-backed CIDR configuration was checked manually but lacks an automated regression.
-      - SITE-021–026 and SITE-030 have pod-status, offline retention, manifest, ETag, and authorization regressions.
+      - SITE-021–026 and SITE-037 have pod-status, offline retention, manifest, ETag, and authorization regressions.
       - Live pod availability reads remain unverified.
       - SITE-001–004, SITE-006, SITE-008–009 still lack citations.
   digital-fortress-experience:
@@ -62,6 +63,7 @@ arrows:
     drift:
       - UX-012/UX-013 are implemented with rendering/event regression and manual footer geometry checks.
       - UX-015–016 have offline-card and usage-modal launch-control, toolbar-placement, filter-persistence, and restoration regressions; UX-016 also has local browser layout and simulated keyboard checks.
+      - UX-021 has a renderer regression confirming open usage dialogs close and hide stale content on catalog changes.
       - UX-014 brand icons have component and HTTP tests; the main-layout header mark and device home-screen rendering are unverified.
       - Main-layout rendering, browser focus, automated viewport, and device safe-area coverage remain incomplete.
   native-client:
@@ -74,6 +76,7 @@ arrows:
     blockedBy: []
     detail: native-client.md
     next:
+      - Validate CLIENT-078–084 live updates on native targets.
       - Validate CLIENT-071–073 one-action onboarding against a real provider on native targets.
       - Validate CLIENT-070 dedicated Android activity return on a device.
       - Validate startup bootstrap and CLIENT-063–066 embedded frame history, return navigation, and safe areas on native targets.
@@ -96,6 +99,7 @@ arrows:
       - The full Tauri Android APK has not been rebuilt after the theme update.
       - CLIENT-059–062 have Rust and DOM coverage plus pre-rebase Linux Tauri IPC and Windows and Android network-module cross-compilation.
       - CLIENT-075–077 have Rust cache and embedded-opening tests, DOM regressions, switch contrast checks in both themes, and mocked-host previews before and after the theme update; native-device validation remains pending.
+      - CLIENT-079–084 have regression coverage for fixed coalescing deadlines, bounded 401 recovery, monotonically ordered host views, and rejection of delayed stale frontend responses; native-device validation remains pending.
       - Embedded webview behavior, Android cookie clearing, WebView theme/contrast rendering, the Android icon copy step, Windows and Android network detection, authenticated native UI, provider, credential-store, viewport, and device safe-area coverage remain unverified.
   runtime-services:
     status: MAPPED
@@ -121,10 +125,11 @@ arrows:
     blockedBy: []
     detail: kubernetes-deployment.md
     next:
+      - Verify K8S-003/K8S-010/K8S-011 watch RBAC on a live cluster.
       - Decide chart SITE_PATH/probe/provider-toggle support and versioned manifests (LLD open questions 5 and 7).
       - Confirm production scaling and image-pull configuration.
     drift:
-      - K8S-002, K8S-003, K8S-007–010 have local chart test coverage.
+      - K8S-002, K8S-003, K8S-007–011 have local chart test coverage.
       - K8S-009 passed CRD admission and 20 dry-run validation cases against a disposable Kubernetes v1.34.2 API server.
       - Hosted chart packaging and production cluster behavior remain unverified.
   build-delivery:

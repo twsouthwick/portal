@@ -9,7 +9,7 @@ configuration for the Digital Fortress.
 checked-in chart; production operations are not fully specified.
 The owner-approved cluster-wide permissions and removal of namespace filtering
 (K8S-002, K8S-003) are implemented and checked with rendered-chart tests.
-Optional pod-label selectors and LIST-only pod permissions
+Optional pod-label selectors and list/watch pod permissions
 (K8S-009, K8S-010) are implemented with rendered-chart coverage. A disposable
 Kubernetes v1.34.2 API server admitted the CRD and passed 20 dry-run validation
 cases; production cluster reads remain unverified.
@@ -23,7 +23,7 @@ cases; production cluster reads remain unverified.
 - `docs/intent/kubernetes-deployment/kubernetes-deployment-design.md`
 
 ### EARS
-- `docs/intent/kubernetes-deployment/kubernetes-deployment-specs.md` — 10 specs
+- `docs/intent/kubernetes-deployment/kubernetes-deployment-specs.md` — 11 specs
 
 ### Tests
 - `DigitalFortress.Web.Tests/KubernetesDigitalFortressProviderTests.cs`
@@ -53,10 +53,11 @@ Operator guide: `docs/deployment.md`.
 | Chart, runtime values, RBAC, CRD, examples | K8S-001, K8S-002, K8S-003, K8S-004, K8S-005, K8S-006 | 6 | 0 | No `SITE_PATH`, probe, or provider-toggle values |
 | Approved release image pinning | K8S-007 | 0 | 1 | Template and local test exist; hosted chart packaging remains unverified |
 | Reverse-proxy forwarded headers | K8S-008 | 1 | 0 | Trusts any proxy; Digital Fortress must be reachable only through the ingress |
-| Pod selector schema and list permissions | K8S-009, K8S-010 | 2 | 0 | Local API-server admission checked; production cluster reads unverified |
+| Pod selector schema and list/watch permissions | K8S-009, K8S-010 | 2 | 0 | Local API-server admission checked; live cluster watches unverified |
+| Watch permission boundaries and upgrade guidance | K8S-011 | 1 | 0 | Rendered chart asserts no Secret or write verbs; live cluster RBAC unverified |
 
 **Traceability:** Templates and release workflow tests cite K8S-002, K8S-003,
-K8S-007, K8S-008, K8S-009, and K8S-010. No production cluster behavior is claimed as tested by
+K8S-007, K8S-008, K8S-009, K8S-010, and K8S-011. No production cluster behavior is claimed as tested by
 chart lint.
 
 ## Key Findings
@@ -65,7 +66,7 @@ chart lint.
    8081) and defaults to one replica. Before 2026-11-27 it targeted 8081,
    where the image does not listen
    (`chart/templates/deployment.yaml:1-35`, `chart/values.yaml:1-19`).
-2. RBAC allows cluster-wide `list` on DigitalFortressSites and `get` on ConfigMaps,
+2. RBAC allows cluster-wide list/watch on DigitalFortressSites, pods, and ConfigMaps,
    bound to the release's service account (`chart/templates/rbac.yaml`).
 3. The CRD constrains site metadata and app/content references
    (`chart/templates/crds/digitalfortresssites.digitalfortress.swick.app.yaml:1-86`).

@@ -43,6 +43,11 @@ the filter boundary has contrast regression coverage in both themes and the
 dark preview was checked at 520 CSS pixels. Native-device validation remains
 pending.
 
+The owner approved live catalog subscriptions on 2026-11-30, preserving ordinary
+offline cache behavior but invalidating cache on confirmed server unavailability.
+CLIENT-078–084 and revised CLIENT-018 are implemented with session-crate and DOM tests;
+the Tauri wiring compiles but native-device streaming is unverified.
+
 The owner-approved Android return repair (CLIENT-070) replaces the second
 Tauri window with a dedicated, non-exported `EmbeddedSiteActivity` and a plain
 WebView. The original Digital Fortress activity and launching details remain
@@ -79,7 +84,7 @@ pending.
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 77 specs
+- `docs/intent/native-client/native-client-specs.md` — 84 specs
 
 ### Tests
 - `DigitalFortress.Client/tests/client.test.js`
@@ -112,6 +117,7 @@ pending.
 - `DigitalFortress.Client/src/theme.css`
 - `DigitalFortress.Client/src-tauri/onboarding/`
 - `DigitalFortress.Client/src-tauri/session/`
+- `DigitalFortress.Client/src-tauri/src/lib.rs` — Tauri commands and live subscription wiring
 - `DigitalFortress.Client/src-tauri/src/embedded.rs`
 - `DigitalFortress.Client/embedded-frame.html`
 - `DigitalFortress.Client/src/embedded-frame.js`
@@ -160,6 +166,7 @@ smoke scripts.
 | Visual identity | CLIENT-055 to CLIENT-058 | 4 | 0 | Shared theme and Android frame contrast regressions pass; mocked-host dark/light screenshots predate the merge, and native WebView rendering and the CI Android icon copy remain unverified |
 | Home-network presentation | CLIENT-059 to CLIENT-062 | 4 | 0 | Authenticated native UI and Windows/Android network detection remain unverified |
 | Startup bootstrap | CLIENT-067 to CLIENT-069 | 3 | 0 | DOM tests cover delayed restoration, network-independent cached display, destinations, and errors; Android-device startup remains unverified |
+| Live catalog subscription | CLIENT-078 to CLIENT-084 | 7 | 0 | Session-crate and DOM tests cover streaming, reconnects, invalidation, view ordering, and sign-out; Tauri event wiring and native devices unverified |
 | Offline availability and persisted filtering | CLIENT-075 to CLIENT-077 | 3 | 0 | Rust and shared DOM regressions plus mocked-host toolbar checks pass; native-device validation pending |
 | One-action connection | CLIENT-071 to CLIENT-073 | 3 | 0 | DOM regressions and browser geometry cover the compact form and automatic login handoff; real-provider and native-device validation remain pending |
 

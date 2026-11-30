@@ -2,13 +2,14 @@ mod embedded;
 
 use digital_fortress_onboarding::{OriginPolicy, PROBE_TIMEOUT, PendingOrigin, DigitalFortressOrigin, ProbeOutcome};
 use digital_fortress_session::{
-    CredentialStore, ExternalKind, KeyringCredentialStore, MemoryCredentialStore, SIGN_IN_TIMEOUT,
-    SessionManager, SessionView, SignInError,
+    CredentialStore, ExternalKind, KeyringCredentialStore, LiveOptions, LiveUpdate, MemoryCredentialStore,
+    SIGN_IN_TIMEOUT, SessionManager, SessionStatus, SessionView, SignInError,
 };
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::oneshot;
 #[cfg(target_os = "android")]
@@ -59,13 +60,67 @@ async fn check_digital_fortress_url(
     })
 }
 
-/// @spec CLIENT-013
+/// The single live catalog subscription; replacing or stopping it rejects its late events.
+/// @spec CLIENT-078 CLIENT-081
+#[derive(Default)]
+struct LiveSubscription {
+    current: Arc<AtomicU64>,
+    task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+}
+
+impl LiveSubscription {
+    fn stop(&self) {
+        let mut task = self.task.lock().unwrap();
+        self.current.fetch_add(1, Ordering::SeqCst);
+        if let Some(task) = task.take() {
+            task.abort();
+        }
+    }
+
+    fn start(&self, app: &AppHandle, origin: DigitalFortressOrigin, generation: u64) {
+        let mut task = self.task.lock().unwrap();
+        let id = self.current.fetch_add(1, Ordering::SeqCst) + 1;
+        if let Some(previous) = task.take() {
+            previous.abort();
+        }
+        let current = self.current.clone();
+        let app = app.clone();
+        *task = Some(tauri::async_runtime::spawn(async move {
+            let Ok(client) = digital_fortress_session::live_client() else {
+                return;
+            };
+            let session = app.state::<SessionManager>();
+            digital_fortress_session::run_live_updates(&session, &client, &origin, generation, LiveOptions::default(), |update| {
+                if current.load(Ordering::SeqCst) != id {
+                    return;
+                }
+                let _ = match update {
+                    LiveUpdate::View(view) => app.emit("session-view", view),
+                    LiveUpdate::Connection(state) => app.emit("session-connection", state),
+                };
+            })
+            .await;
+        }));
+    }
+}
+
+/// Starts the live subscription for the active account, if any.
+async fn start_live(app: &AppHandle, session: &SessionManager, live: &LiveSubscription, origin: &DigitalFortressOrigin) {
+    match session.live_generation(origin).await {
+        Some(generation) => live.start(app, origin.clone(), generation),
+        None => live.stop(),
+    }
+}
+
+/// @spec CLIENT-013 CLIENT-081
 #[tauri::command]
 fn save_digital_fortress_url(
     origin: String,
     app: AppHandle,
     pending: State<'_, PendingOrigin>,
+    live: State<'_, LiveSubscription>,
 ) -> Result<String, String> {
+    live.stop();
     let confirmed = pending.save_if_confirmed(&config_path(&app)?, &origin)?;
     Ok(confirmed.to_string())
 }
@@ -123,10 +178,21 @@ fn credential_store() -> Arc<dyn CredentialStore> {
         .unwrap_or_else(|| Arc::new(MemoryCredentialStore::unavailable()))
 }
 
-/// @spec CLIENT-018 CLIENT-039
+/// @spec CLIENT-018 CLIENT-039 CLIENT-078
 #[tauri::command]
-async fn session_startup(app: AppHandle, session: State<'_, SessionManager>) -> Result<SessionView, String> {
-    Ok(session.startup(&saved_origin(&app)?).await)
+async fn session_startup(
+    app: AppHandle,
+    session: State<'_, SessionManager>,
+    live: State<'_, LiveSubscription>,
+) -> Result<SessionView, String> {
+    let origin = saved_origin(&app)?;
+    let view = session.startup(&origin).await;
+    if view.status == SessionStatus::SignedOut {
+        live.stop();
+    } else {
+        start_live(&app, &session, &live, &origin).await;
+    }
+    Ok(view)
 }
 
 /// @spec CLIENT-016 CLIENT-018 CLIENT-019 CLIENT-020 CLIENT-040
@@ -142,6 +208,7 @@ async fn sign_in(
     app: AppHandle,
     session: State<'_, SessionManager>,
     slot: State<'_, SignInSlot>,
+    live: State<'_, LiveSubscription>,
 ) -> Result<SessionView, String> {
     let origin = saved_origin(&app)?;
     let (cancel_tx, cancel_rx) = oneshot::channel();
@@ -175,7 +242,10 @@ async fn sign_in(
     };
     slot.cancel.lock().unwrap().take();
     match outcome {
-        Ok(view) => Ok(view),
+        Ok(view) => {
+            start_live(&app, &session, &live, &origin).await;
+            Ok(view)
+        }
         Err(error) => {
             session.cancel_sign_in().await;
             Err(error.to_string())
@@ -191,16 +261,24 @@ async fn cancel_sign_in(session: State<'_, SessionManager>, slot: State<'_, Sign
     Ok(())
 }
 
-/// @spec CLIENT-021
+/// @spec CLIENT-021 CLIENT-081
 #[tauri::command]
 async fn sign_out(
     app: AppHandle,
     session: State<'_, SessionManager>,
     slot: State<'_, SignInSlot>,
     embedded: State<'_, embedded::EmbeddedViewState>,
+    live: State<'_, LiveSubscription>,
 ) -> Result<SessionView, String> {
     slot.cancel_in_flight();
-    embedded::sign_out(&app, &session, &embedded).await
+    live.stop();
+    let result = embedded::sign_out(&app, &session, &embedded).await;
+    if result.is_err()
+        && let Ok(origin) = saved_origin(&app)
+    {
+        start_live(&app, &session, &live, &origin).await;
+    }
+    result
 }
 
 /// @spec CLIENT-044 CLIENT-045 CLIENT-046
@@ -253,6 +331,7 @@ pub fn run() {
     builder
         .manage(PendingOrigin::default())
         .manage(SignInSlot::default())
+        .manage(LiveSubscription::default())
         .manage(embedded::EmbeddedViewState::default())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;

@@ -93,15 +93,24 @@ function ago(refreshedAt, now) {
   return 'updated just now';
 }
 
-/** @spec CLIENT-040 */
-export function statusLine(view, now = Math.floor(Date.now() / 1000)) {
+function baseStatus(view, now) {
   const when = view.refreshedAt ? ` · ${ago(view.refreshedAt, now)}` : '';
   switch (view.status) {
     case 'refreshing': return { state: 'refreshing', text: 'Refreshing…' };
     case 'upToDate': return { state: 'ok', text: `Up to date${when}` };
     case 'offline': return { state: 'warn', text: `Offline${when}` };
     case 'failed': return { state: 'warn', text: `Couldn't refresh${when}` };
+    case 'unavailable': return { state: 'error', text: 'Server unavailable' };
     case 'signInRequired': return { state: 'error', text: 'Sign-in required' };
     default: return { state: 'idle', text: '' };
   }
+}
+
+/** @spec CLIENT-040 CLIENT-080 CLIENT-082 */
+export function statusLine(view, now = Math.floor(Date.now() / 1000), connection = null) {
+  const line = baseStatus(view, now);
+  if (connection === 'reconnecting' && line.text && view.status !== 'refreshing') {
+    return { state: line.state === 'ok' ? 'warn' : line.state, text: `${line.text} · Reconnecting…` };
+  }
+  return line;
 }

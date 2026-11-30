@@ -116,6 +116,30 @@ the application's normal authenticated session. No Swagger or Scalar UI is
 added. Documentation does not change the DTO's JSON representation or weaken
 manifest authorization.
 
+## Live Manifest Notifications (owner-approved design, 2026-11-30)
+
+For the owner-selected native live updates, the approved
+`GET /api/manifest/changes` endpoint is an SSE notification stream using the
+same bearer-only policy, issuer/audience checks, and 401 problem challenge as
+the manifest endpoint. It carries only generic `changed` and `unavailable`
+notifications, never site IDs, roles, content, tokens, or unfiltered snapshots.
+Clients still fetch the role-filtered manifest with its existing ETag contract.
+
+The stream subscribes to the composed provider's `IChangeToken`, sends an
+initial state notification, and coalesces pending invalidations into bounded
+memory. Reconnection starts with current state rather than replaying a journal;
+clients revalidate the manifest after connecting. Heartbeats and disabled
+response buffering keep idle connections usable without triggering refreshes.
+Responses are not cacheable. The stream can report unavailability and recovery
+without reading an unavailable catalog.
+
+The connection closes no later than its bearer token's expiry, allowing the
+native host to renew credentials before reconnecting. Request cancellation and
+shutdown release subscriptions. The Development-only OpenAPI document describes
+the new endpoint without changing the existing manifest DTO or schema version.
+The web experience uses its existing authenticated Blazor circuit instead of
+this endpoint. The owner approved these additions, and they are implemented.
+
 ## Native OIDC Configuration Discovery (issue #12)
 
 The native client needs the identity provider and public-client settings before

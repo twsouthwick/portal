@@ -72,7 +72,19 @@ public static class SiteDetailsExtensions
         endpoints.MapGet("/{siteId}/content/{**path}", async (
             string siteId, string? path, HttpContext context, IDigitalFortressProvider digitalFortress, CancellationToken cancellationToken) =>
         {
-            var site = await digitalFortress.GetSiteAsync(siteId, cancellationToken);
+            SiteInfo? site;
+            try
+            {
+                site = await digitalFortress.GetSiteAsync(siteId, cancellationToken);
+            }
+            catch (DigitalFortressCatalogUnavailableException)
+            {
+                // @spec SITE-035
+                return Results.Problem(
+                    statusCode: StatusCodes.Status503ServiceUnavailable,
+                    title: "Site content is temporarily unavailable.");
+            }
+
             if (site is null)
             {
                 return Results.NotFound();

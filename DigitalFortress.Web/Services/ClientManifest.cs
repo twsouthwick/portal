@@ -30,7 +30,7 @@ public sealed record ClientManifest
     [Description("Sites the caller is authorized to see, in provider order.")]
     public required IReadOnlyList<ClientSite> Sites { get; init; }
 
-    // @spec SITE-010 SITE-011 SITE-012 SITE-013 SITE-014 SITE-015 SITE-016 SITE-027 SITE-029 SITE-030
+    // @spec SITE-010 SITE-011 SITE-012 SITE-013 SITE-014 SITE-015 SITE-016 SITE-027 SITE-029 SITE-037
     public static ClientManifest Create(DigitalFortressDetails details, ClaimsPrincipal user)
     {
         ArgumentNullException.ThrowIfNull(details);

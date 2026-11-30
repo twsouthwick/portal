@@ -44,7 +44,9 @@ let addressFromDigitalFortress = false;
 let homeNetwork = false;
 let networkTimer = null;
 let networkSequence = 0;
+let liveConnection = null;
 let hideOffline = false;
+let latestViewRevision = -1;
 
 /** Records a navigation step so platform back (Android's WebView `goBack`) returns to it. */
 function pushStep(step) {
@@ -66,9 +68,19 @@ function rangesKey(manifest) {
   return JSON.stringify(ranges?.length ? ranges : null);
 }
 
+/** @spec CLIENT-084 */
 function setView(next) {
+  if (!Number.isSafeInteger(next?.revision) || next.revision <= latestViewRevision) return false;
+  latestViewRevision = next.revision;
   networkSequence++;
   if (rangesKey(view?.manifest) !== rangesKey(next?.manifest)) homeNetwork = false;
+  view = next;
+  return true;
+}
+
+function setLocalView(next) {
+  networkSequence++;
+  homeNetwork = false;
   view = next;
 }
 
@@ -164,7 +176,7 @@ function renderHeader() {
   manifestName.textContent = manifest?.name || 'Your Digital Fortress';
   manifestDescription.textContent = manifest?.description ?? '';
   manifestDescription.hidden = !manifest?.description;
-  const line = statusLine(view);
+  const line = statusLine(view, undefined, liveConnection);
   refreshStatus.textContent = line.text;
   refreshStatus.dataset.state = line.state;
   refreshButton.disabled = view.status === 'refreshing' || signingIn;
@@ -187,7 +199,9 @@ function renderGrid() {
   if (openSiteId !== null && !selected?.sites.some(site => site.id === openSiteId)) openSiteId = null;
   if (!manifest) {
     siteGroups.replaceChildren(h('p', { class: 'empty-state' },
-      view.status === 'refreshing' ? 'Loading your sites…' : "Your sites couldn't be loaded yet."));
+      view.status === 'refreshing' ? 'Loading your sites…'
+        : view.status === 'unavailable' ? 'Your Digital Fortress is temporarily unavailable. Your sites will return when it recovers.'
+          : "Your sites couldn't be loaded yet."));
     return;
   }
   if (!sites.length) {
@@ -366,14 +380,16 @@ function render() {
 }
 
 async function refresh() {
+  const startingRevision = view?.revision;
   view = { ...view, status: 'refreshing' };
   render();
   try {
-    setView(await invoke('refresh_manifest'));
-    showBanner(view.warning, { state: 'warn' });
+    if (setView(await invoke('refresh_manifest'))) showBanner(view.warning, { state: 'warn' });
   } catch (error) {
-    view = { ...view, status: 'failed' };
-    showBanner(String(error), { state: 'error' });
+    if (view?.revision === startingRevision) {
+      view = { ...view, status: 'failed' };
+      showBanner(String(error), { state: 'error' });
+    }
   }
   render();
   await startNetworkChecks();
@@ -404,6 +420,7 @@ async function signIn() {
 async function signOut() {
   try {
     setView(await invoke('sign_out'));
+    liveConnection = null;
     stopNetworkChecks();
     selectedCategory = null;
     openSiteId = null;
@@ -423,10 +440,11 @@ async function showDigitalFortress(origin, { autoSignIn = false } = {}) {
   digitalFortressView.hidden = true;
   signinOrigin.textContent = origin;
   platform = await invoke('platform').catch(() => 'unknown');
+  liveConnection = null;
   try {
     setView(await invoke('session_startup'));
   } catch (error) {
-    setView({ status: 'signedOut', manifest: null, refreshedAt: null, warning: String(error) });
+    setLocalView({ status: 'signedOut', manifest: null, refreshedAt: null, warning: String(error) });
   }
   addressFromDigitalFortress = false;
   discardSteps(0);
@@ -513,10 +531,29 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !detailsPanel.hidden) hideDetails();
 });
 
+/** Applies a host-pushed catalog view; navigation that is no longer valid is dropped by `render`.
+ * @spec CLIENT-079 CLIENT-082 CLIENT-083 */
+function applyLiveView(next) {
+  if (view === null || view.status === 'signedOut' || !next) return;
+  if (!setView(next)) return;
+  if (digitalFortressView.hidden) return;
+  render();
+  if (next.warning) showBanner(next.warning, { state: 'warn' });
+  startNetworkChecks();
+}
+
+/** @spec CLIENT-080 */
+function applyLiveConnection(state) {
+  liveConnection = state === 'stopped' ? null : state;
+  if (view && !digitalFortressView.hidden && !sitesPanel.hidden) renderHeader();
+}
+
 const tauriEvents = window.__TAURI__?.event;
 if (tauriEvents?.listen) {
-  tauriEvents.listen('embedded-site-error', event => showBanner(String(event.payload), { state: 'error' }))
-    .catch(error => showBanner(String(error), { state: 'error' }));
+  const reportError = error => showBanner(String(error), { state: 'error' });
+  tauriEvents.listen('embedded-site-error', event => showBanner(String(event.payload), { state: 'error' })).catch(reportError);
+  tauriEvents.listen('session-view', event => applyLiveView(event.payload)).catch(reportError);
+  tauriEvents.listen('session-connection', event => applyLiveConnection(event.payload)).catch(reportError);
 }
 
 window.digitalFortressApp = { showDigitalFortress };
