@@ -24,7 +24,7 @@ coverage remains pending. The owner selected the public-client authentication de
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 48 specs
+- `docs/intent/native-client/native-client-specs.md` — 49 specs
 
 ### Tests
 - `Portal.Client/tests/client.test.js`
@@ -78,7 +78,7 @@ smoke scripts.
 | Onboarding presentation | CLIENT-027 to CLIENT-029 | 3 | 0 | Automated viewport, native UI, and screen-reader verification remain unverified |
 | Version footer | CLIENT-030 to CLIENT-033 | 4 | 0 | Browser geometry checked with a mocked host; native UI and device safe-area validation remain pending |
 | Sign-in, encrypted cache, and site list | CLIENT-034 to CLIENT-040, CLIENT-042 to CLIENT-046 | 12 | 0 | Real Authelia, Android deep link/keystore, and native UI E2E remain unverified |
-| Category navigation | CLIENT-041, CLIENT-048 | 2 | 0 | DOM regression covers drill-down, Back/focus, refresh membership, and sign-out reset; native UI validation remains pending |
+| Category navigation | CLIENT-041, CLIENT-048, CLIENT-049 | 3 | 0 | DOM regression covers drill-down, Back/focus, refresh membership, sign-out reset, and a mocked WebView history for platform back; Android device validation remains pending |
 
 **Traceability:** Android signing, ABI, versioning, and release workflow tests
 cite the approved EARS IDs. CLIENT-014 to CLIENT-022, CLIENT-034 to CLIENT-039,
@@ -91,8 +91,9 @@ CLIENT-032; UI tests cite CLIENT-030, CLIENT-032, and CLIENT-033; the Tauri comm
 and UI cite the applicable IDs at entry points. CLIENT-027 has been checked at
 320 and 800 CSS pixels in a browser but has no automated viewport test.
 
-CLIENT-041 and CLIENT-048 have DOM navigation regression coverage in
-`sites.test.js`. CLIENT-030's viewport-height shell was checked in a browser
+CLIENT-041, CLIENT-048, and CLIENT-049 have DOM navigation regression coverage in
+`sites.test.js`; CLIENT-049 relies on the Android host popping WebView history
+(`canGoBack()`/`goBack()`) before exiting, which is not yet verified on a device. CLIENT-030's viewport-height shell was checked in a browser
 at 320×640 and 800×600 with a mocked Tauri host, 120 sites, long details, and a
 long onboarding error. The footer stayed within the viewport while content
 scrolled. These checks do not establish native Android or safe-area behavior;

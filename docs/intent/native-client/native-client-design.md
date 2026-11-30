@@ -426,6 +426,17 @@ activating card/category. Refresh retains a selected category or site only
 while it still exists in the refreshed catalog; otherwise navigation returns
 to the nearest valid parent. Signing out resets category selection.
 
+**[owner-approved 2026-11-29]** Platform back navigation (the Android back
+button or gesture) follows the same path as the in-app Back actions. Each
+category, details, and Change address step records a same-document WebView
+history entry, so the Android host's `canGoBack()`/`goBack()` handling pops
+the client's own step before the activity exits. Back from site details
+returns to the category list, then to categories, and leaves the app only from
+categories. Back from Change address returns to the sign-in panel. In-app Back
+actions consume the same entries, and when refresh, sign-out, or saving a new
+address invalidates a step, the client discards its now-stale entries so a
+later platform Back does not land on a missing view.
+
 Each site card shows the site's icon, name, description, and
 `Private` and `Internal` badges. Badges only describe a site; they neither
 hide it nor grant access. Private toggles and home-network detection remain

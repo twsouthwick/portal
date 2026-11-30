@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { appsFor, badges, groupSites, iconClass, isWebUrl, statusLine } from '../src/sites.js';
 
+const settle = () => new Promise(resolve => setTimeout(resolve));
 const site = (id, categories = [], extra = {}) => ({ id, name: id, categories, apps: [], ...extra });
 
 async function catalogPage(manifest, { windowsLineEndings = false } = {}) {
@@ -51,7 +52,22 @@ async function catalogPage(manifest, { windowsLineEndings = false } = {}) {
   ];
   const elements = Object.fromEntries(ids.map(id => [id, element()]));
   let currentManifest = manifest;
-  const window = { __TAURI__: { core: { invoke: async command => {
+  const entries = [null];
+  let entryIndex = 0;
+  const windowListeners = {};
+  const history = {
+    get state() { return entries[entryIndex]; },
+    pushState(state) { entries.splice(entryIndex + 1); entries.push(state); entryIndex++; },
+    replaceState(state) { entries[entryIndex] = state; },
+    go(delta) {
+      const next = Math.max(0, Math.min(entries.length - 1, entryIndex + delta));
+      if (next === entryIndex) return;
+      entryIndex = next;
+      setTimeout(() => windowListeners.popstate?.({ state: entries[entryIndex] }));
+    },
+    back() { this.go(-1); },
+  };
+  const window = { history, addEventListener(name, handler) { windowListeners[name] = handler; }, __TAURI__: { core: { invoke: async command => {
     if (command === 'saved_portal_url') return null;
     if (command === 'platform') return 'android';
     if (command === 'sign_out') return { status: 'signedOut', manifest: null };
@@ -77,6 +93,14 @@ async function catalogPage(manifest, { windowsLineEndings = false } = {}) {
     elements, nodes, showPortal: window.portalApp.showPortal,
     get activeElement() { return activeElement; },
     setManifest(value) { currentManifest = value; },
+    /** Mirrors the Android host: pops WebView history when possible, otherwise reports an app exit. */
+    async platformBack() {
+      await settle();
+      if (entryIndex === 0) return false;
+      history.back();
+      await settle();
+      return true;
+    },
   };
 }
 
@@ -132,6 +156,57 @@ it('refresh preserves valid selections and returns to a valid parent when member
   await page.elements['signout-button'].click();
   await page.showPortal('https://portal.example');
   assert.equal(groups.querySelectorAll('.site-card').length, 0);
+});
+
+// @spec CLIENT-049
+it('platform back walks details, category list, and categories before leaving the app', async () => {
+  const page = await catalogPage({ name: 'Portal', sites: [site('photos', ['media']), site('films', ['family'])] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[1].click();
+  groups.querySelectorAll('.site-card')[0].click();
+  assert.equal(await page.platformBack(), true);
+  assert.equal(page.elements['site-details'].hidden, true);
+  assert.equal(groups.hidden, false);
+  assert.equal(page.activeElement.dataset.siteId, 'films');
+  assert.equal(await page.platformBack(), true);
+  assert.equal(groups.querySelectorAll('.site-card').length, 0);
+  assert.equal(page.activeElement.dataset.category, 'family');
+  assert.equal(await page.platformBack(), false);
+
+  groups.querySelectorAll('.category-card')[0].click();
+  groups.querySelectorAll('.site-card')[0].click();
+  page.nodes.find(node => node.attributes.id === 'details-back').click();
+  assert.equal(await page.platformBack(), true);
+  assert.equal(groups.querySelectorAll('.site-card').length, 0);
+  assert.equal(await page.platformBack(), false);
+});
+
+// @spec CLIENT-049
+it('platform back returns from Change address and skips steps removed by refresh, sign-out, or saving', async () => {
+  const page = await catalogPage({ name: 'Portal', sites: [site('photos', ['media']), site('films', ['media'])] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  groups.querySelectorAll('.site-card')[0].click();
+  page.setManifest({ name: 'Portal', sites: [site('films', ['family'])] });
+  await page.elements['refresh-button'].click();
+  assert.equal(await page.platformBack(), false);
+
+  groups.querySelectorAll('.category-card')[0].click();
+  await page.elements['signout-button'].click();
+  assert.equal(await page.platformBack(), false);
+
+  page.elements['change-address'].click();
+  assert.equal(page.elements['onboarding-view'].hidden, false);
+  assert.equal(await page.platformBack(), true);
+  assert.equal(page.elements['onboarding-view'].hidden, true);
+  assert.equal(page.elements['portal-view'].hidden, false);
+  assert.equal(page.activeElement, page.elements['change-address']);
+  assert.equal(await page.platformBack(), false);
+
+  page.elements['change-address'].click();
+  await page.showPortal('https://other.example');
+  assert.equal(page.elements['onboarding-view'].hidden, true);
+  assert.equal(await page.platformBack(), false);
 });
 
 // @spec CLIENT-041
