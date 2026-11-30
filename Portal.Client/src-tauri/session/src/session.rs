@@ -77,6 +77,7 @@ pub struct SessionManager {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EmbeddedSite {
+    pub site_name: String,
     pub site_url: Url,
     pub issuer_origin: String,
 }
@@ -465,6 +466,7 @@ impl SessionManager {
             return None;
         }
         Some(EmbeddedSite {
+            site_name: site.name.clone(),
             site_url,
             issuer_origin: issuer.origin().ascii_serialization(),
         })
@@ -636,7 +638,7 @@ mod tests {
         assert_eq!(stored.refresh_token.as_deref(), Some("refresh-1"));
     }
 
-    // @spec CLIENT-050
+    // @spec CLIENT-050 CLIENT-063
     #[tokio::test]
     async fn embedded_site_is_resolved_only_from_the_active_manifest_and_requires_https() {
         let idp = mock_idp().await;
@@ -647,6 +649,7 @@ mod tests {
         sign_in(&manager, &origin).await;
 
         let embedded = manager.embedded_site(&origin, "media").await.unwrap();
+        assert_eq!(embedded.site_name, "Media");
         assert_eq!(embedded.site_url.as_str(), "https://media.example.com/watch");
         assert_eq!(embedded.issuer_origin, idp.issuer());
         assert!(manager.embedded_site(&origin, "unknown").await.is_none());
