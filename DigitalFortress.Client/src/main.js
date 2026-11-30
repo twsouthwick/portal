@@ -26,7 +26,7 @@ const outcomeMessages = {
 
 function showWebsiteVersion(version) {
   websiteVersion.hidden = !version;
-  websiteVersion.textContent = version ? `Website ${version}` : '';
+  websiteVersion.textContent = version ? `Website: ${version}` : '';
 }
 
 function showStatus(message, state) {
@@ -101,7 +101,7 @@ window.digitalFortressOnboarding = {
 
 if (invoke) {
   invoke('app_version').then(version => {
-    appVersion.textContent = `App ${version}`;
+    appVersion.textContent = `App: ${version}`;
   }, () => {});
   const startupGeneration = checkGeneration;
   invoke('saved_digital_fortress_version').then(version => {

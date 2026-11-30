@@ -57,9 +57,9 @@ async function catalogPage(manifest, {
   const ids = [
     'onboarding-view', 'digital-fortress-view', 'digital-fortress-banner', 'digital-fortress-banner-text', 'digital-fortress-banner-cancel',
     'signin-panel', 'signin-title', 'signin-origin', 'signin-button', 'change-address', 'sites-panel',
-    'manifest-name', 'manifest-description', 'refresh-status', 'refresh-button', 'header-signin',
+    'manifest-name', 'manifest-description', 'catalog-header-controls', 'refresh-status', 'refresh-button', 'header-signin',
     'signout-button', 'site-groups', 'site-details', 'network-status', 'bootstrap-view', 'digital-fortress-status',
-    'hide-offline-apps', 'offline-filter-status',
+    'hide-offline-apps', 'offline-filter-status', 'settings-button', 'settings-panel', 'settings-back', 'settings-origin',
     'digital-fortress-url-form', 'digital-fortress-url', 'digital-fortress-connect', 'app-version', 'website-version',
   ];
   const elements = Object.fromEntries(ids.map(id => [id, element()]));
@@ -170,16 +170,111 @@ async function catalogPage(manifest, {
   };
 }
 
-// @spec CLIENT-077
-it('places the accessible offline switch in a toolbar before catalog content', async () => {
+// @spec CLIENT-030 CLIENT-040 CLIENT-074 CLIENT-077 CLIENT-085 CLIENT-086
+it('keeps the name, Sign in, and Settings gear in the header and the other controls in Settings', async () => {
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
-  const toolbar = html.match(/<div class="catalog-toolbar">([\s\S]*?)<\/div>/);
-  assert.ok(toolbar, 'catalog toolbar is present');
-  assert.match(toolbar[1], /<label\b[^>]*>[\s\S]*<input\b(?=[^>]*id="hide-offline-apps")(?=[^>]*type="checkbox")(?=[^>]*role="switch")/);
-  assert.match(toolbar[1], /Hide offline apps/);
-  const headerEnd = html.indexOf('</header>', html.indexOf('<section id="sites-panel"'));
-  assert.ok(headerEnd !== -1 && headerEnd < html.indexOf(toolbar[0]));
-  assert.ok(html.indexOf(toolbar[0]) < html.indexOf('<div id="site-groups">'));
+  const header = html.match(/<header class="app-header">([\s\S]*?)<\/header>/);
+  assert.ok(header, 'shared header is present');
+  for (const id of ['manifest-name', 'manifest-description', 'header-signin', 'settings-button']) {
+    assert.match(header[1], new RegExp(`id="${id}"`));
+  }
+  assert.match(header[1], /<button\b(?=[^>]*id="settings-button")(?=[^>]*aria-label="Settings")[^>]*>\s*<i class="bi bi-gear"/);
+  for (const id of ['refresh-status', 'refresh-button', 'signout-button', 'hide-offline-apps', 'app-version', 'website-version']) {
+    assert.doesNotMatch(header[1], new RegExp(`id="${id}"`));
+  }
+  const settings = html.match(/<section id="settings-panel"[^>]*>([\s\S]*?)<\/section>\s*<\/main>/);
+  assert.ok(settings, 'settings page is present');
+  const order = ['settings-back', 'settings-origin', 'refresh-status', 'refresh-button', 'hide-offline-apps', 'signout-button', 'app-version', 'website-version']
+    .map(id => settings[1].indexOf(`id="${id}"`));
+  assert.ok(order.every(index => index >= 0), 'settings contains every control');
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), 'settings controls are in order');
+  assert.match(settings[1], /<label\b[^>]*>[\s\S]*<input\b(?=[^>]*id="hide-offline-apps")(?=[^>]*type="checkbox")(?=[^>]*role="switch")/);
+  assert.match(settings[1], /Hide offline apps/);
+  assert.doesNotMatch(html, /<footer\b/);
+  assert.equal((html.match(/id="manifest-name"/g) ?? []).length, 1);
+});
+
+// @spec CLIENT-049 CLIENT-086
+it('opens Settings from the gear and returns to the same catalog view with in-app or platform Back', async () => {
+  const page = await catalogPage({ name: 'Family Fortress', sites: [site('one', ['Media'])] });
+  const { elements } = page;
+  assert.equal(elements['settings-panel'].hidden, true);
+  const groups = elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  groups.querySelectorAll('.site-card')[0].click();
+
+  for (const leave of [() => elements['settings-back'].click(), () => page.platformBack()]) {
+    await elements['settings-button'].click();
+    assert.equal(elements['settings-panel'].hidden, false);
+    assert.equal(elements['sites-panel'].hidden, true);
+    assert.equal(elements['settings-origin'].textContent, 'https://digital-fortress.example');
+    assert.equal(page.activeElement, elements['settings-back']);
+    await leave();
+    await settle();
+    assert.equal(elements['settings-panel'].hidden, true);
+    assert.equal(elements['sites-panel'].hidden, false);
+    assert.equal(elements['site-details'].hidden, false, 'site details are still open');
+    assert.equal(page.activeElement, elements['settings-button']);
+  }
+  assert.equal(await page.platformBack(), true);
+  assert.equal(elements['site-details'].hidden, true, 'platform Back continues to the category list');
+  assert.equal(await page.platformBack(), true);
+  assert.equal(await page.platformBack(), false);
+});
+
+// @spec CLIENT-040 CLIENT-086
+it('updates Settings while open and shows sign-in after signing out from it', async () => {
+  const page = await catalogPage({ name: 'Family Fortress', sites: [] });
+  const { elements } = page;
+  await elements['settings-button'].click();
+  await page.emit('session-connection', 'reconnecting');
+  assert.match(elements['refresh-status'].textContent, /Reconnecting/);
+  assert.equal(elements['settings-panel'].hidden, false);
+
+  await elements['signout-button'].click();
+  assert.equal(elements['settings-panel'].hidden, true);
+  assert.equal(elements['signin-panel'].hidden, false);
+  assert.equal(elements['catalog-header-controls'].hidden, true);
+});
+
+// @spec CLIENT-040 CLIENT-085
+it('updates the shared header from the manifest and resets it after sign-out', async () => {
+  const page = await catalogPage({ name: 'Family Fortress', description: 'Our sites', sites: [] }, {
+    commands: { sign_out: () => ({ revision: 101, status: 'signedOut', manifest: null }) },
+  });
+  assert.equal(page.elements['manifest-name'].textContent, 'Family Fortress');
+  assert.equal(page.elements['manifest-description'].textContent, 'Our sites');
+  assert.equal(page.elements['manifest-description'].hidden, false);
+  assert.equal(page.elements['catalog-header-controls'].hidden, false);
+
+  await page.emit('session-view', { revision: 100, status: 'upToDate', manifest: { name: 'Updated Fortress', sites: [] } });
+  assert.equal(page.elements['manifest-name'].textContent, 'Updated Fortress');
+  assert.equal(page.elements['manifest-description'].hidden, true);
+
+  await page.elements['signout-button'].click();
+  assert.equal(page.elements['manifest-name'].textContent, 'Digital Fortress');
+  assert.equal(page.elements['manifest-description'].hidden, true);
+  assert.equal(page.elements['catalog-header-controls'].hidden, true);
+});
+
+// @spec CLIENT-085
+it('uses a fallback title for a catalog without a manifest', async () => {
+  const page = await catalogPage(null);
+  assert.equal(page.elements['manifest-name'].textContent, 'Your Digital Fortress');
+  assert.equal(page.elements['catalog-header-controls'].hidden, false);
+});
+
+// @spec CLIENT-040
+it('offers sign-in in the header when a cached catalog requires authentication', async () => {
+  const manifest = { name: 'Cached Fortress', sites: [] };
+  const needsSignIn = () => ({ status: 'signInRequired', manifest });
+  const page = await catalogPage(manifest, {
+    commands: { session_startup: needsSignIn, refresh_manifest: needsSignIn },
+  });
+  assert.equal(page.elements['manifest-name'].textContent, 'Cached Fortress');
+  assert.equal(page.elements['catalog-header-controls'].hidden, false);
+  assert.equal(page.elements['header-signin'].hidden, false);
+  assert.equal(page.elements['settings-button'].hidden, false);
 });
 
 // @spec CLIENT-076 CLIENT-077
@@ -398,7 +493,7 @@ it('applies the saved offline filter after connecting and signing in', async () 
   assert.match(page.elements['site-groups'].textContent, /Offline/);
 });
 
-// @spec CLIENT-071 CLIENT-072
+// @spec CLIENT-071 CLIENT-072 CLIENT-085
 it('connects through both frontend modules and leaves the address usable while the post-login catalog refresh is pending', async () => {
   let resolveRefresh;
   const refresh = new Promise(resolve => { resolveRefresh = resolve; });
@@ -423,9 +518,11 @@ it('connects through both frontend modules and leaves the address usable while t
   assert.equal(page.elements['onboarding-view'].hidden, false);
   assert.equal(page.elements['digital-fortress-url'].disabled, false);
   assert.equal(page.elements['digital-fortress-connect'].disabled, false);
-  resolveRefresh({ status: 'signedOut', manifest: null });
+  resolveRefresh({ status: 'upToDate', manifest: { name: 'Old Fortress', sites: [] } });
   await connecting;
   await settle();
+  assert.equal(page.elements['manifest-name'].textContent, 'Digital Fortress');
+  assert.equal(page.elements['catalog-header-controls'].hidden, true);
 });
 
 // @spec CLIENT-028 CLIENT-049 CLIENT-071

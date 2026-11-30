@@ -293,13 +293,13 @@ While signed in, the Rust host keeps one `GET /api/manifest/changes`
 server-sent-event subscription open with the same bearer token. A `changed`
 event or reconnect revalidates the manifest and pushes the new view to the
 UI; `unavailable` or a manifest `503` hides the catalog and deletes its cache
-until a successful refresh. The header reports reconnection, and manual
-Refresh stays available.
+until a successful refresh. The gear in the catalog header opens Settings,
+which shows the connected address, refresh status (including reconnection)
+with a manual Refresh, the Hide offline apps switch, Sign out, and the app and
+website versions. Back returns to the previous catalog view.
 The site list starts with category buttons and site counts, then shows only
 the selected category's cards. Details return to that category; Back to
-categories returns to the chooser. The version footer stays outside the
-scrolling content on onboarding, sign-in, category lists, and details.
-The app version is left-aligned and the website version is right-aligned.
+categories returns to the chooser. The native client has no version footer.
 The details view includes apps for the current platform and sanitized usage
 instructions. The client hides internal sites unless a local interface matches
 the manifest's configured or default home-network CIDRs. This is a presentation
