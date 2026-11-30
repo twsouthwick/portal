@@ -341,7 +341,7 @@ button:focus-visible {
   background: var(--error-bg);
 }
 
-/* @spec CLIENT-030 CLIENT-032 */
+/* @spec CLIENT-030 CLIENT-032 CLIENT-074 */
 .app-footer {
   display: flex;
   flex-shrink: 0;
@@ -354,9 +354,13 @@ button:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.footer-version + .footer-version::before {
-  content: "·";
-  margin-right: .5rem;
+#app-version {
+  text-align: left;
+}
+
+#website-version {
+  margin-left: auto;
+  text-align: right;
 }
 
 .footer-version:empty,
