@@ -50,6 +50,12 @@ unsettled intent before implementation. Update this index and the affected
 arrow documents in the same change. A rename or re-parenting must update
 path-concatenated spec IDs and every citation atomically.
 
+Keep `index.yaml` safe for parallel changes: do not add a generated
+`last_updated` field, and keep `next` and `drift` as block lists with one
+independent item per line. `.gitattributes` applies Git's union merge driver to
+the index so concurrent additions can be retained; review the merged YAML for
+duplicate or contradictory entries before committing.
+
 ## Known deferred discrepancies
 
 - `AGENTS.md` describes .NET 10 and says there are no test projects; the
