@@ -11,7 +11,8 @@ access control.
 - **Static content** served alongside each subsite
 - **Markdown usage guides** for subsites
 - **App protocol launching** with app-store fallbacks
-- **Private mode detection** to show private sites only in incognito mode
+- **Web private mode detection** to show private sites only in incognito mode
+- **Native home-network visibility** for internal sites
 - **Category-first browsing** in native apps and the web portal: select a
   category to see its sites, then return with Back to categories
 - **Always-visible version footer** while page content scrolls
@@ -42,8 +43,8 @@ emulator, while the ARM64 libraries are inspected but not device-tested.
 
 The desktop binaries are unsigned; Windows needs the WebView2 runtime, and
 Linux needs a compatible desktop and AppImage/FUSE support (or extraction).
-The client can check and save a Portal address, but cannot yet sign in or load
-the site catalog. See the [developer guide](developer.md#ci-and-contribution-checks)
+The client can save a Portal address, sign in, and display the authorized
+site catalog. See the [developer guide](developer.md#ci-and-contribution-checks)
 for release channels, verification, provenance, and signing details.
 
 ## Authentication
@@ -108,9 +109,25 @@ Create a `manifest.json` in the root of your sites directory:
 ```json
 {
   "name": "Family Home Portal",
-  "description": "Central hub for family resources and home services"
+  "description": "Central hub for family resources and home services",
+  "homeNetworkCidrs": ["192.168.50.0/24", "fd42:1234:5678::/48"]
 }
 ```
+
+`homeNetworkCidrs` is an optional array of IPv4 or IPv6 CIDR strings. A
+nonempty list replaces the defaults; an omitted or empty list uses
+`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, and `fc00::/7`.
+Loopback and link-local addresses are excluded by default but may be
+explicitly configured. Invalid entries or a non-array value fail catalog
+loading. CIDRs may include host bits, which are ignored when matching.
+Kubernetes-only deployments use the defaults unless a root manifest is
+supplied through `SITE_PATH`.
+
+The native client hides internal sites unless an assigned local interface
+address matches a range. VPN and virtual interfaces count too, so a match
+does **not** prove that the device is on the home network or grant access;
+server-side role authorization remains authoritative. The web portal's
+separate remote-IP behavior is unchanged.
 
 ### Subsite configuration
 

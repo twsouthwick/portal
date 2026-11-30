@@ -10,6 +10,7 @@ internal sealed partial class FilePortalProvider(IFileProvider files) : IPortalP
 
     public async ValueTask<Services.PortalDetails> GetSiteDetailsAsync(CancellationToken cancellationToken = default) => await _task;
 
+    // @spec SITE-027 SITE-028
     public static async Task<Services.PortalDetails> CreateSite(IFileProvider files)
     {
         var details = await PortalDetails.Parse(files.GetFileInfo("manifest.json"));
@@ -18,6 +19,7 @@ internal sealed partial class FilePortalProvider(IFileProvider files) : IPortalP
         return new(details.Name)
         {
             Description = details.Description,
+            HomeNetworkCidrs = details.GetHomeNetworkCidrs(),
             Sites = subsites,
         };
     }
@@ -83,6 +85,34 @@ internal sealed partial class FilePortalProvider(IFileProvider files) : IPortalP
         {
             get => field ?? string.Empty;
             set;
+        }
+
+        public JsonElement HomeNetworkCidrs { get; set; }
+
+        public IReadOnlyList<string>? GetHomeNetworkCidrs()
+        {
+            if (HomeNetworkCidrs.ValueKind == JsonValueKind.Undefined)
+            {
+                return null;
+            }
+
+            if (HomeNetworkCidrs.ValueKind != JsonValueKind.Array)
+            {
+                throw new InvalidDataException("homeNetworkCidrs must be an array of IPv4 or IPv6 CIDR strings.");
+            }
+
+            var ranges = new List<string>();
+            foreach (var entry in HomeNetworkCidrs.EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.String)
+                {
+                    throw new InvalidDataException("homeNetworkCidrs must contain only IPv4 or IPv6 CIDR strings.");
+                }
+
+                ranges.Add(entry.GetString()!);
+            }
+
+            return ranges;
         }
 
         public static async ValueTask<PortalDetails> Parse(IFileInfo? file)

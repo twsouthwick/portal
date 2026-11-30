@@ -7,9 +7,13 @@ import { appsFor, badges, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLin
 const settle = () => new Promise(resolve => setTimeout(resolve));
 const site = (id, categories = [], extra = {}) => ({ id, name: id, categories, apps: [], ...extra });
 
-async function catalogPage(manifest, { windowsLineEndings = false } = {}) {
+async function catalogPage(manifest, { windowsLineEndings = false, homeNetwork = true, waitForStartup = true } = {}) {
   let activeElement;
   const nodes = [];
+  const listeners = {};
+  const timers = new Map();
+  const networkRequests = [];
+  let nextTimer = 0;
   function element(tag = 'div') {
     const node = {
       tag, children: [], dataset: {}, hidden: false, attributes: {}, listeners: {},
@@ -48,14 +52,13 @@ async function catalogPage(manifest, { windowsLineEndings = false } = {}) {
     'onboarding-view', 'portal-view', 'portal-banner', 'portal-banner-text', 'portal-banner-cancel',
     'signin-panel', 'signin-title', 'signin-origin', 'signin-button', 'change-address', 'sites-panel',
     'manifest-name', 'manifest-description', 'refresh-status', 'refresh-button', 'header-signin',
-    'signout-button', 'site-groups', 'site-details',
+    'signout-button', 'site-groups', 'site-details', 'network-status',
   ];
   const elements = Object.fromEntries(ids.map(id => [id, element()]));
   const calls = [];
   let currentManifest = manifest;
   const entries = [null];
   let entryIndex = 0;
-  const windowListeners = {};
   const history = {
     get state() { return entries[entryIndex]; },
     pushState(state) { entries.splice(entryIndex + 1); entries.push(state); entryIndex++; },
@@ -64,16 +67,26 @@ async function catalogPage(manifest, { windowsLineEndings = false } = {}) {
       const next = Math.max(0, Math.min(entries.length - 1, entryIndex + delta));
       if (next === entryIndex) return;
       entryIndex = next;
-      setTimeout(() => windowListeners.popstate?.({ state: entries[entryIndex] }));
+      setTimeout(() => listeners.popstate?.({ state: entries[entryIndex] }));
     },
     back() { this.go(-1); },
   };
-  const window = { history, addEventListener(name, handler) { windowListeners[name] = handler; }, __TAURI__: { core: { invoke: async (command, args) => {
+  const window = {
+    history,
+    addEventListener(name, handler) { listeners[name] = handler; },
+    setInterval(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, delay }); return id; },
+    clearInterval(id) { timers.delete(id); },
+    __TAURI__: { core: { invoke: async (command, args) => {
     calls.push({ command, args });
     if (command === 'saved_portal_url') return null;
     if (command === 'platform') return 'android';
     if (command === 'sign_out') return { status: 'signedOut', manifest: null };
     if (command === 'open_site_in_app') return undefined;
+    if (command === 'home_network_status') {
+      networkRequests.push(args);
+      if (homeNetwork instanceof Error) throw homeNetwork;
+      return typeof homeNetwork === 'function' ? homeNetwork(args) : homeNetwork;
+    }
     if (command === 'session_startup' || command === 'refresh_manifest') {
       return { status: 'upToDate', manifest: currentManifest };
     }
@@ -81,22 +94,31 @@ async function catalogPage(manifest, { windowsLineEndings = false } = {}) {
   } } } };
   const source = await readFile(new URL('../src/portal.js', import.meta.url), 'utf8');
   const script = (windowsLineEndings ? source.replace(/\r?\n/g, '\r\n') : source).replace(/^import .*;\r?\n/gm, '');
+  const document = {
+    hidden: false,
+    getElementById: id => elements[id] ?? nodes.find(node => node.attributes.id === id),
+    createElement: element,
+    addEventListener(name, handler) { listeners[`document:${name}`] = handler; },
+  };
   runInNewContext(script, {
     appsFor, badges, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine,
     URL,
     CSS: { escape: value => value },
-    document: {
-      getElementById: id => elements[id] ?? nodes.find(node => node.attributes.id === id),
-      createElement: element,
-      addEventListener() {},
-    },
+    document,
     window,
   });
-  await window.portalApp.showPortal('https://portal.example');
+  const startup = window.portalApp.showPortal('https://portal.example');
+  if (waitForStartup) await startup;
   return {
-    elements, nodes, calls, showPortal: window.portalApp.showPortal,
+    elements, nodes, calls, startup, showPortal: window.portalApp.showPortal,
     get activeElement() { return activeElement; },
     setManifest(value) { currentManifest = value; },
+    setHomeNetwork(value) { homeNetwork = value; },
+    get networkRequests() { return networkRequests; },
+    get timers() { return timers; },
+    async tickNetwork() { await Promise.all([...timers.values()].map(timer => timer.callback())); },
+    async focus() { await listeners.focus?.(); },
+    async foreground() { document.hidden = false; await listeners['document:visibilitychange']?.(); },
     /** Mirrors the Android host: pops WebView history when possible, otherwise reports an app exit. */
     async platformBack() {
       await settle();
@@ -134,6 +156,177 @@ it('offers Open in app only for HTTPS sites and sends the site ID to the host', 
     groups.querySelectorAll('.site-card').find(card => card.dataset.siteId === siteId).click();
     assert.equal(page.elements['site-details'].querySelectorAll('.details-open-in-app').length, 0);
   }
+});
+
+// @spec CLIENT-056 CLIENT-057
+it('keeps internal sites hidden until the initial interface check succeeds', async () => {
+  let resolveCheck;
+  let notifyCheckStarted;
+  const checkStarted = new Promise(resolve => { notifyCheckStarted = resolve; });
+  let calls = 0;
+  const page = await catalogPage({ name: 'Portal', sites: [
+    site('public', ['shared']), site('internal', ['shared'], { isInternal: true }),
+  ] }, {
+    waitForStartup: false,
+    homeNetwork: () => {
+      if (calls++ > 0) return true;
+      notifyCheckStarted();
+      return new Promise(resolve => { resolveCheck = resolve; });
+    },
+  });
+  await checkStarted;
+  const groups = page.elements['site-groups'];
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /1 site/);
+
+  resolveCheck(true);
+  await page.startup;
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /2 sites/);
+});
+
+// @spec CLIENT-056 CLIENT-057
+it('hides internal sites and category counts off network, then updates on network changes', async () => {
+  const page = await catalogPage({ name: 'Portal', sites: [
+    site('public', ['shared']), site('private', ['shared'], { isPrivate: true }),
+    site('internal', ['shared'], { isInternal: true }),
+    site('internal-only', ['private-network'], { isInternal: true }),
+  ] }, { homeNetwork: false });
+  const groups = page.elements['site-groups'];
+  assert.deepEqual(groups.querySelectorAll('.category-card').map(card => card.dataset.category), ['shared']);
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /2 sites/);
+  groups.querySelectorAll('.category-card')[0].click();
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['public', 'private']);
+
+  assert.equal([...page.timers.values()][0].delay, 10_000);
+  page.setHomeNetwork(true);
+  await page.tickNetwork();
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['public', 'private', 'internal']);
+  groups.querySelectorAll('.site-card')[2].click();
+  assert.equal(page.elements['site-details'].hidden, false);
+
+  page.setHomeNetwork(false);
+  await page.focus();
+  assert.equal(page.elements['site-details'].hidden, true);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['public', 'private']);
+  await page.elements['signout-button'].click();
+  assert.equal(page.timers.size, 0);
+});
+
+// @spec CLIENT-056 CLIENT-057
+it('reports interface inspection errors without showing internal sites and recovers', async () => {
+  const page = await catalogPage({ name: 'Portal', sites: [
+    site('public', ['shared']), site('internal', ['shared'], { isInternal: true }),
+  ] }, { homeNetwork: new Error('interface enumeration failed') });
+  const groups = page.elements['site-groups'];
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /1 site/);
+  assert.equal(page.elements['network-status'].hidden, false);
+  assert.match(page.elements['network-status'].textContent, /network/i);
+
+  page.setHomeNetwork(true);
+  await page.tickNetwork();
+  assert.equal(page.elements['network-status'].hidden, true);
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /2 sites/);
+
+  page.setHomeNetwork(new Error('interface enumeration failed again'));
+  await page.tickNetwork();
+  assert.equal(page.elements['network-status'].hidden, false);
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /1 site/);
+});
+
+// @spec CLIENT-056 CLIENT-057
+it('returns from a hidden internal-only category when the app returns to the foreground', async () => {
+  const page = await catalogPage({ name: 'Portal', sites: [
+    site('public', ['shared']), site('internal', ['local'], { isInternal: true }),
+  ] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[1].click();
+  groups.querySelectorAll('.site-card')[0].click();
+
+  page.setHomeNetwork(false);
+  await page.foreground();
+
+  assert.equal(page.elements['site-details'].hidden, true);
+  assert.deepEqual(groups.querySelectorAll('.category-card').map(card => card.dataset.category), ['shared']);
+  assert.equal(page.activeElement.dataset.category, 'shared');
+  assert.equal(await page.platformBack(), false);
+});
+
+// @spec CLIENT-049 CLIENT-056 CLIENT-057
+it('restarts network checks after platform back from Change address', async () => {
+  const page = await catalogPage({ name: 'Portal', sites: [
+    site('public', ['shared']), site('internal', ['shared'], { isInternal: true }),
+  ] });
+  const groups = page.elements['site-groups'];
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /2 sites/);
+  page.elements['change-address'].click();
+  assert.equal(page.timers.size, 0);
+
+  page.setHomeNetwork(false);
+  assert.equal(await page.platformBack(), true);
+  assert.equal(page.timers.size, 1);
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /1 site/);
+
+  page.setHomeNetwork(true);
+  await page.tickNetwork();
+  assert.match(groups.querySelectorAll('.category-card')[0].textContent, /2 sites/);
+});
+
+// @spec CLIENT-056 CLIENT-057
+it('preserves the focused details control when the network status is unchanged', async () => {
+  const page = await catalogPage({ name: 'Portal', sites: [
+    site('internal', ['local'], { isInternal: true }),
+  ] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  groups.querySelectorAll('.site-card')[0].click();
+  const details = page.elements['site-details'];
+  const back = details.querySelectorAll('.back-button')[0];
+  assert.equal(page.activeElement, back);
+
+  await page.tickNetwork();
+
+  assert.equal(details.querySelectorAll('.back-button')[0], back);
+  assert.equal(page.activeElement, back);
+});
+
+// @spec CLIENT-056 CLIENT-057
+it('drops obsolete checks after a refreshed manifest changes the ranges', async () => {
+  const page = await catalogPage({
+    name: 'Portal', homeNetworkCidrs: ['10.0.0.0/8'],
+    sites: [site('internal', ['local'], { isInternal: true })],
+  }, { homeNetwork: false });
+  let resolveOld;
+  page.setHomeNetwork(() => new Promise(resolve => { resolveOld = resolve; }));
+  const oldCheck = page.tickNetwork();
+
+  page.setManifest({
+    name: 'Portal', homeNetworkCidrs: ['192.0.2.0/24'],
+    sites: [site('internal', ['local'], { isInternal: true })],
+  });
+  page.setHomeNetwork(true);
+  await page.elements['refresh-button'].click();
+  assert.equal(page.networkRequests.at(-1).homeNetworkCidrs[0], '192.0.2.0/24');
+  assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 1);
+  resolveOld(false);
+  await oldCheck;
+  assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 1);
+});
+
+// @spec CLIENT-057
+it('does not let an older interface check override a newer result', async () => {
+  const page = await catalogPage({ name: 'Portal', sites: [
+    site('internal', ['local'], { isInternal: true }),
+  ] }, { homeNetwork: false });
+  const resolvers = [];
+  page.setHomeNetwork(() => new Promise(resolve => resolvers.push(resolve)));
+  const older = page.tickNetwork();
+  const newer = page.focus();
+
+  resolvers[1](true);
+  await newer;
+  assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 1);
+  resolvers[0](false);
+  await older;
+  assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 1);
 });
 
 // @spec CLIENT-041 CLIENT-048

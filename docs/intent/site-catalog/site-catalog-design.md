@@ -101,6 +101,7 @@ Kubernetes directly.
 |---|---|---|
 | Manifest | `schemaVersion` | Constant; currently `1`. |
 | Manifest | `name`, `description` | `PortalDetails.Name`, `Description` |
+| Manifest | `homeNetworkCidrs` | Optional portal-level IPv4 and IPv6 CIDR strings |
 | Manifest | `sites` | Authorized `PortalDetails.Sites`, in provider order |
 | Site | `id`, `name`, `description`, `icon`, `categories` | Same-named `SiteInfo` fields |
 | Site | `url` | `SiteInfo.Url` after validation; omitted (null) when invalid or empty |
@@ -128,6 +129,33 @@ UX-004); it carries `isPrivate` and `isInternal` so the client can decide. It
 also returns every valid app rather than filtering by device platform; the
 client selects apps for its own OS. This keeps one representation per user,
 which suits conditional requests. If no site is authorized, `sites` is empty.
+
+### Home-network ranges (owner-approved; issue #53)
+
+An operator may specify `homeNetworkCidrs` in the root sites `manifest.json`,
+as an array of IPv4 or IPv6 CIDR strings. The file and ZIP providers attach
+the list to `PortalDetails`; the composite keeps the first provider's portal
+metadata as it does for the portal name. A Kubernetes-only deployment has no
+configured list unless it also supplies a file source through `SITE_PATH`.
+
+The projection omits the optional field when the source omits it, and
+preserves an explicitly empty array. A client treats both cases as the
+default ranges: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, and
+`fc00::/7`. Configured nonempty lists replace, rather than extend, the
+defaults. The additive field keeps `schemaVersion` at 1; the response ETag
+continues to cover the complete role-filtered representation.
+
+Each entry must be an IPv4 or IPv6 address followed by `/` and a numeric
+prefix length from 0 through 32 or 128, respectively. Host bits may be set;
+matching uses the indicated network prefix. A null, non-array, non-string,
+malformed address, missing prefix, or out-of-range prefix is an error rather
+than an omitted entry or a default. A file-provider error is logged and the
+client manifest endpoint returns its existing 503 problem response, not a
+partial manifest.
+
+The field is only a client presentation hint. It does not change role
+filtering, static-content authorization, or the web portal's separate
+remote-IP behavior.
 
 ### URL and protocol validation
 
@@ -174,6 +202,7 @@ document is the machine-readable form of this contract.
 | Client manifest source | Project from `IPortalProvider.GetSiteDetailsAsync`. | Expose `PortalSite` or a separate client catalog. | Owner-approved (issue #6): one catalog for UI and clients. |
 | Client manifest versioning | Integer `schemaVersion` body field. | URL-path versioning; both. | Owner-approved (issue #6). |
 | Private/internal sites in the manifest | Include with `isPrivate`/`isInternal` flags. | Exclude, or include without flags. | Owner-approved (issue #6): the client applies context-dependent behavior. |
+| Home-network configuration | **[owner-approved; issue #53]** Optional root sites manifest list; absent or empty uses client defaults. | Separate application setting; empty matches nothing. | Keeps portal metadata with its existing file source while retaining compatibility with older manifests. |
 | App platform filtering in the manifest | Return all valid apps. | Server filters by a client-supplied OS. | Owner-approved (issue #6): one cacheable representation per user. |
 | Invalid URLs and schemes | Omit the invalid site URL or app; keep the site. | Reject the whole site; HTTPS-only. | Owner-approved (issue #6); the scheme allowlist is deferred to the plugin contract. |
 | Manifest errors | RFC 9457 problem details; 401, 503, empty list. | Bare status codes. | Owner-approved (issue #6). |

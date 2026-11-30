@@ -438,11 +438,38 @@ address invalidates a step, the client discards its now-stale entries so a
 later platform Back does not land on a missing view.
 
 Each site card shows the site's icon, name, description, and
-`Private` and `Internal` badges. Badges only describe a site; they neither
-hide it nor grant access. Private toggles and home-network detection remain
-planned (issue #53). The icon is a Bootstrap Icons class from the bundled
+`Private` and `Internal` badges. Badges do not grant access. A private-site
+toggle remains planned; the home-network behavior below changes
+which internal sites are shown. The icon is a Bootstrap Icons class from the bundled
 font. A class that is not `bi-` followed by lowercase letters, digits, and
 hyphens falls back to `bi-globe`.
+
+### Home-network presentation (owner-approved; issue #53)
+
+The native client accepts the optional `homeNetworkCidrs` array in a version
+1 manifest, validates every IPv4 or IPv6 CIDR, and retains it in the
+encrypted manifest cache. A missing field or an empty array uses the default
+`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, and `fc00::/7` ranges.
+A nonempty list replaces these defaults. Invalid fields or entries invalidate
+the complete refresh instead of replacing a previously valid cached
+manifest. Older manifests and caches without the field remain usable.
+
+The Rust host compares the selected ranges against every assigned local
+interface address, including VPN and virtual interfaces, without sending
+network requests. Default ranges exclude loopback and link-local addresses;
+an operator may explicitly configure ranges that include them. CIDR address
+host bits are ignored for matching. A match is only a presentation hint: it
+does not establish that the device is at home or authorize any content.
+
+While no address matches, internal sites are hidden from category counts,
+cards, and details; other sites and private-site behavior are unchanged. The
+client reevaluates when a manifest is displayed or refreshed, when the app
+returns to the foreground, and at least every ten seconds while the manifest
+is displayed. Until the first check succeeds, or if interface inspection
+fails, internal sites remain hidden; failures are reported in the client.
+If a selected category or site becomes unavailable, navigation returns to the
+nearest still-visible parent. The existing server role checks remain
+authoritative.
 
 **Details.** Activating a card opens a details view with a Back action. It
 shows the icon, name, badges, and description. When the site has an
@@ -499,6 +526,7 @@ SSO works only when the site is configured to trust the same provider.
 | Cache protection | XChaCha20-Poly1305 file encrypted with a per-account key held in the platform credential store. **[owner-selected 2026-11-28]** | Owner-only file permissions. | Uses the credential store's protection on every target and makes sign-out cryptographically discard the cache. |
 | Site list presentation | Category-grouped card grid with Private/Internal badges and a details view rendering sanitized Markdown and current-platform apps. **[owner-selected 2026-11-28]** | Flat grid with filters; compact list; direct launch; hiding private sites. | Mirrors the web portal's catalog while keeping launch decisions explicit. |
 | Embedded site session | Separate remote webview; its own Authelia login and cookie session; only the current site and configured issuer origins may navigate; no Portal tokens or Tauri IPC. **[owner-approved 2026-11-29]** | Copying the system-browser cookie; injecting the Portal API token; opening all sites without navigation controls. | Browser cookie stores are not shared; the API token is audience-bound to Portal; per-site origin limits and no IPC keep remote content outside the native command boundary. |
+| Home-network presentation | **[owner-approved; issue #53]** Hide internal sites unless an assigned local interface matches the configured or default CIDRs. | Disable internal sites; check only the Portal route. | Uses the portal's visibility hint without treating a private address as proof of trust. |
 | Manual Portal URL check | Rust host optionally resolves an externally supplied well-known document, then probes `/api/manifest` without credentials or redirects; the confirmed origin is saved untrusted. **[issues #15 and #16]** | Probe from the WebView; follow redirects; save on entry. | Keeps the network policy out of the WebView CSP, avoids leaking requests to redirect targets, and preserves confirmation and no-trust criteria. |
 | Website version source | `Portal-Version` header on the existing manifest probe; startup re-probes the saved origin. **[owner-selected 2026-11-28]** | Anonymous `/api/version` endpoint; field in the well-known document. | No extra request during a check; works without a well-known document. |
 | UI verification | Shared Node E2E assertions use platform adapters. **[inferred]** | Separate assertions for each platform. | `Portal.Client/tests/client.test.js` shares assertions and adapters. |
@@ -507,14 +535,9 @@ SSO works only when the site is configured to trust the same provider.
 
 ### Planned
 
-1. Client presentation of manifest flags (planned): show `IsPrivate` sites
-   behind a user toggle, and use home-network detection for `IsInternal`
-   sites. The issue #6 DTO has no home-network CIDR field;
-   [issue #53](https://github.com/twsouthwick/portal/issues/53) tracks it
-   separately from the initial manifest and endpoint. For a missing field, #53
-   specifies `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, and `fc00::/7`
-   as defaults, excluding loopback and link-local ranges. A CIDR match alone
-   does not establish a home network or grant access.
+1. Client presentation of the `IsPrivate` flag remains planned: show private
+   sites behind a user toggle. The home-network behavior for `IsInternal` is
+   implemented as described above for issue #53.
 
 ### Deferred
 

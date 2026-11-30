@@ -15,6 +15,11 @@ implemented; hosted-run verification remains pending. Optional well-known
 discovery (issue #16) is implemented in the Rust host; native UI end-to-end
 coverage remains pending. The owner selected the public-client authentication design on
 2026-11-27; real-provider and platform validation remain.
+Owner-approved home-network presentation (CLIENT-054–057) is implemented
+with Rust and DOM regression tests, a Linux Tauri IPC check, and Windows and
+Android cross-compiles of the network module performed before the rebase.
+Authenticated native presentation and Windows and Android network detection
+remain unverified.
 
 ## References
 
@@ -25,7 +30,7 @@ coverage remains pending. The owner selected the public-client authentication de
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 53 specs
+- `docs/intent/native-client/native-client-specs.md` — 57 specs
 
 ### Tests
 - `Portal.Client/tests/client.test.js`
@@ -40,6 +45,7 @@ coverage remains pending. The owner selected the public-client authentication de
 - `Portal.Client/src-tauri/onboarding/src/` — unit tests (`cargo test -p portal-onboarding`)
 - `Portal.Client/src-tauri/session/src/` — unit tests with a mock IdP (`cargo test -p portal-session`)
 - `Portal.Client/src-tauri/src/lib.rs` — embedded navigation policy and sign-out cancellation unit tests (`cargo test -p portalclient --lib`)
+- `Portal.Client/src-tauri/session/tests/home_network.rs` — CIDR matching and boundary tests
 
 ### Code
 - `Portal.Client/index.html`
@@ -84,6 +90,7 @@ smoke scripts.
 | Sign-in, encrypted cache, and site list | CLIENT-034 to CLIENT-040, CLIENT-042 to CLIENT-046 | 12 | 0 | Real Authelia, Android deep link/keystore, and native UI E2E remain unverified |
 | Category navigation | CLIENT-041, CLIENT-048, CLIENT-049 | 3 | 0 | DOM regression covers drill-down, Back/focus, refresh membership, sign-out reset, and a mocked WebView history for platform back; Android device validation remains pending |
 | Embedded site browsing | CLIENT-050 to CLIENT-053 | 4 | 0 | Host-side resolution, navigation policy, sign-out cleanup, and Android cookie bridge are implemented; target webview and device behavior remain unverified |
+| Home-network presentation | CLIENT-054 to CLIENT-057 | 4 | 0 | Authenticated native UI and Windows/Android network detection remain unverified |
 
 **Traceability:** Android signing, ABI, versioning, and release workflow tests
 cite the approved EARS IDs. CLIENT-014 to CLIENT-022, CLIENT-034 to CLIENT-039,
@@ -123,6 +130,12 @@ builds passed on Linux with DBus, GTK, and WebKitGTK development libraries, and
 compilation relies on CI. These checks do not validate embedded webview
 behavior or Android cookie clearing.
 
+CLIENT-054–057 are cited by the manifest/cache tests, CIDR matcher, Tauri
+command, and UI tests. The pre-rebase Linux native WebDriver check invoked the
+real Tauri network command; it did not exercise an authenticated catalog. The
+network module was cross-compiled for Windows and Android before the rebase,
+but their network detection and native foreground behavior remain unverified.
+
 ## Key Findings
 
 1. The Rust host registers onboarding commands plus session startup, refresh,
@@ -153,6 +166,8 @@ behavior or Android cookie clearing.
    platforms (CLIENT-023 to CLIENT-026).
 3. Verify the refreshed onboarding layout and keyboard/screen-reader behavior
    on native targets (CLIENT-027 and CLIENT-028).
+4. Verify home-network detection on Windows and Android and authenticated
+   presentation and foreground checks on native targets (CLIENT-054–057).
 
 ### Nice to Have
 1. Review release packaging behavior on additional physical devices after the

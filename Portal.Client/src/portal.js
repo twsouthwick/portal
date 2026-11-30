@@ -22,6 +22,7 @@ const manifestName = $('manifest-name');
 const manifestDescription = $('manifest-description');
 const refreshStatus = $('refresh-status');
 const refreshButton = $('refresh-button');
+const networkStatus = $('network-status');
 const headerSignin = $('header-signin');
 const signoutButton = $('signout-button');
 const siteGroups = $('site-groups');
@@ -36,6 +37,9 @@ let lastCard = null;
 let navDepth = 0;
 let ignoredPops = 0;
 let addressFromPortal = false;
+let homeNetwork = false;
+let networkTimer = null;
+let networkSequence = 0;
 
 /** Records a navigation step so platform back (Android's WebView `goBack`) returns to it. */
 function pushStep(step) {
@@ -50,6 +54,57 @@ function discardSteps(depth) {
   navDepth = depth;
   ignoredPops++;
   window.history.go(delta);
+}
+
+function rangesKey(manifest) {
+  const ranges = manifest?.homeNetworkCidrs;
+  return JSON.stringify(ranges?.length ? ranges : null);
+}
+
+function setView(next) {
+  networkSequence++;
+  if (rangesKey(view?.manifest) !== rangesKey(next?.manifest)) homeNetwork = false;
+  view = next;
+}
+
+function stopNetworkChecks() {
+  networkSequence++;
+  if (networkTimer !== null) window.clearInterval(networkTimer);
+  networkTimer = null;
+  homeNetwork = false;
+  networkStatus.hidden = true;
+  networkStatus.textContent = '';
+}
+
+/** @spec CLIENT-055 CLIENT-056 CLIENT-057 */
+async function checkHomeNetwork() {
+  const manifest = view?.manifest;
+  if (!manifest || portalView.hidden) return;
+  const sequence = ++networkSequence;
+  const previousHomeNetwork = homeNetwork;
+  try {
+    const matches = await invoke('home_network_status', { homeNetworkCidrs: manifest.homeNetworkCidrs ?? null });
+    if (sequence !== networkSequence || view?.manifest !== manifest || portalView.hidden) return;
+    if (typeof matches !== 'boolean') throw new Error('Invalid network status.');
+    homeNetwork = matches;
+    networkStatus.hidden = true;
+    networkStatus.textContent = '';
+  } catch (error) {
+    if (sequence !== networkSequence || view?.manifest !== manifest || portalView.hidden) return;
+    homeNetwork = false;
+    networkStatus.textContent = `Could not determine network status: ${String(error)}. Internal sites are hidden.`;
+    networkStatus.hidden = false;
+  }
+  if (homeNetwork !== previousHomeNetwork) render();
+}
+
+function startNetworkChecks() {
+  if (!view?.manifest || portalView.hidden) {
+    stopNetworkChecks();
+    return Promise.resolve();
+  }
+  if (networkTimer === null) networkTimer = window.setInterval(checkHomeNetwork, 10_000);
+  return checkHomeNetwork();
 }
 
 /** Builds an element using text content only; markup never comes from manifest strings here. */
@@ -110,10 +165,11 @@ function renderHeader() {
   headerSignin.disabled = signingIn;
 }
 
-/** @spec CLIENT-041 CLIENT-042 CLIENT-048 */
+/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 */
 function renderGrid() {
   const manifest = view.manifest;
-  const groups = groupSites(manifest?.sites ?? []);
+  const visibleSites = (manifest?.sites ?? []).filter(site => !site.isInternal || homeNetwork);
+  const groups = groupSites(visibleSites);
   const selected = groups.find(group => group.category === selectedCategory);
   if (!selected) selectedCategory = null;
   if (openSiteId !== null && !selected?.sites.some(site => site.id === openSiteId)) openSiteId = null;
@@ -122,7 +178,7 @@ function renderGrid() {
       view.status === 'refreshing' ? 'Loading your sites…' : "Your sites couldn't be loaded yet."));
     return;
   }
-  if (!manifest.sites.length) {
+  if (!visibleSites.length) {
     siteGroups.replaceChildren(h('p', { class: 'empty-state' }, 'No sites are available to you yet.'));
     return;
   }
@@ -193,9 +249,10 @@ function instructions(markdown) {
   return container;
 }
 
-/** @spec CLIENT-043 CLIENT-044 CLIENT-045 */
+/** @spec CLIENT-043 CLIENT-044 CLIENT-045 CLIENT-056 */
 function renderDetails() {
-  const site = view.manifest?.sites.find(candidate => candidate.id === openSiteId);
+  const site = view.manifest?.sites.find(candidate =>
+    candidate.id === openSiteId && (!candidate.isInternal || homeNetwork));
   if (!site) {
     openSiteId = null;
     detailsPanel.hidden = true;
@@ -291,13 +348,14 @@ async function refresh() {
   view = { ...view, status: 'refreshing' };
   render();
   try {
-    view = await invoke('refresh_manifest');
+    setView(await invoke('refresh_manifest'));
     showBanner(view.warning, { state: 'warn' });
   } catch (error) {
     view = { ...view, status: 'failed' };
     showBanner(String(error), { state: 'error' });
   }
   render();
+  await startNetworkChecks();
 }
 
 /** @spec CLIENT-015 CLIENT-034 CLIENT-035 CLIENT-036 */
@@ -306,10 +364,11 @@ async function signIn() {
   render();
   showBanner('Finish signing in with your browser…', { state: 'info', cancellable: true });
   try {
-    view = await invoke('sign_in');
+    setView(await invoke('sign_in'));
     signingIn = false;
     render();
     showBanner(view.warning || 'Signed in. Updating your sites…', { state: view.warning ? 'warn' : 'info' });
+    await startNetworkChecks();
     await refresh();
   } catch (error) {
     showBanner(String(error), { state: 'error' });
@@ -322,7 +381,8 @@ async function signIn() {
 /** @spec CLIENT-021 */
 async function signOut() {
   try {
-    view = await invoke('sign_out');
+    setView(await invoke('sign_out'));
+    stopNetworkChecks();
     selectedCategory = null;
     openSiteId = null;
     render();
@@ -337,17 +397,19 @@ async function showPortal(origin) {
   if (!invoke) return;
   addressFromPortal = false;
   discardSteps(0);
+  stopNetworkChecks();
   onboardingView.hidden = true;
   portalView.hidden = false;
   signinOrigin.textContent = origin;
   platform = await invoke('platform').catch(() => 'unknown');
   try {
-    view = await invoke('session_startup');
+    setView(await invoke('session_startup'));
   } catch (error) {
-    view = { status: 'signedOut', manifest: null, refreshedAt: null, warning: String(error) };
+    setView({ status: 'signedOut', manifest: null, refreshedAt: null, warning: String(error) });
   }
   showBanner(view.warning, { state: 'warn' });
   render();
+  await startNetworkChecks();
   if (view.status !== 'signedOut') await refresh();
 }
 
@@ -358,17 +420,19 @@ refreshButton.addEventListener('click', refresh);
 signoutButton.addEventListener('click', signOut);
 changeAddress.addEventListener('click', () => {
   if (signingIn) return;
+  stopNetworkChecks();
   portalView.hidden = true;
   onboardingView.hidden = false;
   addressFromPortal = true;
   pushStep('address');
   $('portal-url')?.focus();
 });
-
 function closeAddress() {
   addressFromPortal = false;
   onboardingView.hidden = true;
   portalView.hidden = false;
+  render();
+  startNetworkChecks();
   changeAddress.focus();
 }
 
@@ -383,6 +447,11 @@ window.addEventListener('popstate', event => {
   if (addressFromPortal && state?.step !== 'address') closeAddress();
   if (openSiteId !== null && (state?.siteId ?? null) === null) closeDetails();
   if (selectedCategory !== null && (state?.category ?? null) === null) closeCategory();
+});
+
+window.addEventListener('focus', checkHomeNetwork);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return checkHomeNetwork();
 });
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && !detailsPanel.hidden) hideDetails();

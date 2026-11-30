@@ -2,7 +2,7 @@
 
 These brownfield EARS specifications record behavior observed in the current
 implementation. `[x]` means the behavior exists; it does not mean a test
-currently cites the ID. Provider requirements SITE-005, SITE-007, and SITE-020
+currently cites the ID. Provider requirements SITE-005, SITE-007, SITE-020, SITE-027–029
 and the client-manifest behavior have `@spec` citations; other existing
 provider and content requirements still lack them.
 
@@ -32,6 +32,12 @@ The endpoint and OpenAPI behavior are implemented in issue #7.
 - [x] **SITE-017** When the client manifest is served to an unauthenticated request, or when the provider fails, the endpoint shall return RFC 9457 problem details with status 401 or 503 respectively, and shall not return a partial manifest. Evidence: `Portal.Web/Services/ClientManifestEndpointExtensions.cs`; test: `Portal.Web.Tests/ClientManifestEndpointTests.cs`.
 - [x] **SITE-018** When the client manifest schema is generated, the manifest, site, and app types shall describe every field, and `store` shall be a string enumeration of `none`, `apple`, `macos`, `google`, `microsoft`, `windows`, and `linux`. Evidence: `Portal.Web/Services/ClientManifest.cs`; test: `Portal.Web.Tests/ClientManifestTests.cs`.
 - [x] **SITE-019** Where the portal runs in the Development environment, it shall publish an OpenAPI document requiring an authenticated session and describing the client manifest response and its 401 and 503 problem-details responses; outside Development it shall not serve that document, and it shall not serve a Swagger or Scalar UI. Evidence: `Portal.Web/Program.cs`; test: `Portal.Web.Tests/ClientManifestEndpointTests.cs`.
+
+### Home-network ranges (issue #53)
+
+- [x] **SITE-027** When a root sites `manifest.json` supplies `homeNetworkCidrs`, the file provider shall accept an array of IPv4 or IPv6 CIDR strings with numeric prefixes from 0 to 32 or 128 respectively, including addresses with host bits set, and attach the list to portal metadata; the client manifest shall preserve a configured list, including an empty array, omit the field when absent, and retain schema version 1. The composite shall use the first provider's portal metadata, and a Kubernetes-only catalog shall omit the field. Evidence: `Portal.Web/Services/FilePortalProvider.cs`, `Portal.Web/Services/ClientManifest.cs`; tests: `Portal.Web.Tests/PortalProviderRegistrationTests.cs`, `Portal.Web.Tests/CompositePortalProviderTests.cs`, `Portal.Web.Tests/KubernetesPortalProviderTests.cs`.
+- [x] **SITE-028** When `homeNetworkCidrs` is null, is not an array of strings, or contains an invalid address or prefix, the file provider shall fail the catalog load rather than discard entries or substitute defaults; the manifest endpoint shall log the provider failure and return its existing 503 problem response without a partial manifest. Evidence: `Portal.Web/Services/PortalDetails.cs`, `Portal.Web/Services/ClientManifestEndpointExtensions.cs`; tests: `Portal.Web.Tests/PortalProviderRegistrationTests.cs`, `Portal.Web.Tests/ClientManifestEndpointTests.cs`.
+- [x] **SITE-029** When the configured CIDR list changes, the manifest's ETag shall reflect the changed representation; CIDRs shall not alter role filtering, static-content authorization, or web remote-IP behavior. Evidence: `Portal.Web/Services/ClientManifest.cs`, `Portal.Web/Services/SiteDetailsExtensions.cs`, `Portal.Web/Components/SiteCard.razor`; tests: `Portal.Web.Tests/ClientManifestEndpointTests.cs`, `Portal.Web.Tests/SiteContentTests.cs`.
 
 ## Workload-linked Sites
 

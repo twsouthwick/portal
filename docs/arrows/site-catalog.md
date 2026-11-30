@@ -15,6 +15,9 @@ SITE-020) is implemented with targeted provider and registration coverage.
 Owner-approved workload linkage and the injectable status abstraction
 (SITE-021–026) are implemented with provider and DI coverage; live cluster
 behavior remains unverified.
+The owner-approved home-network manifest extension (SITE-027–029) is
+implemented with provider, endpoint, and authorization tests. ZIP-backed
+CIDR configuration has been checked manually; automated coverage is pending.
 
 ## References
 
@@ -25,7 +28,7 @@ behavior remains unverified.
 - `docs/intent/site-catalog/site-catalog-design.md`
 
 ### EARS
-- `docs/intent/site-catalog/site-catalog-specs.md` — 26 specs
+- `docs/intent/site-catalog/site-catalog-specs.md` — 29 specs
 
 ### Tests
 - `Portal.Web.Tests/ClientManifestTests.cs`
@@ -60,6 +63,7 @@ mapping; `KubernetesSiteStatusProvider` checks linked workload desired replicas.
 | Client manifest contract | SITE-010, SITE-011, SITE-012, SITE-013, SITE-014, SITE-015, SITE-016, SITE-017, SITE-018, SITE-019 | 10 | 0 | 0 known implementation gaps |
 | Cross-namespace duplicate rejection | SITE-020 | 1 | 0 | 0 known implementation gaps |
 | Workload availability and status abstraction | SITE-021, SITE-022, SITE-023, SITE-024, SITE-025, SITE-026 | 6 | 0 | Live cluster behavior unverified |
+| Home-network manifest configuration | SITE-027, SITE-028, SITE-029 | 3 | 0 | ZIP-backed configuration checked manually; automated regression pending |
 
 **Traceability:** Provider and content tests cover portions of SITE-001–009,
 with citations for SITE-005 and SITE-007; the other requirements in that range
@@ -69,6 +73,9 @@ points cite SITE-020. Client manifest code and tests cite SITE-010–019 with
 mechanically checked test coverage.
 Workload status code and tests cite SITE-021–026; DI registration tests cite
 SITE-026.
+Home-network file loading, projection, endpoint, and authorization tests cite
+SITE-027–029; loading, validation, and projection entry points cite the
+corresponding requirements.
 
 ## Key Findings
 
@@ -97,6 +104,7 @@ SITE-026.
 1. Confirm duplicate precedence, source refresh, error, and content-size
    expectations.
 2. Add `@spec` citations when corresponding code or tests are next changed.
+3. Add an automated regression for ZIP-backed home-network configuration.
 
 ### Nice to Have
 1. Add targeted tests for malformed manifests and ConfigMap key edge cases.

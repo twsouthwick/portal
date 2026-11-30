@@ -216,6 +216,12 @@ fn platform() -> &'static str {
     std::env::consts::OS
 }
 
+/// @spec CLIENT-055 CLIENT-057
+#[tauri::command]
+fn home_network_status(home_network_cidrs: Option<Vec<String>>) -> Result<bool, String> {
+    portal_session::home_network_status(home_network_cidrs.as_deref())
+}
+
 /// @spec CLIENT-030
 #[tauri::command]
 fn app_version(app: AppHandle) -> String {
@@ -285,6 +291,7 @@ pub fn run() {
             sign_out,
             open_external,
             platform,
+            home_network_status,
             app_version,
             saved_portal_version,
             embedded::open_site_in_app

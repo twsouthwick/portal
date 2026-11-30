@@ -5,6 +5,7 @@
 pub mod cache;
 pub mod credentials;
 mod external;
+mod home_network;
 pub mod loopback;
 pub mod manifest;
 pub mod metadata;
@@ -14,6 +15,7 @@ pub mod session;
 mod test_server;
 
 pub use external::{ExternalKind, validate_external};
+pub use home_network::{home_network_status, matches_home_network};
 pub use credentials::{
     Account, CredentialError, CredentialStore, KeyringCredentialStore, MemoryCredentialStore, StoredSession,
 };

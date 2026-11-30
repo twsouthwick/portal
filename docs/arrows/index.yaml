@@ -34,8 +34,8 @@ arrows:
     blocks: []
     blockedBy: []
     detail: site-catalog.md
-    next: Confirm provider precedence and runtime refresh expectations.
-    drift: Client manifest, cross-namespace, and workload-status specs cite implementation/tests; live workload reads remain unverified; SITE-001–004, SITE-006, SITE-008–009 still lack citations.
+    next: Confirm provider precedence and runtime refresh expectations; add automated ZIP-backed CIDR coverage.
+    drift: SITE-027–029 have provider, endpoint, and authorization tests; ZIP-backed CIDR configuration was checked manually but lacks an automated regression; live workload reads remain unverified; SITE-001–004, SITE-006, SITE-008–009 still lack citations.
   portal-experience:
     status: MAPPED
     parent: null
@@ -56,8 +56,8 @@ arrows:
     blocks: []
     blockedBy: []
     detail: native-client.md
-    next: Validate embedded-site authentication, navigation restrictions, sign-out cookie clearing, and platform back behavior on desktop and Android; retain pending provider validation.
-    drift: CLIENT-030/CLIENT-041/CLIENT-048/CLIENT-049 have DOM regression and mocked-host browser geometry checks; CLIENT-050–053 have host/UI tests and implementation, including insecure-issuer rejection coverage and verified Linux and Android x86_64 compilation; Windows compilation relies on CI; embedded webview behavior, Android cookie clearing, provider, credential-store, native UI, viewport, and device safe-area coverage remain unverified.
+    next: Validate embedded-site behavior, platform back navigation, and home-network detection on desktop and Android; retain pending provider validation.
+    drift: CLIENT-030/CLIENT-041/CLIENT-048/CLIENT-049 have DOM navigation and mocked-host browser geometry checks; CLIENT-050–053 have host/UI tests, including insecure-issuer rejection, and upstream Linux and Android x86_64 compilation; CLIENT-054–057 have Rust and DOM coverage plus pre-rebase Linux Tauri IPC and Windows and Android network-module cross-compilation. Windows compilation relies on CI; embedded webview behavior, Android cookie clearing, Windows and Android network detection, authenticated native UI, provider, credential-store, viewport, and device safe-area coverage remain unverified.
   runtime-services:
     status: MAPPED
     parent: null

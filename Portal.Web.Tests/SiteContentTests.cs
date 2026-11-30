@@ -18,11 +18,17 @@ namespace Portal.Web.Tests;
 
 public sealed class SiteContentTests
 {
-    // @spec AUTH-004 AUTH-005 AUTH-016
-    [Fact]
-    public async Task Content_UsesCurrentSiteRolesAndResources()
+    // @spec AUTH-004 AUTH-005 AUTH-016 SITE-029
+    [Theory]
+    [InlineData(null)]
+    [InlineData("192.0.2.0/24")]
+    [InlineData("0.0.0.0/0")]
+    public async Task Content_UsesCurrentSiteRolesAndResources(string? homeNetworkCidr)
     {
-        var provider = new MutableProvider();
+        var provider = new MutableProvider
+        {
+            HomeNetworkCidrs = homeNetworkCidr is null ? null : [homeNetworkCidr]
+        };
         using var factory = new PortalWebApplicationFactory().WithWebHostBuilder(builder =>
         {
             builder.ConfigureServices(services =>
@@ -66,8 +72,9 @@ public sealed class SiteContentTests
     private sealed class MutableProvider : IPortalProvider
     {
         public IReadOnlyList<SiteInfo> Sites { get; set; } = [];
+        public IReadOnlyList<string>? HomeNetworkCidrs { get; set; }
         public ValueTask<PortalDetails> GetSiteDetailsAsync(CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(new PortalDetails("Portal") { Sites = Sites });
+            ValueTask.FromResult(new PortalDetails("Portal") { Sites = Sites, HomeNetworkCidrs = HomeNetworkCidrs });
     }
 
     private sealed class TestAuthHandler(
