@@ -17,7 +17,7 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/runtime-services/runtime-services-design.md`
 
 ### EARS
-- `docs/intent/runtime-services/runtime-services-specs.md` — 6 specs
+- `docs/intent/runtime-services/runtime-services-specs.md` — RUNTIME-001–RUNTIME-008 (8 specs)
 
 ### Tests
 - Runtime and OIDC behavior: `DigitalFortress.Web.Tests/AuthenticationTests.cs`
@@ -46,7 +46,7 @@ configuration.
 
 | Category | Spec IDs |
 |---|---|
-| AppHost, defaults, health, SDK, key storage | RUNTIME-001, RUNTIME-002, RUNTIME-003, RUNTIME-004, RUNTIME-005, RUNTIME-006 |
+| AppHost, defaults, health, SDK, key storage | RUNTIME-001, RUNTIME-002, RUNTIME-003, RUNTIME-004, RUNTIME-005, RUNTIME-006, RUNTIME-007, RUNTIME-008 |
 
 ## Key Findings
 
@@ -54,6 +54,6 @@ configuration.
    (`DigitalFortress.AppHost/AppHost.cs`, `DigitalFortress.AppHost/AutheliaResource.cs`).
 2. Shared defaults configure telemetry, discovery, resilience, and
    health-check behavior (`DigitalFortress.ServiceDefaults/Extensions.cs:20-47,109-129`).
-3. Data-protection keys currently use a temporary-directory path
-   (`DigitalFortress.Web/Program.cs:82-87`); restart and multi-replica intent is
-   unresolved.
+3. Data-protection keys use a temporary-directory path unless a Kubernetes
+   Secret is configured; the chart enables the Secret-backed repository by
+   default (`DigitalFortress.Web/Program.cs`, `DigitalFortress.Web/Services/KubernetesDataProtectionXmlRepository.cs`).

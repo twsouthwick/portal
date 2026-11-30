@@ -101,6 +101,40 @@ imagePullSecrets:
 The package owner can also make the packages public in the GitHub package
 settings, which removes the need for credentials.
 
+## Data Protection keys and scaling
+
+The chart defaults to one replica and enables shared Data Protection storage.
+It creates an empty Secret with a stable name derived from the release name in
+the release namespace and retains it on Helm uninstall. On upgrades or reinstall,
+it skips rendering the Secret if it already exists, preserving key data written
+by the application. To use an externally managed Secret instead:
+
+```yaml
+replicaCount: 2
+dataProtection:
+  enabled: true
+  existingSecret: digital-fortress-data-protection
+```
+
+With `rbac.create=true`, the chart grants the application service account only
+`get` and `update` access to the selected Secret in the release namespace. When
+chart RBAC is disabled, configure equivalent namespaced permissions. Enable
+Kubernetes Secret encryption at rest and back up the key Secret. If configured
+storage is missing or unavailable, the application reports the failure instead
+of reverting to local keys. Set `dataProtection.enabled: false` to opt out and
+use temporary-directory storage; this is not compatible with multiple
+replicas. Upgrading from an existing temporary-directory key ring creates a
+new shared ring, so users may need to sign in again.
+The default image pull policy is `IfNotPresent`; private GHCR images require a
+Kubernetes pull Secret referenced with `imagePullSecrets`.
+
+Multiple replicas also require session affinity at the external ingress or
+proxy because Blazor Interactive Server uses SignalR. Shared Data Protection
+keys do not distribute in-memory circuits. The chart does not provide an
+Ingress, HPA, or PodDisruptionBudget; keep one replica unless the ingress is
+configured for affinity and the shared key Secret is available. See
+[Microsoft's SignalR scaling guidance](https://learn.microsoft.com/en-us/aspnet/core/signalr/scale?view=aspnetcore-10.0).
+
 ### CRD and RBAC without Helm
 
 No plain-manifest or Kustomize release assets are published. The CRD in the

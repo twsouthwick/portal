@@ -134,6 +134,10 @@ follow Kubernetes schema pruning; runtime validation rejects unsupported fields.
 
 | Value | Default | Purpose |
 |---|---|---|
+| `replicaCount` | `1` | Deployment replicas; values greater than one require shared Data Protection storage |
+| `dataProtection.enabled` | `true` | Use a shared Kubernetes Secret for the Data Protection key ring; disable for temporary-directory storage |
+| `dataProtection.existingSecret` | `""` | Optional externally managed Secret name; otherwise the chart uses a release-named Secret |
+| `image.pullPolicy` | `IfNotPresent` | Kubernetes image pull policy; override when required by the registry/tag strategy |
 | `crds.install` | `true` | Install and upgrade the CRD; set `false` when it is managed externally |
 | `oidc.nativeClientId`, `oidc.nativeScopes`, `oidc.apiAudience` | `""` | Native sign-in settings; empty keeps application defaults |
 | `extraEnv`, `extraVolumes`, `extraVolumeMounts` | `[]` | Appended verbatim, for example for `SITE_PATH` and root catalog metadata |
@@ -143,6 +147,39 @@ follow Kubernetes schema pruning; runtime validation rejects unsupported fields.
 | `imagePullSecrets` | `[]` | Pull secrets for private registries |
 | `rbac.configMaps`, `rbac.pods` | `true` | Grant reads for `contentRef` and `podSelector`; disable only when unused |
 | `rbac.namespaces` | `[]` | Grant ConfigMap and pod reads only in these namespaces through Roles |
+
+## Scaling and Data Protection keys
+
+Shared Data Protection key storage is enabled by default. The chart creates an
+empty Secret with a stable name derived from the release name in the release
+namespace, configures the application to use it, and retains it on uninstall
+so the key ring survives release removal. During upgrades or reinstall, the
+chart skips rendering this Secret if it already exists, preserving app-written
+key data.
+To use an externally managed Secret instead, set:
+
+```yaml
+replicaCount: 2
+dataProtection:
+  enabled: true
+  existingSecret: digital-fortress-data-protection
+```
+
+The chart does not create or delete the external Secret. With
+`rbac.create=true`, it grants the application service account only `get` and
+`update` access to the selected Secret in the release namespace. With
+`rbac.create=false`, supply equivalent permissions externally. Enable
+Kubernetes Secret encryption at rest and back up the key Secret. Configured
+storage failures do not fall back to local keys. Set
+`dataProtection.enabled: false` to opt out; this restores temporary-directory
+storage and is not compatible with multiple replicas. Upgrading an existing
+installation from temporary-directory keys creates a new key ring, so users
+may need to sign in again.
+
+Multiple replicas also require session affinity at the external ingress or
+proxy for SignalR. The chart does not provide Ingress, HPA, or
+PodDisruptionBudget resources. Keep one replica unless the ingress is configured
+for affinity and shared key storage is available.
 
 For example, to probe the port and serve a root catalog manifest:
 

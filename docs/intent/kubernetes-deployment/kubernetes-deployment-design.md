@@ -17,6 +17,9 @@ operations beyond it are not assumed.
 Chart values configure the image, service type/port, OIDC authority and
 existing-secret name, example resources, RBAC, and the operator settings in
 [Operator Configuration](#operator-configuration-owner-approved-2026-11-30).
+`replicaCount` defaults to one. The proposed multi-replica configuration requires
+an opt-in Data Protection key-ring Secret; requests still require an external
+ingress or proxy configured for SignalR session affinity.
 The deployment sets OIDC
 environment variables and exposes container port 8080, the port the image's
 base `ASPNETCORE_HTTP_PORTS` setting makes Kestrel listen on. The Service keeps
@@ -115,6 +118,23 @@ template; the chart's `app` selector label always wins a key conflict.
 through only when set. The chart defines no default probes because production
 builds do not map the Aspire `/health` and `/alive` endpoints.
 `imagePullSecrets` adds pod pull-secret references for private registries.
+`image.pullPolicy` defaults to `IfNotPresent` and remains configurable.
+
+**Scaling and Data Protection.** `replicaCount` defaults to one, and shared
+Data Protection storage is enabled by default. When
+`dataProtection.existingSecret` is empty, the chart creates a release-named
+Secret and retains it on uninstall; it skips rendering that Secret when it
+already exists, allowing reinstall without replacing or adopting the key ring.
+An external Secret may be selected with `dataProtection.existingSecret`, or
+storage may be disabled with `dataProtection.enabled: false`. When chart RBAC
+is enabled, a namespaced Role grants the release service account only `get` and
+`update` access to the selected Secret. With chart RBAC disabled, operators
+provide equivalent permissions. Values greater than one replica require shared
+Data Protection storage. Configured storage errors must not fall back to the
+temporary-directory key ring. Operators must enable Kubernetes encryption at
+rest for the Secret. Multi-replica deployments also require session affinity at
+the external ingress or proxy. The chart does not add HPA, PodDisruptionBudget,
+or Ingress resources.
 
 **RBAC granularity.** `rbac.configMaps` and `rbac.pods` (default `true`)
 control the ConfigMap and pod rules; disable them only when no site uses
@@ -138,25 +158,37 @@ ConfigMaps or pods fail synchronization explicitly.
 | RBAC granularity | **Owner-approved:** per-rule toggles and optional namespaced ConfigMap/pod Roles; site discovery stays cluster-wide. | Fully namespaced discovery. | Narrows dependency reads without reversing cluster-wide discovery or changing the application. |
 | Probes | **Owner-approved:** pass-through probe values, unset by default. | Default TCP probes; production health endpoints. | Production builds expose no health endpoint, so operators choose probes for their environment. |
 | Default image tag | **Owner-approved:** use chart `appVersion` unless `image.tag` is explicitly overridden. | Default to floating `latest`. | A chart installation resolves to the image version packaged by that chart, while allowing intentional overrides. |
+| Kubernetes provider activation | **Owner-approved:** retain environment-based auto-detection; do not add a chart or application toggle. File-only deployments use the documented `KUBERNETES_SERVICE_HOST` override and ensure neither `KUBECONFIG` nor a home kubeconfig enables the provider. | Add an explicit provider toggle. | The existing workaround supports file-only deployments without introducing another activation setting. |
+| Plain-manifest release assets | **Owner-approved:** publish no separate versioned CRD or RBAC assets. Keep Helm OCI as the release path and retain source-pinned CRD and externally managed RBAC instructions for plain-manifest deployments. | Publish versioned CRD and RBAC assets with releases. | Avoids a second release packaging contract while preserving the documented non-Helm installation path. |
+| Replica count and key storage | **Owner-approved:** expose `replicaCount`, default one, and enable a retained release-named Data Protection Secret by default; allow an opt-out or externally managed Secret. Reject values greater than one when shared storage is disabled. Multi-replica use also requires external SignalR session affinity. Do not add HPA, PDB, or Ingress resources. | Keep one replica only; require a pre-created Secret; add autoscaling and availability resources. | Persistent shared keys support pod restarts and multiple Interactive Server instances; the operator controls ingress and scaling policy. |
+| Image pulls | **Owner-approved:** retain private GHCR packages, default `image.pullPolicy: IfNotPresent`, and optional `imagePullSecrets`; do not store registry credentials in chart values. | Publish packages publicly; default to `Always`. | Versioned or digest-pinned images are documented for deployment, and Kubernetes Secrets keep credentials out of chart configuration. |
 
 ## Open Questions & Future Decisions
 
 ### Deferred
 
-1. Should production deployments expose autoscaling, disruption budgets, or
-   ingress?
+1. Resolved 2026-11-30: expose a configurable replica count (one by default),
+   gated on configured shared Data Protection keys for values greater than one.
+   The chart does not provide HPA, PDB, or Ingress resources; multi-replica
+   operation requires external SignalR session affinity.
 2. Resolved: DigitalFortressSite discovery uses list/watch rather than get.
 3. The chart's CRD permits an empty app store value while the chart README
    describes a fixed set of values; which contract is intended?
 4. Resolved 2026-11-27: the image listens on 8080; the chart now targets it.
-5. Should the chart disable the Kubernetes provider for file-only
-   deployments?
-   See `docs/deployment.md` for current workarounds.
+5. Resolved 2026-11-30: retain Kubernetes provider environment-based
+   auto-detection; do not add a chart or application toggle. File-only
+   deployments use the documented environment override and ensure no kubeconfig
+   independently enables the provider.
 6. Resolved: `DigitalFortressSite` discovery spans all namespaces, with no namespace
    filter; `DIGITAL_FORTRESS_KUBERNETES_NAMESPACE` is no longer used.
-7. Should the CRD and RBAC be published as versioned plain-manifest release
-   assets? The CRD is a kept chart template that can be skipped with
-   `crds.install=false`.
+7. Resolved 2026-11-30: publish no separate versioned CRD or RBAC assets; Helm
+   OCI remains the release path, with source-pinned CRD and external RBAC
+   instructions for plain-manifest deployments.
+8. Resolved 2026-11-30: the chart enables Data Protection key storage by
+   default, creates a release-named Secret unless an external Secret is
+   selected, and retains generated key data on uninstall. The application
+   updates it with resource-version conflict handling; configured storage
+   errors must not fall back to local keys.
 
 ## References
 

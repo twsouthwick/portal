@@ -30,7 +30,20 @@ documented in `developer.md`.
 The service-defaults extension configures OpenTelemetry, service discovery,
 HTTP resilience, and health checks. Health and alive endpoints are mapped
 only in Development. Application data-protection keys are stored under the
-temporary directory in the current implementation.
+temporary directory by default. The Helm chart opts into a key-ring repository
+by default, storing key XML in a namespaced Kubernetes Secret through the
+Kubernetes API. The application retains temporary-directory storage when no
+Secret is configured, including deployments outside the chart.
+
+By default, the chart creates an empty Secret with a stable release-derived
+name, configures the application to use it, and grants access only to that
+Secret. The Secret is retained on Helm uninstall so the key ring survives
+release removal; the chart skips rendering it when it already exists, allowing
+safe reinstall. Operators may opt out or point the chart at an externally
+managed Secret instead. The operator must enable Kubernetes encryption at rest.
+Once configured, storage errors must remain visible and must not fall back to
+instance-local temporary storage. All replicas retain the same Data Protection
+application name and read the shared key ring.
 
 ## Decisions & Alternatives
 
@@ -39,13 +52,15 @@ temporary directory in the current implementation.
 | Local topology | Aspire starts identity plus two instances of the web project. **[inferred]** | Run each service independently or share one profile. | Directly configured in `DigitalFortress.AppHost/AppHost.cs`. |
 | Service defaults | Shared telemetry/discovery/resilience/health extension is used by the app. **[inferred]** | Duplicate service setup in each project. | Centralized in `DigitalFortress.ServiceDefaults/Extensions.cs`. |
 | Target framework | .NET 11 with SDK 11.0.100 pinned. **[inferred]** | Older or unpinned SDK. | The project files and `global.json` specify the current target. |
+| Data Protection key persistence | **Owner-approved direction (2026-11-30):** use a Kubernetes Secret-backed `IXmlRepository` when configured; preserve temporary-directory storage otherwise. **Owner-approved chart behavior:** enable it by default with a release-named Secret, retain the Secret on uninstall, allow opt-out or an externally managed Secret, narrowly scope access, require cluster encryption at rest, and fail explicitly rather than falling back when configured storage is unavailable. | Mounted Secret volume; chart opt-in only; keep only temporary storage. | The chart should persist keys across pod restarts and support multiple replicas, while local and non-chart deployments retain current behavior. |
 
 ## Open Questions & Future Decisions
 
 ### Deferred
 
-1. Should data-protection keys persist across restarts or be shared across
-   replicas?
+1. Resolved 2026-11-30: support shared key persistence through a Kubernetes
+   Secret-backed `IXmlRepository`; the Helm chart enables it by default using a
+   retained release-named Secret, while other deployments remain opt-in.
 2. Should health endpoints be available in production, and what readiness
    semantics are required?
 3. The root `AGENTS.md` says .NET 10 while `global.json` and project files say
