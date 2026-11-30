@@ -136,12 +136,12 @@ it('offers Open in app only for HTTPS sites and sends the site ID to the host', 
   }
 });
 
-// @spec CLIENT-055
+// @spec CLIENT-056
 it('assigns category tones by display order and repeats after the palette ends', () => {
   assert.deepEqual([0, 1, 5, 6, 7].map(categoryTone), ['1', '2', '6', '1', '2']);
 });
 
-// @spec CLIENT-055
+// @spec CLIENT-056
 it('colors category tiles and their site cards and previews up to three site icons', async () => {
   const page = await catalogPage({ name: 'Portal', sites: [
     site('a', ['media'], { icon: 'bi-film' }), site('b', ['media'], { icon: 'bi-music-note' }),
@@ -156,7 +156,7 @@ it('colors category tiles and their site cards and previews up to three site ico
   assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.tone), ['2']);
 });
 
-// @spec CLIENT-057
+// @spec CLIENT-058
 it('presents Open site as the primary action and Open in app as secondary', async () => {
   const page = await catalogPage({ name: 'Portal', sites: [site('media', ['media'], { url: 'https://media.example.com' })] });
   const groups = page.elements['site-groups'];

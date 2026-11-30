@@ -1,4 +1,4 @@
-/* @spec CLIENT-054: tokens follow the system color scheme; both themes target WCAG AA. */
+/* @spec CLIENT-055: tokens follow the system color scheme; both themes target WCAG AA. */
 :root {
   color-scheme: light dark;
   --bg: #1b1916;
@@ -73,7 +73,7 @@
   }
 }
 
-/* @spec CLIENT-055: category tones 1–6 assigned by sites.js categoryTone. */
+/* @spec CLIENT-056: category tones 1–6 assigned by sites.js categoryTone. */
 [data-tone="1"] { --tone: #ff8a65; --tone-rgb: 255 138 101; }
 [data-tone="2"] { --tone: #3cc6b0; --tone-rgb: 60 198 176; }
 [data-tone="3"] { --tone: #a594ff; --tone-rgb: 165 148 255; }
@@ -912,7 +912,7 @@ button:focus-visible {
   line-height: 1.6;
 }
 
-/* @spec CLIENT-057 */
+/* @spec CLIENT-058 */
 .details-actions {
   display: flex;
   flex-wrap: wrap;

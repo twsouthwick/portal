@@ -25,12 +25,13 @@ coverage remains pending. The owner selected the public-client authentication de
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 57 specs
+- `docs/intent/native-client/native-client-specs.md` — 58 specs
 
 ### Tests
 - `Portal.Client/tests/client.test.js`
 - `Portal.Client/tests/onboarding.test.js`
 - `Portal.Client/tests/sites.test.js`
+- `Portal.Client/tests/android-plugin-config.test.js`
 - `Portal.Client/tests/android-uiautomator2.test.js`
 - `Portal.Client/tests/android-webview.test.js`
 - `Portal.Client/smoke-linux.sh`
@@ -85,8 +86,8 @@ smoke scripts.
 | Version footer | CLIENT-030 to CLIENT-033 | 4 | 0 | Browser geometry checked with a mocked host; native UI and device safe-area validation remain pending |
 | Sign-in, encrypted cache, and site list | CLIENT-034 to CLIENT-040, CLIENT-042 to CLIENT-046 | 12 | 0 | Real Authelia, Android deep link/keystore, and native UI E2E remain unverified |
 | Category navigation | CLIENT-041, CLIENT-048, CLIENT-049 | 3 | 0 | DOM regression covers drill-down, Back/focus, refresh membership, sign-out reset, and a mocked WebView history for platform back; Android device validation remains pending |
-| Embedded site browsing | CLIENT-050 to CLIENT-053 | 4 | 0 | Host-side resolution, navigation policy, sign-out cleanup, and Android cookie bridge are implemented; target webview and device behavior remain unverified |
-| Visual identity | CLIENT-054 to CLIENT-057 | 4 | 0 | Mocked-host screenshots checked in dark, light, 390 and 320 CSS pixels; WebView rendering, contrast audit, and the CI Android icon copy remain unverified |
+| Embedded site browsing | CLIENT-050 to CLIENT-054 | 5 | 0 | Host-side resolution, navigation policy, sign-out cleanup, and Android cookie bridge are implemented; Android build rerun, target webview, and device behavior remain unverified |
+| Visual identity | CLIENT-055 to CLIENT-058 | 4 | 0 | Mocked-host screenshots checked in dark, light, 390 and 320 CSS pixels; WebView rendering, contrast audit, and the CI Android icon copy remain unverified |
 
 **Traceability:** Android signing, ABI, versioning, and release workflow tests
 cite the approved EARS IDs. CLIENT-014 to CLIENT-022, CLIENT-034 to CLIENT-039,
@@ -108,8 +109,9 @@ scrolled. These checks do not establish native Android or safe-area behavior;
 the requirements remain `[ ]` pending native-target validation.
 
 CLIENT-050 to CLIENT-053 are implemented and cited at their owning UI, Rust
-session, embedded-window, and Android plugin entry points. UI tests cover
-HTTPS-only availability and site-ID-only host calls; Rust tests cover
+session, embedded-window, and Android plugin entry points. CLIENT-054 has a
+configuration regression test for the distinct Android plugin namespace. UI
+tests cover HTTPS-only availability and site-ID-only host calls; Rust tests cover
 authorized-manifest lookup, exact-origin navigation, and rejection of insecure
 identity-provider origins. The separate webview,
 system-browser isolation, cookie clearing, and Android plugin still need
@@ -126,8 +128,8 @@ builds passed on Linux with DBus, GTK, and WebKitGTK development libraries, and
 compilation relies on CI. These checks do not validate embedded webview
 behavior or Android cookie clearing.
 
-CLIENT-055 and CLIENT-057 are cited by `sites.test.js`, `sites.js`, and
-`portal.js`; CLIENT-054 and CLIENT-056 are cited in `style.css`, `index.html`,
+CLIENT-056 and CLIENT-058 are cited by `sites.test.js`, `sites.js`, and
+`portal.js`; CLIENT-055 and CLIENT-057 are cited in `style.css`, `index.html`,
 and `native-release.yaml`. App icons are regenerated with
 `npx tauri icon icon-source/icon.json` from `Portal.Client/src-tauri`, and the
 Android workflows copy `icons/android` into the generated project after

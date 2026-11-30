@@ -110,7 +110,7 @@ function renderHeader() {
   headerSignin.disabled = signingIn;
 }
 
-/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-055 */
+/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 */
 function renderGrid() {
   const manifest = view.manifest;
   const groups = groupSites(manifest?.sites ?? []);
@@ -196,7 +196,7 @@ function instructions(markdown) {
   return container;
 }
 
-/** @spec CLIENT-043 CLIENT-044 CLIENT-045 CLIENT-057 */
+/** @spec CLIENT-043 CLIENT-044 CLIENT-045 CLIENT-058 */
 function renderDetails() {
   const site = view.manifest?.sites.find(candidate => candidate.id === openSiteId);
   if (!site) {

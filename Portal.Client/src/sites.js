@@ -21,7 +21,7 @@ export function groupSites(sites) {
 
 const TONES = 6;
 
-/** Category color slot ("1"–"6") by display order; style.css defines each tone. @spec CLIENT-055 */
+/** Category color slot ("1"–"6") by display order; style.css defines each tone. @spec CLIENT-056 */
 export function categoryTone(index) {
   return String((index % TONES) + 1);
 }

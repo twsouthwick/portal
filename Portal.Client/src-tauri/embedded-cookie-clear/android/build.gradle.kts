@@ -6,7 +6,8 @@ plugins {
 }
 
 android {
-    namespace = "app.swick.portal.client"
+    // @spec CLIENT-054
+    namespace = "app.swick.portal.client.embeddedcookieclear"
     compileSdk = 36
 
     defaultConfig {

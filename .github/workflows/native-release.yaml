@@ -251,7 +251,7 @@ jobs:
           node -e 'require("node:fs").writeFileSync(process.env.RUNNER_TEMP + "/tauri-release.conf.json", JSON.stringify({ version: process.env.VERSION, bundle: { android: { versionCode: Number(process.env.GITHUB_RUN_NUMBER) } } }))'
       - name: Initialize Android project
         working-directory: Portal.Client
-        # @spec CLIENT-056
+        # @spec CLIENT-057
         run: |
           npm run tauri -- android init --ci --skip-targets-install
           cp -R src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
