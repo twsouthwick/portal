@@ -442,7 +442,7 @@ button:focus-visible {
   color: var(--text);
 }
 
-/* @spec CLIENT-030 CLIENT-032 CLIENT-070 */
+/* @spec CLIENT-030 CLIENT-032 CLIENT-077 */
 .app-footer {
   display: flex;
   flex-shrink: 0;

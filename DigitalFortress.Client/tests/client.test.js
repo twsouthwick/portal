@@ -74,7 +74,7 @@ describe('Digital Fortress native client', { timeout: 180000 }, () => {
     assert.equal(await adapter.isVisible({ text: 'Enter your Digital Fortress web address to get started.' }), true);
   });
 
-  // @spec CLIENT-070
+  // @spec CLIENT-077
   it('aligns app and website versions at opposite footer edges', async () => {
     assert.equal(await adapter.evaluate(`(${verifyFooterAlignment})()`), true);
   });
