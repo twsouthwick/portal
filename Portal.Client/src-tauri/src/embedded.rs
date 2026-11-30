@@ -54,7 +54,7 @@ fn web_origin(value: &str) -> Result<String, String> {
         Url::parse(value).map_err(|_| "The embedded site or identity provider URL is invalid.")?;
     let secure = url.scheme() == "https" || (url.scheme() == "http" && is_loopback(&url));
     if !secure || url.host().is_none() || !url.username().is_empty() || url.password().is_some() {
-        return Err("The embedded site and identity provider URL is not secure.");
+        return Err("The embedded site and identity provider URL is not secure.".to_owned());
     }
     Ok(url.origin().ascii_serialization())
 }
@@ -126,7 +126,7 @@ fn build_window(
 ) -> Result<WebviewWindow, String> {
     let navigation_app = app.clone();
     let new_window_app = app.clone();
-    let mut builder = WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::External(url))
+    let builder = WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::External(url))
         .title("Portal site")
         .inner_size(1024.0, 768.0)
         .visible(visible)
@@ -137,9 +137,7 @@ fn build_window(
         });
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    {
-        builder = builder.data_directory(profile_directory(app)?);
-    }
+    let builder = builder.data_directory(profile_directory(app)?);
 
     builder
         .build()

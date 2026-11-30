@@ -57,7 +57,7 @@ arrows:
     blockedBy: []
     detail: native-client.md
     next: Validate embedded-site authentication, navigation restrictions, sign-out cookie clearing, and platform back behavior on desktop and Android; retain pending provider validation.
-    drift: CLIENT-030/CLIENT-041/CLIENT-048/CLIENT-049 have DOM regression and mocked-host browser geometry checks; CLIENT-050–053 have host/UI tests and implementation, but embedded webview behavior, Android cookie clearing, provider, credential-store, native UI, viewport, and device safe-area coverage remain unverified.
+    drift: CLIENT-030/CLIENT-041/CLIENT-048/CLIENT-049 have DOM regression and mocked-host browser geometry checks; CLIENT-050–053 have host/UI tests and implementation, including insecure-issuer rejection coverage and a verified Linux library build; Android compilation, embedded webview behavior, Android cookie clearing, provider, credential-store, native UI, viewport, and device safe-area coverage remain unverified.
   runtime-services:
     status: MAPPED
     parent: null
