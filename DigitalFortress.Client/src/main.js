@@ -1,20 +1,18 @@
-// @spec CLIENT-001 CLIENT-011 CLIENT-012 CLIENT-013 CLIENT-025 CLIENT-026 CLIENT-028 CLIENT-030 CLIENT-032 CLIENT-033
+// @spec CLIENT-001 CLIENT-011 CLIENT-012 CLIENT-013 CLIENT-025 CLIENT-026 CLIENT-028 CLIENT-030 CLIENT-032 CLIENT-033 CLIENT-071 CLIENT-072
 const invoke = window.__TAURI__?.core?.invoke;
 
 const form = document.getElementById('digital-fortress-url-form');
 const input = document.getElementById('digital-fortress-url');
 const status = document.getElementById('digital-fortress-status');
-const confirm = document.getElementById('digital-fortress-confirm');
-const save = document.getElementById('digital-fortress-save');
-const saved = document.getElementById('digital-fortress-saved');
+const connect = document.getElementById('digital-fortress-connect');
 const appVersion = document.getElementById('app-version');
 const websiteVersion = document.getElementById('website-version');
 
-let checkedOrigin = null;
+let connecting = false;
 
 const outcomeMessages = {
-  signInRequired: origin => `Found a Digital Fortress at ${origin}. Save it to sign in.`,
-  reachable: origin => `Reached the Digital Fortress manifest endpoint at ${origin}.`,
+  signInRequired: origin => `Found a Digital Fortress at ${origin}. Opening sign-in…`,
+  reachable: origin => `Reached ${origin}. Opening sign-in…`,
   tls: origin => `Could not establish a secure connection to ${origin}. Check that its certificate is valid and trusted by this device.`,
   network: origin => `Could not reach ${origin}. Check the address and your network connection.`,
   timeout: origin => `${origin} did not respond within 10 seconds.`,
@@ -25,11 +23,6 @@ const outcomeMessages = {
   discoveryTooLarge: origin => `The discovery document at ${origin} exceeds the 8 KiB limit.`,
   discoveryResponse: (origin, { status }) => `The discovery document at ${origin} returned HTTP ${status}. Redirects are not followed.`,
 };
-
-function showSaved(origin) {
-  saved.hidden = !origin;
-  saved.textContent = origin ? `Saved Digital Fortress URL: ${origin} (not signed in or verified).` : '';
-}
 
 function showWebsiteVersion(version) {
   websiteVersion.hidden = !version;
@@ -45,22 +38,20 @@ function showStatus(message, state) {
   }
 }
 
-function resetConfirmation() {
-  checkedOrigin = null;
-  confirm.hidden = true;
-}
-
 let checkGeneration = 0;
 
 form.addEventListener('submit', async event => {
   event.preventDefault();
+  if (connecting) return;
   const generation = ++checkGeneration;
-  resetConfirmation();
   showWebsiteVersion(null);
   if (!invoke) {
     showStatus('Digital Fortress connection checks are available only in the native app.', 'error');
     return;
   }
+  connecting = true;
+  connect.disabled = true;
+  connect.textContent = 'Connecting…';
   showStatus('Checking…', 'checking');
   try {
     const { origin, outcome, digitalFortressVersion } = await invoke('check_digital_fortress_url', { input: input.value });
@@ -69,39 +60,35 @@ form.addEventListener('submit', async event => {
     showWebsiteVersion(succeeded ? digitalFortressVersion : null);
     showStatus(outcomeMessages[outcome.kind](origin, outcome), succeeded ? 'success' : 'error');
     if (succeeded) {
-      checkedOrigin = origin;
-      confirm.hidden = false;
+      input.disabled = true;
+      input.value = origin;
+      const savedOrigin = await invoke('save_digital_fortress_url', { origin });
+      await window.digitalFortressApp.showDigitalFortress(savedOrigin, { autoSignIn: true });
     }
   } catch (error) {
     if (generation !== checkGeneration) return;
     showStatus(String(error), 'error');
+  } finally {
+    if (generation === checkGeneration) {
+      connecting = false;
+      input.disabled = false;
+      connect.disabled = false;
+      connect.textContent = 'Connect';
+    }
   }
 });
 
 input.addEventListener('input', () => {
+  if (input.disabled) return;
   ++checkGeneration;
-  resetConfirmation();
+  connecting = false;
+  connect.disabled = false;
+  connect.textContent = 'Connect';
   showWebsiteVersion(null);
   showStatus('');
 });
 
-save.addEventListener('click', async () => {
-  if (!checkedOrigin) return;
-  try {
-    const origin = await invoke('save_digital_fortress_url', { origin: checkedOrigin });
-    showSaved(origin);
-    showStatus('');
-    window.digitalFortressApp?.showDigitalFortress(origin);
-  } catch (error) {
-    showStatus(String(error), 'error');
-  }
-  resetConfirmation();
-});
-
 if (invoke) {
-  invoke('saved_digital_fortress_url').then(showSaved, error => {
-    showStatus(String(error), 'error');
-  });
   invoke('app_version').then(version => {
     appVersion.textContent = `App ${version}`;
   }, () => {});

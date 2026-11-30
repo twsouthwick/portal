@@ -375,6 +375,7 @@ async function refresh() {
 
 /** @spec CLIENT-015 CLIENT-034 CLIENT-035 CLIENT-036 */
 async function signIn() {
+  if (signingIn) return;
   signingIn = true;
   render();
   showBanner('Finish signing in with your browser…', { state: 'info', cancellable: true });
@@ -407,8 +408,8 @@ async function signOut() {
   }
 }
 
-/** @spec CLIENT-018 CLIENT-067 CLIENT-068 CLIENT-069 */
-async function showDigitalFortress(origin) {
+/** @spec CLIENT-018 CLIENT-067 CLIENT-068 CLIENT-069 CLIENT-071 */
+async function showDigitalFortress(origin, { autoSignIn = false } = {}) {
   if (!invoke) return;
   addressFromDigitalFortress = false;
   discardSteps(0);
@@ -427,6 +428,10 @@ async function showDigitalFortress(origin) {
   render();
   bootstrapView.hidden = true;
   digitalFortressView.hidden = false;
+  if (autoSignIn) {
+    void signIn();
+    return;
+  }
   await startNetworkChecks();
   if (view.status !== 'signedOut') await refresh();
 }
