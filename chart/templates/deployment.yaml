@@ -1,4 +1,5 @@
-{{/* @spec K8S-002 K8S-007 K8S-008 */}}
+{{/* @spec K8S-002 K8S-007 K8S-008 K8S-013 K8S-014 K8S-015 K8S-016 K8S-017 */}}
+{{- $selectorLabels := dict "app" (printf "%s-digital-fortress" .Release.Name) }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -7,13 +8,21 @@ spec:
   replicas: 1
   selector:
     matchLabels:
-      app: {{ .Release.Name }}-digital-fortress
+      {{- toYaml $selectorLabels | nindent 6 }}
   template:
     metadata:
       labels:
-        app: {{ .Release.Name }}-digital-fortress
+        {{- toYaml (merge (deepCopy $selectorLabels) (.Values.podLabels | default dict)) | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
     spec:
       serviceAccountName: {{ .Release.Name }}-digital-fortress
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: digital-fortress
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
@@ -30,9 +39,48 @@ spec:
                   key: {{ required "oidc.clientSecretKey is required" .Values.oidc.clientSecretKey | quote }}
             - name: Oidc__RequireHttpsMetadata
               value: {{ .Values.oidc.requireHttpsMetadata | quote }}
+            {{- with .Values.oidc.nativeClientId }}
+            - name: Oidc__NativeClientId
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.oidc.nativeScopes }}
+            - name: Oidc__NativeScopes
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.oidc.apiAudience }}
+            - name: Oidc__ApiAudience
+              value: {{ . | quote }}
+            {{- end }}
             {{- if .Values.forwardedHeaders.enabled }}
             - name: ASPNETCORE_FORWARDEDHEADERS_ENABLED
               value: "true"
             {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           ports:
             - containerPort: 8080
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.startupProbe }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.extraVolumeMounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with .Values.extraVolumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

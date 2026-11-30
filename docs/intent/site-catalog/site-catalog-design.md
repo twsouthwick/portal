@@ -334,4 +334,4 @@ document is the machine-readable form of this contract.
   `DigitalFortress.Web.Tests/KubernetesDigitalFortressProviderTests.cs`,
   `DigitalFortress.Web.Tests/DigitalFortressProviderRegistrationTests.cs`,
   `DigitalFortress.Web.Tests/SiteContentTests.cs`
-- Deployment schema: `chart/templates/crds/digitalfortresssites.digitalfortress.swick.app.yaml`
+- Deployment schema: `chart/files/digitalfortresssites.digitalfortress.swick.app.yaml`

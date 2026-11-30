@@ -33,7 +33,7 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Web/Services/`
 - `DigitalFortress.Web/Program.cs`
 - `DigitalFortress.Web/sites/`
-- `chart/templates/crds/digitalfortresssites.digitalfortress.swick.app.yaml`
+- `chart/files/digitalfortresssites.digitalfortress.swick.app.yaml`
 
 ## Architecture
 

@@ -13,14 +13,43 @@ oidc:
   existingSecret: ""
   clientSecretKey: client-secret
   requireHttpsMetadata: true
+  # Optional native-client settings; empty values keep the application defaults.
+  nativeClientId: ""
+  nativeScopes: ""
+  apiAudience: ""
 
 # Trust X-Forwarded-Proto/For from the ingress that terminates TLS. Digital Fortress must
 # be reachable only through that proxy while this is enabled.
 forwardedHeaders:
   enabled: true
 
+crds:
+  # Set false when the DigitalFortressSite CRD is managed outside this release.
+  # The chart-managed CRD is kept on uninstall so site resources survive.
+  install: true
+
+# Appended verbatim to the container env, pod volumes, and container mounts.
+extraEnv: []
+extraVolumes: []
+extraVolumeMounts: []
+
+podLabels: {}
+podAnnotations: {}
+resources: {}
+# Production builds expose no health endpoint; for example use tcpSocket on 8080.
+livenessProbe: {}
+readinessProbe: {}
+startupProbe: {}
+imagePullSecrets: []
+
 exampleResources:
   enabled: false
 
 rbac:
   create: true
+  # Disable only when no site uses contentRef (configMaps) or podSelector (pods).
+  configMaps: true
+  pods: true
+  # When set, ConfigMap and pod reads are granted only in these namespaces.
+  # DigitalFortressSite discovery remains cluster-wide.
+  namespaces: []
