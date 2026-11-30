@@ -438,14 +438,62 @@ See GitHub's [code review configuration](https://docs.github.com/en/copilot/how-
 and [ruleset permissions and availability](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository).
 
 The workflows under `.github/workflows` run on pull requests to `main` and on
-pushes to `main` or `v*` tags. The main build workflow restores, builds, and
-tests `Portal.slnx`, validates container packaging without pushing, lints the
-Helm chart, and builds/tests the Linux and Windows native clients on x86_64 and
-ARM64. The separate Android workflow builds and smoke-tests an x86_64 debug
+pushes to `main` or `v*` tags. The main build workflow's `server` job
+restores, builds, and tests `Portal.slnx` and validates container packaging
+without pushing; its `release-checks` job lints the Helm chart and runs
+`.github/scripts` tests; and its client jobs build/test the Linux and Windows
+native clients on x86_64 and ARM64. The separate Android workflow builds and smoke-tests an x86_64 debug
 APK. The native release workflow versions its desktop and Android artifacts
 with MinVer. Successful pushes publish the portal image to
 `ghcr.io/twsouthwick/portal` and the Helm chart to
 `oci://ghcr.io/twsouthwick/charts/portal`.
+
+### Change-aware pull request checks
+
+Pull requests run only the jobs their changed files can affect; pushes to
+`main` and tags, and manual dispatch, always run every job. Each workflow's
+`changes` job runs `.github/scripts/ci-scope.mjs select`, which classifies
+every changed path (both sides of renames, and deletions) using the
+change-to-job matrix in
+[the build and delivery design](docs/intent/build-delivery/build-delivery-design.md#change-to-job-matrix).
+Workflow, CI-script, shared build-configuration, unknown paths, or an
+unavailable diff run everything. The selection is listed in each `changes`
+job's summary. Documentation-only changes run no build jobs.
+
+When you add a project, directory, or workflow job, update `RULES` or
+`WORKFLOW_JOBS` in `ci-scope.mjs`, the design matrix, and
+`ci-scope.test.mjs` together. Run the selector tests with
+`node --test .github/scripts/ci-scope.test.mjs`. To preview a branch's
+selection locally:
+
+```bash
+EVENT_NAME=pull_request BASE_SHA=$(git rev-parse origin/main) \
+  HEAD_SHA=$(git rev-parse HEAD) GITHUB_OUTPUT=/dev/null \
+  node .github/scripts/ci-scope.mjs select
+```
+
+Each workflow ends with an always-running `required` job that fails if change
+detection fails, any job fails or is cancelled, a selected job is skipped, or
+an unselected job runs. Branch protection should require only these checks
+(names as shown on pull requests):
+
+- `Build and publish / required`
+- `Android debug smoke / required`
+- `Native client release builds / required`
+
+The repository's `main` ruleset is currently disabled. An administrator
+enabling it should add these three as required status checks rather than
+individual build jobs, which are skipped when not selected. The `publish` job
+needs `server`, `release-checks`, and `required` and only runs for a full
+selection on `main` or `v*` pushes.
+
+Replaying the last 40 merges to `main` through the selector (using average
+hosted job durations from recent runs) reduced estimated runner time from
+about 57 to 41 minutes per PR (29%). Documentation-only PRs drop to about
+2 minutes, web-only PRs to about 3, and chart-only PRs to about 4; client
+and workflow changes still run the full client matrix.
+
+### Publishing
 
 Main builds publish the MinVer prerelease image tag and mutable `dev` tag.
 Stable `vMAJOR.MINOR.PATCH` tags publish the exact MinVer image tag,
@@ -459,7 +507,7 @@ are private by default; pulling them requires registry credentials unless
 their visibility is changed.
 
 The container uses the .NET 11 Ubuntu Resolute chiseled-extra ASP.NET image
-from MCR. The build job validates multi-architecture container packaging into
+from MCR. The `server` job validates multi-architecture container packaging into
 a temporary archive without pushing. This requires access to MCR and its blob
 storage. Actual GHCR image and Helm chart pushes run only on successful main
 or stable-tag pushes; pull requests cannot validate GHCR package permissions

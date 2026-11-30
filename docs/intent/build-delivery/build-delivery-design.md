@@ -25,6 +25,98 @@ upload diagnostic artifacts. The native release workflow adds MinVer
 versioning, desktop release binaries, and a signed multi-ABI Android APK on
 pushes; desktop signing and full portal integration are not covered.
 
+## Change-Aware Verification
+
+**Owner-approved 2026-11-29 (#45).** Pull requests run only the verification
+jobs their changed files can affect. Pushes to `main` and `v*` tags, manual
+dispatch, and any other event run every job, so publishing and the native
+release gate keep validating complete builds. Selection happens at the job
+level; workflows never use trigger path filters, so every workflow and its
+aggregate check always run.
+
+### Build, test, and publish dependency graph
+
+```mermaid
+flowchart LR
+  SD[Portal.ServiceDefaults] --> W[Portal.Web .NET + npm frontend]
+  W --> T[Portal.Web.Tests]
+  SD --> AH[Portal.AppHost]
+  W --> AH
+  W --> C[Container image]
+  CH[chart/] --> H[Helm chart]
+  W -. csproj read by .-> RC[release-checks tests]
+  CH --> RC
+  GH[.github/workflows + scripts] --> RC
+  CS[Portal.Client src, src-tauri, lockfiles] --> L[linux-client]
+  CS --> WI[windows-client]
+  CS --> A[android]
+  CS --> NR[native release builds]
+  SLN[slnx, csproj, global.json, Directory.Build.*] --> RI[native release-info MinVer]
+  RI --> NR
+  C --> P[publish: GHCR image + chart]
+  H --> P
+  L & WI & A & NR --> PR[native prerelease publisher]
+```
+
+Each workflow has a `changes` job that runs
+`.github/scripts/ci-scope.mjs select`. On pull requests it diffs the merge
+base with the head using rename detection and classifies every added,
+modified, deleted, and both sides of every renamed path. Its outputs select
+these jobs:
+
+| Job (workflow) | Verifies |
+|---|---|
+| `server` (build) | .NET restore, build, test; container packaging |
+| `release-checks` (build) | Helm lint/template and `.github/scripts` tests |
+| `linux-client` (build) | Rust crate tests, debug AppImage, smoke, shared UI tests |
+| `windows-client` (build) | Debug executable, smoke, shared UI tests |
+| `android` (android) | Debug APK, emulator smoke and shared UI tests |
+| `release-info` (native) | Solution restore and MinVer version |
+| `linux`, `windows` (native) | Versioned desktop release builds |
+| `android` (native) | Signed Android release (push events only) |
+
+### Change-to-job matrix
+
+Rules are evaluated in order; the first matching rule decides a path. A
+change selects the union of its paths' jobs.
+
+| Paths | Selected jobs |
+|---|---|
+| `.github/workflows/**`, `.github/scripts/**`, `global.json`, `Directory.Build.props`, `Directory.Build.targets`, `.gitattributes`, `.gitignore` | All jobs |
+| `docs/**`, `.github/skills/**`, `README.md`, `developer.md`, `AGENTS.md`, `CLAUDE.md`, `.devcontainer/**`, `.vscode/**`, `renovate.json` | None (no CI job validates them) |
+| `Portal.Web/Portal.Web.csproj` | `server`, `release-checks`, `release-info` |
+| `Portal.slnx`, other `*.csproj` | `server`, `release-info` |
+| `Portal.Web/**` (including `package*.json`, `ts/`, `css/`, `sites/`), `Portal.Web.Tests/**`, `Portal.ServiceDefaults/**`, `Portal.AppHost/**`, `aspire.config.json` | `server` |
+| `chart/**` | `release-checks` |
+| `Portal.Client/smoke-windows.ps1`, `Portal.Client/setup-webdriver-windows.ps1`, `Portal.Client/tests/adapters/windows-tauri.js` | `windows-client` |
+| `Portal.Client/smoke-linux.sh`, `Portal.Client/tests/adapters/linux-tauri.js` | `linux-client`, `windows-client` (the Windows adapter imports the Linux adapter) |
+| `Portal.Client/scripts/android-smoke.sh` | `android` and native `android` |
+| `Portal.Client/tests/**` (shared suite and Android adapters, whose unit tests run on every platform) | `linux-client`, `windows-client`, `android` |
+| Other `Portal.Client/**` (sources, `src-tauri/`, `package*.json`, `Cargo.*`, config) | All client jobs, `release-info`, and native builds |
+| Any other path | All jobs |
+
+Unknown paths, renamed or deleted workflow inputs, an unavailable comparison
+base, or a failed diff select every job. Native `android` is additionally
+limited to push events, as before.
+
+### Aggregate required checks
+
+Each workflow ends with an always-running `required` job that runs
+`ci-scope.mjs gate` over the selection and the `needs` results. It fails when
+the `changes` job did not succeed, a selected job did not succeed, or any job
+failed or was cancelled. A job that is not selected must be skipped. Branch
+protection therefore requires only these stable checks:
+`Build and publish / required`, `Android debug smoke / required`, and
+`Native client release builds / required`.
+
+### Publishing safety
+
+`publish` needs `changes`, `server`, `release-checks`, and `required`, runs
+only on `main` or `v*` pushes, and additionally requires the selection to be
+a full run. A skipped or failed prerequisite therefore prevents publishing.
+The native prerelease publisher (#26) still requires all three workflows to
+succeed for the pushed revision, and pushes always run their full job set.
+
 ## Publishing
 
 The build workflow validates multi-architecture container packaging without
@@ -136,6 +228,7 @@ including the legacy rolling `dev` release, remain untouched.
 | Web frontend build | npm typecheck/Webpack runs as part of the .NET web build. **[inferred]** | Independent frontend build or committed generated output. | `Portal.Web.csproj` owns npm build targets and generated output is ignored. |
 | Client verification | Platform-specific smoke and WebDriver/UI adapters share assertions. **[inferred]** | One platform or fully separate test suites. | CI and `Portal.Client/tests/` configure adapters across targets. |
 | Publishing trigger | Publish only on successful pushes to branch/tag triggers. **[inferred]** | Publish PR artifacts or manual-only releases. | Workflow conditions gate GHCR writes to pushes. |
+| Change-aware CI | **Owner-approved:** pull requests select jobs from changed paths in a tested script; pushes and manual dispatch run everything; each workflow reports one aggregate `required` check. | Workflow-level `paths` filters; merging Android into the build workflow; consolidating projects. | Path filters leave required checks pending, and merging workflows would change the native publisher's gate. Existing project boundaries already separate server, chart, and client inputs. |
 | Release channels | **Owner-approved:** main publishes an immutable native prerelease for each MinVer version and a rolling `dev` container image; stable SemVer tags publish immutable versioned artifacts and stable container aliases. | Point `latest` at main; retain one rolling native prerelease. | Separates deployable stable versions from CI output while making development releases individually discoverable. |
 
 ## Open Questions & Future Decisions
@@ -168,6 +261,7 @@ including the legacy rolling `dev` release, remain untouched.
 - Release orchestration and policy: `.github/workflows/prerelease.yaml`,
   `.github/scripts/release-policy.mjs`, `.github/scripts/prerelease.mjs`,
   `.github/scripts/configure-android-signing.mjs`
+- CI job selection and aggregate gates: `.github/scripts/ci-scope.mjs`
 - Release tests: `.github/scripts/*.test.mjs`
 - Client tests and scripts: `Portal.Client/tests/`,
   `Portal.Client/scripts/android-smoke.sh`,

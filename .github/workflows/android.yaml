@@ -12,7 +12,26 @@ permissions:
   contents: read
 
 jobs:
+  # @spec DELIVERY-023 DELIVERY-024 DELIVERY-025
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      selection: ${{ steps.select.outputs.selection }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node .github/scripts/ci-scope.mjs select
+
   android:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.selection).jobs['android']
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -89,3 +108,17 @@ jobs:
           name: portal-client-android-x86_64-ui-smoke
           path: Portal.Client/artifacts/
           if-no-files-found: warn
+
+  # @spec DELIVERY-026
+  required:
+    needs: [changes, android]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify selected jobs
+        env:
+          CI_WORKFLOW: android
+          NEEDS: ${{ toJSON(needs) }}
+        run: node .github/scripts/ci-scope.mjs gate

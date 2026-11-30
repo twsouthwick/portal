@@ -16,8 +16,27 @@ env:
   NODE_VERSION: 24.15.0
 
 jobs:
+  # @spec DELIVERY-023 DELIVERY-024 DELIVERY-025
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      selection: ${{ steps.select.outputs.selection }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node .github/scripts/ci-scope.mjs select
+
   # @spec DELIVERY-010 CLIENT-007
   release-info:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.selection).jobs['release-info']
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -37,7 +56,8 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   linux:
-    needs: release-info
+    needs: [changes, release-info]
+    if: fromJSON(needs.changes.outputs.selection).jobs['native-linux']
     env:
       VERSION: ${{ needs.release-info.outputs.version }}
     strategy:
@@ -113,7 +133,8 @@ jobs:
           if-no-files-found: error
 
   windows:
-    needs: release-info
+    needs: [changes, release-info]
+    if: fromJSON(needs.changes.outputs.selection).jobs['native-windows']
     env:
       VERSION: ${{ needs.release-info.outputs.version }}
     strategy:
@@ -197,8 +218,8 @@ jobs:
           if-no-files-found: error
 
   android:
-    needs: release-info
-    if: github.event_name == 'push'
+    needs: [changes, release-info]
+    if: github.event_name == 'push' && fromJSON(needs.changes.outputs.selection).jobs['native-android']
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
@@ -303,3 +324,17 @@ jobs:
           name: portal-client-android-multiabi-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/native-artifact/
           if-no-files-found: error
+
+  # @spec DELIVERY-026
+  required:
+    needs: [changes, release-info, linux, windows, android]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify selected jobs
+        env:
+          CI_WORKFLOW: native
+          NEEDS: ${{ toJSON(needs) }}
+        run: node .github/scripts/ci-scope.mjs gate

@@ -1,5 +1,5 @@
 schema_version: 2
-last_updated: 2026-11-28
+last_updated: 2026-11-29
 
 taxonomy:
   portal:
@@ -89,5 +89,5 @@ arrows:
     blocks: []
     blockedBy: []
     detail: build-delivery.md
-    next: Verify versioned prereleases on hosted main and stable-tag releases, then audit spec and test traceability.
-    drift: Local tests cover versioned prereleases, immutable reruns, collisions, release presentation, and Android signing imports; hosted versioned publication, GHCR, and signing details remain unverified.
+    next: Verify versioned prereleases on hosted main and stable-tag releases and hosted change-aware PR selection; require the aggregate checks; audit spec and test traceability.
+    drift: Change-aware selection and aggregate gates (DELIVERY-023–028) are locally tested only. Local tests cover versioned prereleases, immutable reruns, collisions, release presentation, and Android signing imports; hosted versioned publication, GHCR, and signing details remain unverified.
