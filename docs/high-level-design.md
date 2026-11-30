@@ -6,8 +6,8 @@ People need a single authenticated entry point to discover and open the web
 services available to them. Administrators need to describe those services
 without rebuilding the portal, and deployments need both directory/ZIP and
 Kubernetes-backed catalog sources. The repository also contains a native
-desktop/mobile shell that can check an address but cannot yet authenticate or
-load the catalog.
+desktop/mobile client that authenticates to the Portal and displays the
+authorized site catalog.
 
 This description is reconstructed from the repository's README, application
 composition, providers, chart, and client. It records current behavior, not a
@@ -33,8 +33,12 @@ reference a Deployment, StatefulSet, or ReplicaSet in its own namespace. The
 Kubernetes provider excludes the site when the workload is missing or its
 desired replica count is zero; Helm supplies the additional read permissions.
 
-The Tauri client can check and save an untrusted portal address, but
-authentication and catalog integration are not implemented.
+The standalone Tauri client confirms an untrusted Portal origin, authenticates
+through the system browser using a public OIDC client, and consumes the
+authenticated `/api/manifest` endpoint. It caches the returned manifest
+encrypted and displays its authorized sites. `Portal.Web` remains the source
+of the catalog and enforces authorization; the client does not read site files
+or Kubernetes resources directly.
 
 The owner has selected **Digital Fortress** as the name displayed in native
 client onboarding. This presentation name does not introduce a separate
@@ -46,9 +50,10 @@ container image, while stable releases are created from `vMAJOR.MINOR.PATCH`
 tags using the corresponding MinVer version. The stable container channel owns
 `latest` and floating major/minor tags.
 
-**[planned]** The client manifest contract and schema metadata belong to
-issue #6. Issue #7 will expose the manifest and use ASP.NET Core's built-in
-OpenAPI support in development only, without adding a Swagger or Scalar UI.
+**Implemented client API boundary:** issue #6 defined the client manifest DTO
+and schema metadata; issue #7 added the role-filtered `/api/manifest` endpoint
+with ETag support. The native client requests that endpoint with a bearer
+access token and does not access provider implementations directly.
 
 **[owner-approved design; issue #16]** Manual native-client onboarding first
 checks for an optional externally supplied, non-sensitive well-known
@@ -89,8 +94,8 @@ approved as future product requirements.
 
 ## Non-Goals
 
-- The current Tauri shell does not implement authenticated portal connectivity
-  or catalog integration.
+- The native client does not reimplement the Portal catalog or access its
+  file-backed or Kubernetes-backed sources directly.
 - The Digital Fortress name does not establish a separate deployment or
   runtime.
 - The mapping does not assert that every current implementation detail is an
@@ -124,14 +129,16 @@ flowchart LR
   Aspire --> Authelia[Development Authelia]
   Defaults[Portal.ServiceDefaults] --> Web
   Chart[Helm chart and CRD] --> Web
-  Client[Portal.Client Tauri shell] -. address setup only .-> User
+  User --> Client[Portal.Client Tauri shell]
+  Client -->|System-browser OIDC / PKCE| Auth
+  Client -->|Bearer GET /api/manifest| Web
   CI[GitHub Actions] --> Web
   CI --> Client
 ```
 
-The diagram describes current repository wiring. The native-client relationship
-to the user is limited to its placeholder UI. The chart's CRD and RBAC configure
-the Kubernetes source consumed by the server.
+The diagram describes current repository wiring. The native client uses the
+server's authenticated manifest API rather than connecting to catalog sources.
+The chart's CRD and RBAC configure the Kubernetes source consumed by the server.
 
 The mapped leaf designs are:
 
@@ -154,7 +161,7 @@ boundary.
 |---|---|---|---|
 | Catalog composition | File provider precedes Kubernetes provider; first matching site ID wins. **[inferred]** | Kubernetes overrides files; merge duplicate sites; reject duplicates across sources. | This is directly observable in provider registration and composition (`Portal.Web/Program.cs:89`, `Portal.Web/Services/CompositePortalProvider.cs:10-45`). The desired override policy is unconfirmed. |
 | Identity integration | OIDC authorization code flow with PKCE and `groups` as role claims. **[inferred]** | Anonymous portal; different identity protocol or claim mapping. | Application configuration and local Authelia configuration establish this behavior (`Portal.Web/Program.cs`, `Portal.AppHost/Authelia/configuration.yml`). |
-| Client scope | Tauri remains a placeholder rather than a second portal implementation. **[inferred from README]** | Implement portal integration and authentication in the client. | README explicitly says integration is not implemented. Future client intent is open. |
+| Client boundary | A standalone Tauri client authenticates as a public OIDC client and consumes the authorized `/api/manifest`; `Portal.Web` remains the catalog and authorization source. | Reimplement the catalog or read provider data directly in the client. | Keeps the native UI separate while preserving server-side authorization. |
 | Deployment packaging | Helm deploys the existing web container and its Kubernetes permissions. **[inferred]** | External deployment-only configuration or a separate operator. | The chart defines the deployment, service, service account, RBAC, and CRD. The operational boundaries beyond this chart are not established. |
 | Release channels | **Owner-approved design:** main publishes a native prerelease for each MinVer version and a rolling `dev` container image; stable `vMAJOR.MINOR.PATCH` tags publish stable releases. Stable container tags also advance `latest`, `MAJOR.MINOR`, and `MAJOR`. | Publish every main build as `latest`; update one rolling native prerelease. | Keep deployments pinned to a chart/image version and make each development release independently discoverable. Detailed behavior is in `docs/intent/build-delivery/build-delivery-design.md`. |
 
@@ -184,7 +191,9 @@ satisfaction.
   from all non-development deployments?
 - Should production deployments use persistent/shared data-protection keys,
   probes, resource limits, or more than one replica?
-- What should the Tauri client do when portal integration is designed?
+- Can the native client be validated against the real OIDC provider and
+  platform credential stores on supported targets? See
+  `docs/arrows/native-client.md`.
 - The existing `AGENTS.md` states .NET 10 and says there are no test projects;
   project files instead target .NET 11 and include `Portal.Web.Tests`. The
   repository's instructions and actual project state disagree.

@@ -28,7 +28,9 @@ LID's `/arrow-maintenance:map-codebase` command is currently a Claude Code plugi
 
 An arrow document is a navigation page, not a second design document. The leaf LLD owns its EARS specifications; spec IDs use the component path as a stable prefix. An arrow index records the design-tree relationships and map status. Start future work from `docs/arrows/index.yaml` and load only the relevant segment and its references.
 
-Describe observed implementation separately from planned work. If documenting planned Digital Fortress work, label it as planned and do not infer that it is implemented; the current repository sweep found no Digital Fortress references.
+Describe observed implementation separately from planned work. Label planned
+work clearly, and update implementation descriptions and source references as
+features are delivered.
 
 ## Inspection and status
 

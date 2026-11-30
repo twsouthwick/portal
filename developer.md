@@ -181,11 +181,14 @@ The abstraction does not change `SiteInfo` or the client manifest contract.
 
 ## Native client
 
-The `Portal.Client` Tauri v2 shell is a scaffold. It can check and save a
-manually entered Portal URL, but it does not yet sign in, load the manifest,
-or change `Portal.Web` provider registration. Its onboarding screen uses the
-Digital Fortress name; the native package identity remains Portal. The
-checked-in icons are scaffold defaults.
+`Portal.Client` is a standalone Tauri v2 client. It checks and saves an
+untrusted Portal origin, signs in with the system browser, and consumes the
+authenticated `GET /api/manifest` endpoint to display the authorized site list.
+`Portal.Web` remains the portal UI, catalog, and authorization boundary; the
+client does not read site files or Kubernetes resources directly. The
+client's Tauri frontend output is `Portal.Client/dist`, separate from
+`Portal.Web/wwwroot/dist`. Its onboarding screen uses the Digital Fortress
+name; the native package identity remains Portal.
 
 ### Manual Portal URL onboarding
 
