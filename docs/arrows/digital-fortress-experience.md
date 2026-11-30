@@ -29,8 +29,8 @@ switch (UX-015–016) are implemented with rendering and event regressions.
   metadata stripping, the signed-out version footer (UX-012), and category
   rendering, selection/Back, and filtered membership events (UX-013), the brand
   mark and anonymously served icon/manifest assets (UX-014), and offline cards,
-  launch controls, toolbar placement, and filter persistence and restoration
-  (UX-015–016).
+  card and usage-modal launch controls, toolbar placement, and filter
+  persistence and restoration (UX-015–016).
 - No browser automation tests cover viewport sizing or computed layout.
 - Related server test: `DigitalFortress.Web.Tests/AuthenticationTests.cs`
 
@@ -69,7 +69,8 @@ view selector, category component, and rendering/event tests. UX-014 is
 cited by `App.razor`, `MainLayout.razor`, `BrandMark.razor`, and
 `DigitalFortressExperienceTests.cs`.
 UX-001–008 still lack direct UI test citations.
-Site-card/search entry points and rendering/event regressions cite UX-015–016.
+Site-card, usage-modal, and search entry points and rendering/event regressions
+cite UX-015–016.
 Computed layout was checked using a temporary browser preview, not automated
 viewport tests; the segment has not been audited.
 

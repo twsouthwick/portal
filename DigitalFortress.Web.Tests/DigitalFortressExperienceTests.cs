@@ -48,6 +48,45 @@ public sealed class DigitalFortressExperienceTests
         Assert.DoesNotContain("cursor: pointer", html);
     }
 
+    // @spec UX-015
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 0)]
+    public async Task UsageModal_DisablesOfflineLaunchesButKeepsGuide(bool isAvailable, int disabledLaunches)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddFluentUIComponents();
+        services.AddClientBrowserSession();
+        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
+        services.AddSingleton<NavigationManager, TestNavigationManager>();
+        services.AddSingleton<IMarkdownConverter, TestMarkdownConverter>();
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>());
+
+        var html = await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var result = await renderer.RenderComponentAsync<RenderableUsageModal>(ParameterView.FromDictionary(
+                new Dictionary<string, object?>
+                {
+                    [nameof(UsageModal.Content)] = new SiteInfo
+                    {
+                        Id = "app", Name = "App", IsAvailable = isAvailable,
+                        Url = "https://app.example", UsageInstructions = "Guide content",
+                        Apps = [new SiteApp { Name = "Player", Scheme = "player://", StoreId = "id" }]
+                    }
+                }));
+            return result.ToHtmlString();
+        });
+
+        Assert.Contains("Guide content", html);
+        Assert.Contains("Open Web", html);
+        Assert.Contains("Open Player", html);
+        Assert.Equal(2, Regex.Matches(html, "<(?:button|fluent-button)\\s").Count);
+        Assert.Equal(disabledLaunches, Regex.Matches(html, "<(?:button|fluent-button)[^>]*disabled").Count);
+    }
+
     // @spec UX-016
     [Fact]
     public async Task OfflineFilter_DefaultsOffPersistsAndRestoresEmptyCategories()
@@ -256,6 +295,17 @@ public sealed class DigitalFortressExperienceTests
         public TestNavigationManager() => Initialize("https://digital-fortress.test/", "https://digital-fortress.test/");
 
         protected override void NavigateToCore(string uri, bool forceLoad) => throw new NotSupportedException();
+    }
+
+    private sealed class TestMarkdownConverter : IMarkdownConverter
+    {
+        public string Convert(SiteInfo info, string markdown) => markdown;
+    }
+
+    private sealed class RenderableUsageModal : UsageModal
+    {
+        // The real dialog host normally supplies the dialog instance.
+        protected override Task OnInitializedAsync() => Task.CompletedTask;
     }
 
     private sealed class NoJavaScriptRuntime : IJSRuntime

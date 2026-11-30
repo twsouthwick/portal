@@ -95,7 +95,8 @@ load on signed-out pages as well.
 
 The web catalog retains offline apps. A muted/grayscale card and visible
 `Offline` label distinguish them without color alone. Card clicks and site/app
-launch buttons do nothing while offline; usage guides remain accessible.
+launch buttons, including those in the usage guide, do nothing while offline;
+usage guides remain accessible.
 Existing private/internal behavior and role filtering still apply.
 
 Below search and above the catalog, a compact, right-aligned toolbar contains

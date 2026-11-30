@@ -61,7 +61,7 @@ arrows:
       - Confirm intended filtering and launch behavior for private and internal sites.
     drift:
       - UX-012/UX-013 are implemented with rendering/event regression and manual footer geometry checks.
-      - UX-015–016 have offline-card, launch-control, toolbar-placement, filter-persistence, and restoration regressions; UX-016 also has local browser layout and simulated keyboard checks.
+      - UX-015–016 have offline-card and usage-modal launch-control, toolbar-placement, filter-persistence, and restoration regressions; UX-016 also has local browser layout and simulated keyboard checks.
       - UX-014 brand icons have component and HTTP tests; the main-layout header mark and device home-screen rendering are unverified.
       - Main-layout rendering, browser focus, automated viewport, and device safe-area coverage remain incomplete.
   native-client:
