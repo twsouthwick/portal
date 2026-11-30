@@ -5,12 +5,13 @@
         <CascadingValue TValue="SiteViewMode" Value="viewMode" Name="CurrentViewMode">
             @* @spec UX-012 UX-013 *@
             <div class="digital-fortress-layout">
-                @* @spec UX-010 *@
+                @* @spec UX-010 UX-014 *@
                     <header class="digital-fortress-header">
                     <PageTitle>@context.Name</PageTitle>
 
                     <div class="header-content">
                         <div class="header-title">
+                            <BrandMark />
                             @if (string.IsNullOrEmpty(context.Description))
                             {
                                 <span>@context.Name</span>

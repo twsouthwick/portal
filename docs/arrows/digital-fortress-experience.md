@@ -19,13 +19,14 @@ The owner approved category-first browsing and always-visible footers on
 - `docs/intent/digital-fortress-experience/digital-fortress-experience-design.md`
 
 ### EARS
-- `docs/intent/digital-fortress-experience/digital-fortress-experience-specs.md` — 13 specs
+- `docs/intent/digital-fortress-experience/digital-fortress-experience-specs.md` — 14 specs
 
 ### Tests
 - `DigitalFortress.Web.Tests/DigitalFortressExperienceTests.cs` — static component rendering
   regression for card height and heading markup (UX-009, UX-011), version
   metadata stripping, the signed-out version footer (UX-012), and category
-  rendering, selection/Back, and filtered membership events (UX-013).
+  rendering, selection/Back, and filtered membership events (UX-013), the brand mark
+  component and anonymously served icon/manifest assets (UX-014).
 - No browser automation tests cover viewport sizing or computed layout.
 - Related server test: `DigitalFortress.Web.Tests/AuthenticationTests.cs`
 
@@ -52,13 +53,16 @@ abstraction; TypeScript launch, detection, and storage modules.
 | Discovery, browser filtering, launch, usage | UX-001, UX-002, UX-003, UX-004, UX-005, UX-006, UX-007, UX-008 | 8 | 0 | 0 known implementation gaps |
 | Card layout, header sizing, typography | UX-009, UX-010, UX-011 | 3 | 0 | Automated computed-layout and viewport coverage missing |
 | Version footer | UX-012 | 1 | 0 | Browser geometry checked; main-layout rendering, automated viewport, and device safe-area coverage remain missing |
+| Brand mark and icons | UX-014 | 1 | 0 | Component render and HTTP asset tests (link tags, SVG identity with client source, PNG sizes, manifest); main-layout header mark and device home-screen rendering not verified |
 | Category-first navigation | UX-013 | 1 | 0 | Rendering and event regressions cover categories, counts, selection/Back, and filtered membership; actual browser focus verification remains pending |
 
 **Traceability:** Layout entry points cite UX-009–011; the component rendering
 test cites UX-009 and UX-011. `VersionFooter.razor` and
 `DigitalFortressVersion.cs` cite UX-012; tests cover the signed-out layout, while the
 main-layout footer is not rendered by a test. UX-013 is cited by the layout,
-view selector, category component, and rendering/event tests.
+view selector, category component, and rendering/event tests. UX-014 is
+cited by `App.razor`, `MainLayout.razor`, `BrandMark.razor`, and
+`DigitalFortressExperienceTests.cs`.
 UX-001–008 still lack direct UI test citations.
 Computed layout was checked using a temporary browser preview, not automated
 viewport tests; the segment has not been audited.
