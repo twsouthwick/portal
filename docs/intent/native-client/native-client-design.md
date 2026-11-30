@@ -7,10 +7,10 @@ prefix: CLIENT
 ## Context and Design Philosophy
 
 `DigitalFortress.Client` is a Tauri v2 desktop/mobile shell with a Vite-served static
-frontend. The UI provides a Digital Fortress-branded address check and explicit
-save confirmation. The Rust layer registers only the check, save, and load
-commands for that onboarding flow, backed by the Tauri-free `digital-fortress-onboarding`
-crate; it has no manifest client or authentication flow.
+frontend. The UI provides Digital Fortress-branded onboarding, browser sign-in,
+and an authenticated catalog. URL checking and origin storage are backed by the
+Tauri-free `digital-fortress-onboarding` crate; authentication and manifest
+caching are backed by `digital-fortress-session`.
 
 ## Shell and Build Configuration
 
@@ -44,16 +44,61 @@ platform adapters for desktop WebDriver and Android UI/WebView inspection.
 
 ## Current Boundary
 
-The client does not yet authenticate, load the Digital Fortress catalog, or change
-server provider registration. LAN discovery, sign-in, site launch integration,
-synchronization, and other server interaction are not implemented, apart from
-the manual Digital Fortress URL onboarding and optional well-known discovery described
-below, which do not authenticate. The owner-selected authentication design
-below is not evidence of working integration.
+The client uses the existing public-client authentication and manifest APIs;
+it does not change server provider registration. LAN discovery remains separate
+work. The implemented authentication flow is not evidence of validated
+Authelia or native-platform interoperability.
 
 ## Manual Digital Fortress URL Onboarding (issue #15)
 
-**[issue #15 acceptance criteria; authentication deferred]** When Digital Fortress
+### One-action connection (owner-approved 2026-11-30)
+
+This design supersedes the separate check, save confirmation, and sign-in
+steps described in the historical onboarding and presentation sections below.
+The owner approved checking after Connect, rather than while typing, and
+automatically continuing even when discovery resolves to a different origin.
+
+The initial screen is one compact, centered form with the existing header
+brand and version footer. It keeps `Add your Digital Fortress`, the labeled
+address field, one `Connect` primary action, and one helper line:
+`Connect to open sign-in in your browser.` The separate marketing introduction,
+large illustration, save-confirmation panel, saved-address summary, and
+password notice are removed. Existing light/dark themes, keyboard focus,
+320 CSS pixel layout support, scrolling, and footer safe areas remain.
+
+Connect explicitly authorizes checking and saving the resulting origin and
+starting browser sign-in. It runs the existing asynchronous Rust discovery
+and manifest probe without blocking the UI or starting a persistent background
+process. Progress and actionable failures appear in the existing live status
+region only when needed. The resolved origin is displayed before the
+automatic handoff to browser sign-in, including when it differs from the
+entered alias; no additional confirmation is required. Reachability is not
+described as verified identity or authentication.
+
+Only the current successful check can proceed to storage and login. Editing
+the address while checking invalidates that attempt; repeated submissions do
+not start overlapping connect operations. During saving and handoff, the
+address and Connect action are disabled so that a saved origin cannot be
+mistaken for a newer edit. A check or save failure stays on onboarding with
+an error and allows retry, without starting login.
+
+When returning from Change address during a check, platform Back invalidates
+that attempt before restoring the previous screen. A late check result must
+not save or start sign-in. During saving and handoff, platform Back keeps the
+address flow active until the existing sign-in view takes over; it cannot
+restore the prior screen while the selected origin is being changed.
+
+After saving, the existing signed-in UI starts the existing system-browser
+OIDC flow automatically, with no second Sign in click. Its cancellation,
+timeout, error presentation, and retry controls remain available. This
+automatic sign-in applies only to Connect, not ordinary startup, which keeps
+the saved-session restoration and cached-catalog behavior in CLIENT-067–069.
+Authentication and server-side authorization policies do not change.
+
+The following issue #15 sections record the original multi-step flow. The
+one-action design above supersedes their separate save and sign-in actions.
+
+**[issue #15 acceptance criteria; authentication originally deferred]** When Digital Fortress
 discovery is unavailable or the user is remote, the user enters the existing
 Digital Fortress's address manually. The client treats that address as untrusted input
 from the first keystroke to the saved configuration.
@@ -121,8 +166,10 @@ storage behavior.
 ### Visual identity (owner-selected 2026-11-29, updated 2026-11-30)
 
 **[owner-selected 2026-11-29]** A "playful fortress" identity supersedes the
-2026-11-28 palette and digital fortress motif. The layout, form behavior, and Digital
-Fortress naming above are unchanged.
+2026-11-28 palette and digital fortress motif. The 2026-11-30 one-action
+connection design supersedes the onboarding layout, illustration, and copy
+below; the header mark, packaged icon, and catalog styling remain, with the
+theme updated as described below.
 
 **[owner-selected 2026-11-30]** Align the native app with the web Digital
 Fortress's Fluent styling while keeping system light/dark selection and colored

@@ -70,8 +70,10 @@ describe('Digital Fortress native client', { timeout: 180000 }, () => {
     assert.equal(await adapter.isVisible({ role: 'heading', text: 'Add your Digital Fortress' }), true);
   });
 
-  it('explains how to get started', async () => {
-    assert.equal(await adapter.isVisible({ text: 'Enter your Digital Fortress web address to get started.' }), true);
+  // @spec CLIENT-071 CLIENT-073
+  it('offers Connect and explains browser sign-in', async () => {
+    assert.equal(await adapter.isVisible({ text: 'Connect to open sign-in in your browser.' }), true);
+    assert.equal(await adapter.isVisible({ text: 'Connect' }), true);
   });
 
   // @spec CLIENT-074

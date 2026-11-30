@@ -138,7 +138,7 @@ function showBanner(message, { state = 'info', cancellable = false } = {}) {
   bannerCancel.hidden = !cancellable;
 }
 
-/** @spec CLIENT-046 CLIENT-072 */
+/** @spec CLIENT-046 CLIENT-076 */
 async function openExternal(url, kind, site) {
   if (site?.isAvailable === false) return;
   try {
@@ -148,7 +148,7 @@ async function openExternal(url, kind, site) {
   }
 }
 
-/** @spec CLIENT-050 CLIENT-072 */
+/** @spec CLIENT-050 CLIENT-076 */
 async function openSiteInApp(siteId) {
   if (!view.manifest?.sites.some(site => site.id === siteId && site.isAvailable !== false)) return;
   try {
@@ -177,7 +177,7 @@ function visibleSites() {
     (!site.isInternal || homeNetwork) && (!hideOffline || site.isAvailable !== false));
 }
 
-/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 CLIENT-072 CLIENT-073 */
+/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 CLIENT-076 CLIENT-077 */
 function renderGrid() {
   const manifest = view.manifest;
   const sites = visibleSites();
@@ -264,7 +264,7 @@ function instructions(markdown) {
   return container;
 }
 
-/** @spec CLIENT-043 CLIENT-044 CLIENT-045 CLIENT-058 CLIENT-061 CLIENT-072 CLIENT-073 */
+/** @spec CLIENT-043 CLIENT-044 CLIENT-045 CLIENT-058 CLIENT-061 CLIENT-076 CLIENT-077 */
 function renderDetails() {
   const site = visibleSites().find(candidate => candidate.id === openSiteId);
   if (!site) {
@@ -381,6 +381,7 @@ async function refresh() {
 
 /** @spec CLIENT-015 CLIENT-034 CLIENT-035 CLIENT-036 */
 async function signIn() {
+  if (signingIn) return;
   signingIn = true;
   render();
   showBanner('Finish signing in with your browser…', { state: 'info', cancellable: true });
@@ -413,11 +414,9 @@ async function signOut() {
   }
 }
 
-/** @spec CLIENT-018 CLIENT-067 CLIENT-068 CLIENT-069 */
-async function showDigitalFortress(origin) {
+/** @spec CLIENT-018 CLIENT-067 CLIENT-068 CLIENT-069 CLIENT-071 */
+async function showDigitalFortress(origin, { autoSignIn = false } = {}) {
   if (!invoke) return;
-  addressFromDigitalFortress = false;
-  discardSteps(0);
   stopNetworkChecks();
   bootstrapView.hidden = false;
   onboardingView.hidden = true;
@@ -429,10 +428,16 @@ async function showDigitalFortress(origin) {
   } catch (error) {
     setView({ status: 'signedOut', manifest: null, refreshedAt: null, warning: String(error) });
   }
+  addressFromDigitalFortress = false;
+  discardSteps(0);
   showBanner(view.warning, { state: 'warn' });
   render();
   bootstrapView.hidden = true;
   digitalFortressView.hidden = false;
+  if (autoSignIn) {
+    void signIn();
+    return;
+  }
   await startNetworkChecks();
   if (view.status !== 'signedOut') await refresh();
 }
@@ -441,7 +446,7 @@ signinButton.addEventListener('click', signIn);
 headerSignin.addEventListener('click', signIn);
 bannerCancel.addEventListener('click', () => invoke('cancel_sign_in'));
 refreshButton.addEventListener('click', refresh);
-/** @spec CLIENT-073 */
+/** @spec CLIENT-077 */
 hideOfflineSwitch.addEventListener('change', () => {
   hideOffline = hideOfflineSwitch.checked;
   try {
@@ -481,7 +486,7 @@ function closeAddress() {
   changeAddress.focus();
 }
 
-/** @spec CLIENT-049 */
+/** @spec CLIENT-028 CLIENT-049 CLIENT-072 */
 window.addEventListener('popstate', event => {
   if (ignoredPops > 0) {
     ignoredPops--;
@@ -489,7 +494,13 @@ window.addEventListener('popstate', event => {
   }
   const state = event.state;
   navDepth = state?.depth ?? 0;
-  if (addressFromDigitalFortress && state?.step !== 'address') closeAddress();
+  if (addressFromDigitalFortress && state?.step !== 'address') {
+    if (!window.digitalFortressOnboarding.leave()) {
+      pushStep('address');
+      return;
+    }
+    closeAddress();
+  }
   if (openSiteId !== null && (state?.siteId ?? null) === null) closeDetails();
   if (selectedCategory !== null && (state?.category ?? null) === null) closeCategory();
 });

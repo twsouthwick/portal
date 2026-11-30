@@ -80,7 +80,7 @@ it('uses neutral system surfaces, a blue accent, and readable theme colors', asy
   }
 });
 
-// @spec CLIENT-055 CLIENT-073
+// @spec CLIENT-055 CLIENT-077
 it('keeps the offline filter switch visible in both themes', async () => {
   const { main, theme } = await themeStyles();
   const unchecked = main.match(/\.offline-filter input\s*\{([^}]*)\}/)?.[1];

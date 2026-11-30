@@ -36,7 +36,7 @@ mark. Shared webview contrast regressions and the Android frame's four
 Robolectric API 35 tests passed in an isolated library build after merging
 main, along with six embedded-activity tests. The full Tauri Android APK has
 not been rebuilt for this update; native-device validation remains pending.
-Owner-approved offline availability (CLIENT-071–073) is implemented with Rust
+Owner-approved offline availability (CLIENT-075–077) is implemented with Rust
 DTO/cache and embedded-opening regressions, shared DOM tests, a frontend
 production build, and mocked-host browser previews. After merging the theme,
 the filter boundary has contrast regression coverage in both themes and the
@@ -53,6 +53,23 @@ Eight Android Robolectric tests, a release library build, the Android Rust host
 check, five desktop frame/policy tests, and 33 frontend regressions pass after rebasing onto the Digital Fortress
 rename. Full-APK and native-device reproduction and verification remain pending.
 
+Owner-approved one-action onboarding (2026-11-30, CLIENT-071–073) replaces
+the introduction and separate check/save/sign-in controls with a compact,
+centered Connect form. Connect checks asynchronously, displays and saves the
+resolved origin (including discovery aliases), and automatically starts the
+existing browser sign-in. DOM regressions cover sequencing, stale checks,
+duplicate submissions, save errors, cancellation, retry, and catalog display.
+The frontend production build passes; browser geometry at 320 and 800 CSS
+pixels shows no horizontal overflow and keeps the version footer visible.
+Real-provider and native-device validation remain pending.
+The desktop WebDriver adapter now checks visible buttons as well as paragraphs
+for text queries; a regression covers the Connect assertion that failed on
+both Windows CI architectures. A new hosted CI run remains pending.
+Platform Back during an address check invalidates the attempt; during saving
+and handoff it preserves the address flow. Cross-module regressions cover late
+results, repeated Back, and save failure; Android-device validation remains
+pending.
+
 ## References
 
 ### HLD
@@ -62,10 +79,11 @@ rename. Full-APK and native-device reproduction and verification remain pending.
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 74 specs
+- `docs/intent/native-client/native-client-specs.md` — 77 specs
 
 ### Tests
 - `DigitalFortress.Client/tests/client.test.js`
+- `DigitalFortress.Client/tests/desktop-tauri.test.js`
 - `DigitalFortress.Client/tests/footer-layout.js`
 - `DigitalFortress.Client/tests/onboarding.test.js`
 - `DigitalFortress.Client/tests/sites.test.js`
@@ -142,7 +160,8 @@ smoke scripts.
 | Visual identity | CLIENT-055 to CLIENT-058 | 4 | 0 | Shared theme and Android frame contrast regressions pass; mocked-host dark/light screenshots predate the merge, and native WebView rendering and the CI Android icon copy remain unverified |
 | Home-network presentation | CLIENT-059 to CLIENT-062 | 4 | 0 | Authenticated native UI and Windows/Android network detection remain unverified |
 | Startup bootstrap | CLIENT-067 to CLIENT-069 | 3 | 0 | DOM tests cover delayed restoration, network-independent cached display, destinations, and errors; Android-device startup remains unverified |
-| Offline availability and persisted filtering | CLIENT-071 to CLIENT-073 | 3 | 0 | Rust and shared DOM regressions plus mocked-host toolbar checks at 320 CSS pixels pass; native-device validation pending |
+| Offline availability and persisted filtering | CLIENT-075 to CLIENT-077 | 3 | 0 | Rust and shared DOM regressions plus mocked-host toolbar checks pass; native-device validation pending |
+| One-action connection | CLIENT-071 to CLIENT-073 | 3 | 0 | DOM regressions and browser geometry cover the compact form and automatic login handoff; real-provider and native-device validation remain pending |
 
 **Traceability:** Android signing, ABI, versioning, and release workflow tests
 cite the approved EARS IDs. CLIENT-014 to CLIENT-022, CLIENT-034 to CLIENT-039,
@@ -202,11 +221,13 @@ real Tauri network command; it did not exercise an authenticated catalog. The
 network module was cross-compiled for Windows and Android before the rebase,
 but their network detection and native foreground behavior remain unverified.
 
-CLIENT-071–073 are cited by the manifest/cache, embedded-opening, shared UI,
+CLIENT-075–077 are cited by the manifest/cache, embedded-opening, shared UI,
 and filter tests and entry points. Absent availability defaults to true;
 offline cards retain details/guides but disable launches. Hide offline apps
 defaults off, persists in WebView-local storage, reports storage failures,
 combines with internal filtering, and reconciles removed destinations.
+The shared UI tests also cover the saved offline filter after the one-action
+Connect flow signs in and loads the catalog.
 The toolbar was checked in a mocked-host browser at 320 CSS pixels and a wider
 viewport before the theme update. After merging the theme, a 520 CSS pixel
 dark preview covered the toolbar and offline details, and a token regression
@@ -225,8 +246,8 @@ Android launch-theme or device rendering behavior.
    sign-in/cancel, sign-out, validated external opening, and app-version and
    saved-Digital Fortress-version commands
    (`DigitalFortress.Client/src-tauri/src/lib.rs`).
-2. The Digital Fortress onboarding page presents the address check, its
-   outcome, and explicit save confirmation (`DigitalFortress.Client/index.html`,
+2. The Digital Fortress onboarding page presents a compact Connect form,
+   asynchronous checking, and automatic save and browser sign-in (`DigitalFortress.Client/index.html`,
    `DigitalFortress.Client/src/main.js`, `DigitalFortress.Client/src/style.css`).
 3. Without a usable OS credential store, the session falls back to memory
    only and the cache is not persisted (`credential_store()` in

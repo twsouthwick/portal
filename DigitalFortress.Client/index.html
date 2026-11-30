@@ -29,34 +29,10 @@
         <p>Opening your Digital Fortress...</p>
       </main>
 
-      <!-- @spec CLIENT-001 CLIENT-027 -->
+      <!-- @spec CLIENT-001 CLIENT-027 CLIENT-073 -->
       <main id="onboarding-view" class="onboarding" hidden>
-        <section class="intro" aria-label="Welcome to Digital Fortress">
-          <div class="intro-copy">
-            <p class="intro-title">Your sites, all in one place.</p>
-            <p class="intro-description">Connect this device to your Digital Fortress to open your media, files, and tools in a tap.</p>
-          </div>
-
-          <svg class="digital-fortress-art" viewBox="0 0 360 260" aria-hidden="true">
-            <circle class="art-sky" cx="180" cy="132" r="112" />
-            <path class="art-spark" d="M64 58c1.5 6 3 7.5 9 9-6 1.5-7.5 3-9 9-1.5-6-3-7.5-9-9 6-1.5 7.5-3 9-9Z" />
-            <path class="art-spark" d="M298 92c1 4 2 5 6 6-4 1-5 2-6 6-1-4-2-5-6-6 4-1 5-2 6-6Z" />
-            <rect class="art-cloud" x="44" y="128" width="62" height="18" rx="9" />
-            <rect class="art-cloud" x="262" y="150" width="54" height="16" rx="8" />
-            <path class="art-hill" d="M36 232c42-34 246-34 288 0Z" />
-            <!-- @spec CLIENT-057: same artwork as src-tauri/icon-source/app-icon.svg -->
-            <g transform="translate(116 80) scale(2)">
-              <rect class="art-tile" width="64" height="64" rx="14" />
-              <path class="art-wall" d="M11 11h42v42H36v-6h11V17H17v30h11v6H11Z" />
-              <rect class="art-wall" x="22" y="22" width="20" height="20" rx="1" />
-              <rect class="art-core" x="28" y="28" width="8" height="8" />
-            </g>
-          </svg>
-        </section>
-
         <section class="connection-card" aria-labelledby="onboarding-title">
           <h1 id="onboarding-title">Add your Digital Fortress</h1>
-          <p class="card-description">Enter your Digital Fortress web address to get started.</p>
 
           <form id="digital-fortress-url-form" novalidate>
             <label for="digital-fortress-url">Digital Fortress address</label>
@@ -69,30 +45,11 @@
                 autocomplete="url" autocapitalize="off" spellcheck="false"
                 placeholder="https://fortress.example.com" aria-describedby="digital-fortress-url-hint" required />
             </div>
-            <p id="digital-fortress-url-hint" class="input-hint">It usually starts with https://</p>
-            <button class="primary-button" type="submit">
-              Check connection
-              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                <path d="M4 10h11m-4-4 4 4-4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </button>
+            <p id="digital-fortress-url-hint" class="input-hint">Connect to open sign-in in your browser.</p>
+            <button id="digital-fortress-connect" class="primary-button" type="submit">Connect</button>
           </form>
 
           <p id="digital-fortress-status" class="connection-status" role="status" aria-live="polite" aria-atomic="true"></p>
-          <div id="digital-fortress-confirm" class="confirmation" hidden>
-            <p class="confirmation-title">Recognize this address?</p>
-            <p>Only save it if it belongs to your Digital Fortress. Saving does not sign you in or verify the server's identity.</p>
-            <button id="digital-fortress-save" class="save-button" type="button">Save this address</button>
-          </div>
-          <p id="digital-fortress-saved" class="saved-address" hidden></p>
-
-          <div class="notice">
-            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M12 3.5 19 6v5.5c0 4.2-2.8 7.3-7 9-4.2-1.7-7-4.8-7-9V6l7-2.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-              <path d="M12 10.5v4m0-7h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-            </svg>
-            <p><strong>Your password stays with your Digital Fortress.</strong><br />After saving the address, you sign in with your browser.</p>
-          </div>
         </section>
       </main>
 
@@ -127,7 +84,7 @@
               <button id="signout-button" class="chip-button" type="button">Sign out</button>
             </div>
           </header>
-          <!-- @spec CLIENT-073 -->
+          <!-- @spec CLIENT-077 -->
           <div class="catalog-toolbar">
             <label class="offline-filter">
               <span>Hide offline apps</span>

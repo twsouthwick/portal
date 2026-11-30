@@ -63,7 +63,7 @@ pub struct SiteApp {
 }
 
 impl Manifest {
-    /// @spec CLIENT-019 CLIENT-059 CLIENT-071
+    /// @spec CLIENT-019 CLIENT-059 CLIENT-075
     pub fn parse(body: &[u8]) -> Result<Self, String> {
         let manifest: Manifest =
             serde_json::from_slice(body).map_err(|error| format!("Invalid manifest: {error}"))?;
@@ -179,7 +179,7 @@ mod tests {
         assert!(!json.contains("extra"));
     }
 
-    // @spec CLIENT-071
+    // @spec CLIENT-075
     #[test]
     fn preserves_availability_in_cache_and_defaults_older_manifests_to_available() {
         let older = Manifest::parse(SAMPLE.as_bytes()).unwrap();

@@ -436,7 +436,7 @@ impl SessionManager {
     }
 
     /// Resolves an HTTPS site from the current account's authorized manifest.
-    /// @spec CLIENT-050 CLIENT-072
+    /// @spec CLIENT-050 CLIENT-076
     pub async fn embedded_site(&self, origin: &DigitalFortressOrigin, site_id: &str) -> Option<EmbeddedSite> {
         let mut state = self.state.lock().await;
         self.load(&mut state);
@@ -664,7 +664,7 @@ mod tests {
         assert!(manager.embedded_site(&other_origin, "media").await.is_none());
     }
 
-    // @spec CLIENT-071 CLIENT-072
+    // @spec CLIENT-075 CLIENT-076
     #[tokio::test]
     async fn offline_sites_remain_cached_but_cannot_open_embedded() {
         let idp = mock_idp().await;
