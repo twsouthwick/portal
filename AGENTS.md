@@ -41,6 +41,7 @@
 
 - Write PR descriptions around the user or operator scenario the change enables: who benefits, what they can now do, and how behavior differs from before. Avoid implementation lists and validation logs in the description.
 - When useful, post a follow-up PR comment covering what changed, review focus areas, migration or compatibility notes, and validation performed or still pending.
+- Do not include Agent assessment blocks in PR descriptions.
 
 ## LID
 - Mode: Full
