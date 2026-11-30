@@ -1,0 +1,34 @@
+/* @spec CLIENT-063 */
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  color: #292724;
+  background: #faf8f5;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+#frame-header {
+  padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+  border-bottom: 1px solid #c9c3ba;
+}
+#site-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+nav { display: flex; gap: 12px; margin-top: 6px; }
+button {
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid #8e867b;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+button:focus-visible { outline: 3px solid #9b5b00; outline-offset: 2px; }
+button:disabled { cursor: wait; opacity: .6; }
+#frame-error { margin: 8px 0 0; color: #a02222; }
+@media (prefers-color-scheme: dark) {
+  :root { color: #f3eee6; background: #25282d; }
+  #frame-header { border-color: #68635c; }
+  button:focus-visible { outline-color: #ffc266; }
+  #frame-error { color: #ffb4ac; }
+}

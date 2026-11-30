@@ -90,6 +90,23 @@ workflow and local-test coverage; hosted builds and signing remain unverified.
 - [ ] **CLIENT-053** When the user signs out of Portal, the client shall close the embedded site webview and clear its browser cookies before completing sign-out. Desktop targets shall clear browsing data through the Tauri webview API; Android shall clear cookies through the native Android WebView cookie manager. If clearing fails, the client shall report a retryable error and retain the active Portal session rather than report sign-out as complete.
 - [ ] **CLIENT-054** When the Android cookie-clear plugin is built, its library Gradle namespace shall be distinct from the application namespace so the Android manifest merger can process both modules. Evidence: `Portal.Client/src-tauri/embedded-cookie-clear/android/build.gradle.kts`; test: `Portal.Client/tests/android-plugin-config.test.js`; build: `.github/workflows/android.yaml`, `.github/workflows/native-release.yaml`.
 
+### Embedded navigation frame (owner-approved design 2026-11-29)
+
+- [ ] **CLIENT-063** While an embedded site is displayed on Android, Windows, or Linux, the client shall display a persistent, trusted app-owned frame outside the remote document showing the manifest site's name, Back, and Return to Portal; the controls shall remain visible without obscuring site content, respect mobile safe-area insets, and follow the system light/dark theme. The remote document shall not gain Tauri IPC capabilities or Portal API tokens.
+- [ ] **CLIENT-064** When the user activates the embedded frame's Back action, or invokes Android platform back while the embedded view is active, the client shall traverse that remote webview's history if a previous page exists; otherwise it shall close the embedded view and restore the launching Portal site details without exiting the app or navigating the hidden Portal view.
+- [ ] **CLIENT-065** When the user activates Return to Portal, the client shall close the embedded view and restore the launching Portal site details regardless of remote history; returning shall preserve the embedded cookie session for subsequent authorized visits, while Portal sign-out shall still clear that session under CLIENT-053.
+- [ ] **CLIENT-066** When opening the embedded frame or performing its navigation fails, the client shall report an actionable error; an incomplete frame shall not leave the user trapped in a remote page without working Portal navigation.
+
+CLIENT-063–066 implementation: `Portal.Client/embedded-frame.html`,
+`Portal.Client/src/embedded-frame.js`, `Portal.Client/src/embedded-frame.css`,
+`Portal.Client/src-tauri/src/embedded.rs`, and the Android plugin's
+`EmbeddedFrame.kt`. Coverage: `Portal.Client/tests/embedded-frame.test.js`,
+the Rust host's frame tests, the session's authorized-site lookup test, and
+the Android plugin's `EmbeddedFrameTest.kt`. Frontend and Rust tests,
+Android Robolectric history/control/layout/safe-area tests, native Rust
+compilation on Linux and for Windows/Android, and an Android x86_64 APK build
+pass. Embedded browsing on native devices remains unverified.
+
 ### Home-network presentation (issue #53)
 
 - [ ] **CLIENT-059** When a version 1 manifest or cached manifest contains `homeNetworkCidrs`, the client shall accept only an array of valid IPv4 or IPv6 CIDR strings, including addresses with host bits set, and retain the field in its encrypted cache; a null, malformed, or otherwise invalid field shall invalidate that document, and an invalid refresh shall not replace a valid cached manifest. When the field is absent or the array is empty, the client shall use `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, and `fc00::/7` as defaults; a nonempty array shall replace the defaults. Evidence and tests: `Portal.Client/src-tauri/session/src/manifest.rs`, `Portal.Client/src-tauri/session/src/cache.rs`, `Portal.Client/src-tauri/session/src/session.rs`, `Portal.Client/src-tauri/session/tests/home_network.rs`.

@@ -545,6 +545,34 @@ app namespace; Tauri registers the plugin using its Kotlin package.
 This does not promise that arbitrary sites accept Authelia authentication:
 SSO works only when the site is configured to trust the same provider.
 
+### Embedded navigation frame
+
+**[owner-selected behavior 2026-11-29; implemented, device validation pending]** Embedded
+browsing has a persistent, app-owned frame showing the manifest site's name,
+a Back action, and a Return to Portal action. The frame is outside the remote
+document, so site navigation cannot remove it or impersonate its controls.
+Its controls remain visible without overlapping site content and respect
+mobile safe areas and the client's system light/dark theme.
+
+Back traverses the embedded site's actual webview history. When no previous
+page remains, Back closes the remote view and restores the Portal site
+details that launched it. Android's back button and gesture use the same
+behavior rather than exiting the activity or navigating the hidden Portal
+webview. Return to Portal always closes the remote view, regardless of its
+history. Returning retains the embedded cookie session for later visits;
+Portal sign-out still clears it under CLIENT-053.
+
+Navigation controls are implemented in trusted app/native chrome, not
+injected into a remote page. Remote content retains no Tauri IPC capability,
+and host-side authorized-site resolution and exact-origin navigation limits
+remain unchanged. An error opening or controlling the embedded view is
+reported rather than leaving an apparently successful but unusable frame.
+
+**[owner-approved scope 2026-11-29]** Apply the frame to Android, Windows,
+and Linux. Each platform retains its separate remote webview and supplies
+trusted app-owned chrome; Android additionally intercepts platform Back
+while the embedded view is active.
+
 ## Decisions & Alternatives
 
 | Decision | Current approach | Alternatives considered | Rationale |

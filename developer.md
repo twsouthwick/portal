@@ -191,6 +191,33 @@ client's Tauri frontend output is `Portal.Client/dist`, separate from
 name; the native package identity remains Portal. The checked-in icons are
 scaffold defaults.
 
+### Embedded site navigation
+
+Open in app uses a separate browser session and an app-owned frame with the
+site name, Back, and Return to Portal. Back follows the embedded webview's
+history and returns to the launching site details when no history remains;
+Android's Back button and gesture follow the same path. Return to Portal
+always closes the site view. Returning preserves embedded cookies; Portal
+sign-out closes the view and clears them. The system-browser Open site
+action is unchanged.
+
+On Linux and Windows, `embedded-frame.html` is trusted local chrome and the
+site is a separate child webview with no remote IPC capabilities. Tauri's
+`unstable` feature supplies the desktop child-webview API. Frame commands
+check the calling webview and window labels. On Android, `EmbeddedFrame.kt`
+adds native controls to the remote webview's own activity and registers its
+Back callback; Rust attaches it through that view's JNI handle, not the
+hidden Portal activity. The cookie-clear plugin also packages this chrome.
+
+Run the frontend regressions with
+`node --test Portal.Client/tests/embedded-frame.test.js Portal.Client/tests/sites.test.js`.
+After `npm run tauri -- android init --ci` and an Android build have generated
+the Gradle project and plugin wiring, run
+`cd Portal.Client/src-tauri/gen/android && ./gradlew :tauri-plugin-embedded-cookie-clear:testDebugUnitTest`.
+These Android unit tests exercise frame controls, Back dispatch, cookie
+retention, and narrow layout through Robolectric; they do not replace testing
+embedded browsing and gestures on a device.
+
 The UI follows the system light/dark setting, and its castle mark doubles as
 the app icon. To change the icon, edit `src-tauri/icon-source/*.svg` (keep the
 inline brand SVG in `index.html` in sync) and regenerate with

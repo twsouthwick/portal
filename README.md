@@ -16,6 +16,8 @@ access control.
 - **Category-first browsing** in native apps and the web portal: select a
   category to see its sites, then return with Back to categories
 - **Always-visible version footer** while page content scrolls
+- **Native embedded-site frame** with Back and Return to Portal controls;
+  Android Back follows site history before returning to Portal
 
 ## Getting started
 

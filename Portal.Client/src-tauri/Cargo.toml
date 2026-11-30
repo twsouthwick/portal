@@ -24,7 +24,7 @@ tauri-build = { version = "2", features = [] }
 dev-http-loopback = []
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["unstable"] }
 portal-onboarding = { path = "onboarding" }
 portal-session = { path = "session" }
 serde = { version = "1", features = ["derive"] }
@@ -35,15 +35,20 @@ url = "2"
 keyring-core = "1.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "=2.0", features = ["v2_40"] }
 zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-native-keyring-store = "1"
 
 [target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
 android-native-keyring-store = "1"
 tauri-plugin-deep-link = "2"
 tauri-plugin-embedded-cookie-clear = { path = "embedded-cookie-clear" }
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
