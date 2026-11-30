@@ -204,9 +204,13 @@ On Linux and Windows, `embedded-frame.html` is trusted local chrome and the
 site is a separate child webview with no remote IPC capabilities. Tauri's
 `unstable` feature supplies the desktop child-webview API. Frame commands
 check the calling webview and window labels. On Android, `EmbeddedFrame.kt`
-adds native controls to the remote webview's own activity and registers its
-Back callback; Rust attaches it through that view's JNI handle, not the
-hidden Digital Fortress activity. The cookie-clear plugin also packages this chrome.
+adds native controls and a Back callback to a dedicated, non-exported
+`EmbeddedSiteActivity`. The native plugin opens a plain WebView there, without
+a Tauri bridge, while the original Digital Fortress activity and launching details remain
+intact underneath. Rust supplies only the authorized site and validated issuer;
+the activity applies the same exact-origin restrictions. Closing destroys only
+the embedded WebView and activity, not Digital Fortress. The cookie-clear plugin also
+packages this activity and chrome.
 
 Run the frontend regressions with
 `node --test DigitalFortress.Client/tests/embedded-frame.test.js DigitalFortress.Client/tests/sites.test.js`.

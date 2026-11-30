@@ -17,12 +17,15 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
-// Called with the remote view's own activity, never the hidden Digital Fortress activity.
+// Called only by the dedicated embedded activity, never the Digital Fortress activity.
 @Keep
 object EmbeddedFrame {
     // @spec CLIENT-063 CLIENT-064 CLIENT-065 CLIENT-066
     @JvmStatic
-    fun attach(activity: Activity, webView: WebView, siteName: String) {
+    fun attach(
+        activity: Activity, webView: WebView, siteName: String,
+        returnToDigitalFortress: () -> Unit = { activity.finish() },
+    ): OnBackPressedCallback {
         val host = activity as AppCompatActivity
         val parent = webView.parent as ViewGroup
         val index = parent.indexOfChild(webView)
@@ -61,10 +64,10 @@ object EmbeddedFrame {
         }
         ViewCompat.requestApplyInsets(frame)
 
-        fun navigate(returnToDigitalFortress: Boolean) {
+        fun navigate(returnImmediately: Boolean) {
             try {
-                if (!returnToDigitalFortress && webView.canGoBack()) webView.goBack()
-                else activity.finish()
+                if (!returnImmediately && webView.canGoBack()) webView.goBack()
+                else returnToDigitalFortress()
             } catch (error: Exception) {
                 android.util.Log.e("DigitalFortressEmbeddedFrame", "Embedded navigation failed", error)
                 Toast.makeText(activity, "Could not return to Digital Fortress. Please try again.", Toast.LENGTH_LONG).show()
@@ -72,9 +75,11 @@ object EmbeddedFrame {
         }
         back.setOnClickListener { navigate(false) }
         close.setOnClickListener { navigate(true) }
-        host.onBackPressedDispatcher.addCallback(host, object : OnBackPressedCallback(true) {
+        val callback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { navigate(false) }
-        })
+        }
+        host.onBackPressedDispatcher.addCallback(host, callback)
+        return callback
     }
 
     private class DigitalFortressFrame(context: Context) : LinearLayout(context) {

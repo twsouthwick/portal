@@ -1009,6 +1009,66 @@ dependencies = [
 ]
 
 [[package]]
+name = "digital-fortress-onboarding"
+version = "0.1.0"
+dependencies = [
+ "reqwest 0.12.28",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "digital-fortress-session"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "chacha20poly1305",
+ "chrono",
+ "digital-fortress-onboarding",
+ "getrandom 0.4.3",
+ "hex",
+ "ipnet",
+ "keyring-core",
+ "network-interface",
+ "openidconnect",
+ "rand 0.8.8",
+ "reqwest 0.12.28",
+ "rsa",
+ "serde",
+ "serde_json",
+ "sha2 0.11.2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "digitalfortressclient"
+version = "0.1.0"
+dependencies = [
+ "android-native-keyring-store",
+ "digital-fortress-onboarding",
+ "digital-fortress-session",
+ "keyring-core",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-deep-link",
+ "tauri-plugin-embedded-cookie-clear",
+ "tauri-plugin-opener",
+ "tokio",
+ "url",
+ "webkit2gtk",
+ "windows-native-keyring-store",
+ "zbus-secret-service-keyring-store",
+]
+
+[[package]]
 name = "dirs"
 version = "7.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3466,67 +3526,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "digital-fortress-onboarding"
-version = "0.1.0"
-dependencies = [
- "reqwest 0.12.28",
- "rustls",
- "serde",
- "serde_json",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "digital-fortress-session"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "chacha20poly1305",
- "chrono",
- "getrandom 0.4.3",
- "hex",
- "ipnet",
- "keyring-core",
- "network-interface",
- "openidconnect",
- "digital-fortress-onboarding",
- "rand 0.8.8",
- "reqwest 0.12.28",
- "rsa",
- "serde",
- "serde_json",
- "sha2 0.11.2",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "digitalfortressclient"
-version = "0.1.0"
-dependencies = [
- "android-native-keyring-store",
- "jni",
- "keyring-core",
- "digital-fortress-onboarding",
- "digital-fortress-session",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-deep-link",
- "tauri-plugin-embedded-cookie-clear",
- "tauri-plugin-opener",
- "tokio",
- "url",
- "webkit2gtk",
- "windows-native-keyring-store",
- "zbus-secret-service-keyring-store",
-]
-
-[[package]]
 name = "potential_utf"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5000,6 +4999,7 @@ dependencies = [
 name = "tauri-plugin-embedded-cookie-clear"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "tauri",
  "tauri-plugin",
  "tokio",

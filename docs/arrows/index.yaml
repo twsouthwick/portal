@@ -70,9 +70,11 @@ arrows:
     blockedBy: []
     detail: native-client.md
     next:
+      - Validate CLIENT-070 dedicated Android activity return on a device.
       - Validate startup bootstrap and CLIENT-063–066 embedded frame history, return navigation, and safe areas on native targets.
       - Retain pending provider, home-network, and visual-identity validation.
     drift:
+      - CLIENT-070's dedicated Android activity has Robolectric regression coverage, a release library build, an Android Rust host check, and shared frontend coverage; full-APK and device lifecycle validation remain pending.
       - CLIENT-063–066 have frontend, Rust, and Android Robolectric history/control/layout/safe-area coverage, Linux and Windows/Android Rust compilation, and an Android x86_64 APK build.
       - Native-device frame validation remains pending.
       - CLIENT-067–069 have DOM bootstrap regression coverage and a frontend production build, but Android-device startup remains unverified.

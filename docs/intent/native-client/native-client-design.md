@@ -535,7 +535,7 @@ goes through the Rust host's opener, never WebView navigation.
 **Embedded site browsing (owner-approved 2026-11-29; implementation added, platform verification pending).**
 Keep the native client's public OIDC sign-in in the system browser. On an
 explicit Open in app action, the Rust host opens the authorized site's
-`https` URL in a separate remote Tauri webview, never in the Digital Fortress UI
+`https` URL in a separate remote webview, never in the Digital Fortress UI
 webview. The remote webview receives no Tauri IPC capabilities and no Digital Fortress
 access or refresh tokens. It uses its own embedded browser session: when a
 site redirects to the configured identity provider, the user may sign in
@@ -590,6 +590,21 @@ reported rather than leaving an apparently successful but unusable frame.
 and Linux. Each platform retains its separate remote webview and supplies
 trusted app-owned chrome; Android additionally intercepts platform Back
 while the embedded view is active.
+
+**[owner-approved repair 2026-11-30]** Desktop retains its Tauri webviews.
+Android hosts the remote page in a
+dedicated, non-exported native activity with a plain WebView, not a second
+Tauri window reusing the Digital Fortress activity. The original Digital Fortress activity and
+its selected site details remain intact underneath. The Rust host still
+resolves the authorized site and supplies its URL, name, and validated issuer
+origin to the native plugin. The native WebView enforces the same exact-origin
+policy and opens other origins and new windows externally; it has no Tauri
+bridge or Digital Fortress tokens. Back at the first page and Return to Digital Fortress finish
+only this dedicated activity. Closing before sign-out also uses the native
+plugin, before the existing cookie-clear operation. Opening failures are
+returned to the host; navigation failures remain visible in native chrome.
+Repeated opening and returning must preserve the Digital Fortress view and embedded
+cookies. Linux and Windows retain their existing child-webview frame.
 
 ## Decisions & Alternatives
 

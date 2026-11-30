@@ -32,6 +32,16 @@ Android APK compilation and Robolectric Back, Return to Digital Fortress, cookie
 retention, narrow layout, and safe-area tests pass. Native-device validation
 remains pending.
 
+The owner-approved Android return repair (CLIENT-070) replaces the second
+Tauri window with a dedicated, non-exported `EmbeddedSiteActivity` and a plain
+WebView. The original Digital Fortress activity and launching details remain
+underneath; Back at the first page, Return to Digital Fortress, and host close
+release only the embedded activity without clearing cookies. Exact site/issuer
+origins and external-link handling remain enforced without a remote IPC bridge.
+Eight Android Robolectric tests, a release library build, the Android Rust host
+check, five desktop frame/policy tests, and 33 frontend regressions pass after rebasing onto the Digital Fortress
+rename. Full-APK and native-device reproduction and verification remain pending.
+
 ## References
 
 ### HLD
@@ -41,7 +51,7 @@ remains pending.
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 69 specs
+- `docs/intent/native-client/native-client-specs.md` — 70 specs
 
 ### Tests
 - `DigitalFortress.Client/tests/client.test.js`
@@ -49,6 +59,7 @@ remains pending.
 - `DigitalFortress.Client/tests/sites.test.js`
 - `DigitalFortress.Client/tests/embedded-frame.test.js`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/test/java/app/swick/digitalfortress/client/EmbeddedFrameTest.kt`
+- `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/test/java/app/swick/digitalfortress/client/EmbeddedSiteActivityTest.kt`
 - `DigitalFortress.Client/tests/android-plugin-config.test.js`
 - `DigitalFortress.Client/tests/android-uiautomator2.test.js`
 - `DigitalFortress.Client/tests/android-webview.test.js`
@@ -74,6 +85,8 @@ remains pending.
 - `DigitalFortress.Client/src/embedded-frame.js`
 - `DigitalFortress.Client/src/embedded-frame.css`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/main/java/app/swick/digitalfortress/client/EmbeddedFrame.kt`
+- `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/main/java/app/swick/digitalfortress/client/EmbeddedSiteActivity.kt`
+- `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/main/AndroidManifest.xml`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/` — Android WebView cookie clearing
 - `DigitalFortress.AppHost/Authelia/configuration.yml` — `digital-fortress-native` redirect URIs
 - `DigitalFortress.Client/vite.config.ts`
@@ -111,6 +124,7 @@ smoke scripts.
 | Category navigation | CLIENT-041, CLIENT-048, CLIENT-049 | 3 | 0 | DOM regression covers drill-down, Back/focus, refresh membership, sign-out reset, and a mocked WebView history for platform back; Android device validation remains pending |
 | Embedded site browsing | CLIENT-050 to CLIENT-054 | 5 | 0 | Host-side resolution, navigation policy, sign-out cleanup, and Android cookie bridge are implemented; Android build rerun, target webview, and device behavior remain unverified |
 | Embedded navigation frame | CLIENT-063 to CLIENT-066 | 4 | 0 | Frontend, Rust, and Android history/control/layout/safe-area regressions and native compilation pass; native-device validation pending |
+| Android embedded return lifecycle | CLIENT-070 | 1 | 0 | Dedicated-activity regressions cover repeated return, original content, cookie retention, host close, and URL restrictions; native-device validation pending |
 | Visual identity | CLIENT-055 to CLIENT-058 | 4 | 0 | Mocked-host screenshots checked in dark, light, 390 and 320 CSS pixels; WebView rendering, contrast audit, and the CI Android icon copy remain unverified |
 | Home-network presentation | CLIENT-059 to CLIENT-062 | 4 | 0 | Authenticated native UI and Windows/Android network detection remain unverified |
 | Startup bootstrap | CLIENT-067 to CLIENT-069 | 3 | 0 | DOM tests cover delayed restoration, network-independent cached display, destinations, and errors; Android-device startup remains unverified |
