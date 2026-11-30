@@ -1,5 +1,4 @@
 schema_version: 2
-last_updated: 2026-11-29
 
 taxonomy:
   digital-fortress:
@@ -23,8 +22,12 @@ arrows:
     blocks: []
     blockedBy: []
     detail: identity-and-access.md
-    next: Automate local Authelia public-client interoperability coverage; confirm content-endpoint policy for private/internal sites.
-    drift: Native metadata configuration has endpoint tests; local Authelia access-token issuance and native-client interoperability lack automated integration coverage.
+    next:
+      - Automate local Authelia public-client interoperability coverage.
+      - Confirm content-endpoint policy for private/internal sites.
+    drift:
+      - Native metadata configuration has endpoint tests.
+      - Local Authelia access-token issuance and native-client interoperability lack automated integration coverage.
   site-catalog:
     status: MAPPED
     parent: null
@@ -34,8 +37,14 @@ arrows:
     blocks: []
     blockedBy: []
     detail: site-catalog.md
-    next: Confirm provider precedence and runtime refresh expectations; add automated ZIP-backed CIDR coverage.
-    drift: SITE-027–029 have provider, endpoint, and authorization tests; ZIP-backed CIDR configuration was checked manually but lacks an automated regression; live workload reads remain unverified; SITE-001–004, SITE-006, SITE-008–009 still lack citations.
+    next:
+      - Confirm provider precedence and runtime refresh expectations.
+      - Add automated ZIP-backed CIDR coverage.
+    drift:
+      - SITE-027–029 have provider, endpoint, and authorization tests.
+      - ZIP-backed CIDR configuration was checked manually but lacks an automated regression.
+      - Live workload reads remain unverified.
+      - SITE-001–004, SITE-006, SITE-008–009 still lack citations.
   digital-fortress-experience:
     status: MAPPED
     parent: null
@@ -45,8 +54,12 @@ arrows:
     blocks: []
     blockedBy: []
     detail: digital-fortress-experience.md
-    next: Verify category focus and footer safe areas on target browsers; confirm intended filtering and launch behavior for private and internal sites.
-    drift: UX-012/UX-013 are implemented with rendering/event regression and manual footer geometry checks; main-layout rendering, browser focus, automated viewport, and device safe-area coverage remain incomplete.
+    next:
+      - Verify category focus and footer safe areas on target browsers.
+      - Confirm intended filtering and launch behavior for private and internal sites.
+    drift:
+      - UX-012/UX-013 are implemented with rendering/event regression and manual footer geometry checks.
+      - Main-layout rendering, browser focus, automated viewport, and device safe-area coverage remain incomplete.
   native-client:
     status: MAPPED
     parent: null
@@ -56,8 +69,19 @@ arrows:
     blocks: []
     blockedBy: []
     detail: native-client.md
-    next: Validate startup bootstrap and CLIENT-063–066 embedded frame history, return navigation, and safe areas on native targets; retain pending provider, home-network, and visual-identity validation.
-    drift: CLIENT-063–066 have frontend, Rust, and Android Robolectric history/control/layout/safe-area coverage, Linux and Windows/Android Rust compilation, and an Android x86_64 APK build; native-device frame validation remains pending. CLIENT-067–069 have DOM bootstrap regression coverage and a frontend production build, but Android-device startup remains unverified. CLIENT-030/CLIENT-041/CLIENT-048/CLIENT-049 have DOM navigation and mocked-host browser geometry checks; CLIENT-050–053 have host/UI tests; CLIENT-054 has Android plugin namespace regression coverage; CLIENT-055–058 (visual identity, castle app icon) have DOM tests and mocked-host screenshots; CLIENT-059–062 have Rust and DOM coverage plus pre-rebase Linux Tauri IPC and Windows and Android network-module cross-compilation. Embedded webview behavior, Android cookie clearing, WebView theme/contrast rendering, the Android icon copy step, Windows and Android network detection, authenticated native UI, provider, credential-store, viewport, and device safe-area coverage remain unverified.
+    next:
+      - Validate startup bootstrap and CLIENT-063–066 embedded frame history, return navigation, and safe areas on native targets.
+      - Retain pending provider, home-network, and visual-identity validation.
+    drift:
+      - CLIENT-063–066 have frontend, Rust, and Android Robolectric history/control/layout/safe-area coverage, Linux and Windows/Android Rust compilation, and an Android x86_64 APK build.
+      - Native-device frame validation remains pending.
+      - CLIENT-067–069 have DOM bootstrap regression coverage and a frontend production build, but Android-device startup remains unverified.
+      - CLIENT-030/CLIENT-041/CLIENT-048/CLIENT-049 have DOM navigation and mocked-host browser geometry checks.
+      - CLIENT-050–053 have host/UI tests.
+      - CLIENT-054 has Android plugin namespace regression coverage.
+      - CLIENT-055–058 (visual identity, castle app icon) have DOM tests and mocked-host screenshots.
+      - CLIENT-059–062 have Rust and DOM coverage plus pre-rebase Linux Tauri IPC and Windows and Android network-module cross-compilation.
+      - Embedded webview behavior, Android cookie clearing, WebView theme/contrast rendering, the Android icon copy step, Windows and Android network detection, authenticated native UI, provider, credential-store, viewport, and device safe-area coverage remain unverified.
   runtime-services:
     status: MAPPED
     parent: null
@@ -67,8 +91,11 @@ arrows:
     blocks: []
     blockedBy: []
     detail: runtime-services.md
-    next: Confirm production expectations for data-protection key persistence and health endpoints.
-    drift: AppHost entry points cite runtime requirements; topology lacks automated coverage and other requirements lack citations.
+    next:
+      - Confirm production expectations for data-protection key persistence and health endpoints.
+    drift:
+      - AppHost entry points cite runtime requirements.
+      - Topology lacks automated coverage and other requirements lack citations.
   kubernetes-deployment:
     status: MAPPED
     parent: null
@@ -78,8 +105,12 @@ arrows:
     blocks: []
     blockedBy: []
     detail: kubernetes-deployment.md
-    next: Decide chart SITE_PATH/probe/provider-toggle support and versioned manifests (LLD open questions 5 and 7); confirm production scaling and image-pull configuration.
-    drift: K8S-002, K8S-003, K8S-007–010 have local chart test coverage; hosted chart packaging, live CRD admission, and live cluster behavior remain unverified.
+    next:
+      - Decide chart SITE_PATH/probe/provider-toggle support and versioned manifests (LLD open questions 5 and 7).
+      - Confirm production scaling and image-pull configuration.
+    drift:
+      - K8S-002, K8S-003, K8S-007–010 have local chart test coverage.
+      - Hosted chart packaging, live CRD admission, and live cluster behavior remain unverified.
   build-delivery:
     status: MAPPED
     parent: null
@@ -89,5 +120,11 @@ arrows:
     blocks: []
     blockedBy: []
     detail: build-delivery.md
-    next: Verify versioned prereleases on hosted main and stable-tag releases and hosted change-aware PR selection; require the aggregate checks; audit spec and test traceability.
-    drift: Change-aware selection and aggregate gates (DELIVERY-023–028) are locally tested only. Local tests cover versioned prereleases, immutable reruns, collisions, release presentation, and Android signing imports; hosted versioned publication, GHCR, and signing details remain unverified.
+    next:
+      - Verify versioned prereleases on hosted main and stable-tag releases and hosted change-aware PR selection.
+      - Require the aggregate checks.
+      - Audit spec and test traceability.
+    drift:
+      - Change-aware selection and aggregate gates (DELIVERY-023–028) are locally tested only.
+      - Local tests cover versioned prereleases, immutable reruns, collisions, release presentation, and Android signing imports.
+      - Hosted versioned publication, GHCR, and signing details remain unverified.
