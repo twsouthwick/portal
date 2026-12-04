@@ -704,20 +704,28 @@ SSO works only when the site is configured to trust the same provider.
 
 ### Embedded navigation frame
 
-**[owner-selected behavior 2026-11-29; implemented, device validation pending]** Embedded
+**[owner-approved behavior 2026-12-04; implementation pending]** Embedded
 browsing has a persistent, app-owned frame showing the manifest site's name,
-a Back action, and a Return to Digital Fortress action. The frame is outside the remote
-document, so site navigation cannot remove it or impersonate its controls.
-Its controls remain visible without overlapping site content and respect
-mobile safe areas and the client's system light/dark theme.
+a simple Back action, and non-clickable path breadcrumbs. The frame is outside
+the remote document, so site navigation cannot remove it or impersonate its
+controls. Its controls remain visible without overlapping site content and
+respect mobile safe areas and the client's system light/dark theme.
 
 Back traverses the embedded site's actual webview history. When no previous
-page remains, Back closes the remote view and restores the Digital Fortress site
-details that launched it. Android's back button and gesture use the same
-behavior rather than exiting the activity or navigating the hidden Digital Fortress
-webview. Return to Digital Fortress always closes the remote view, regardless of its
-history. Returning retains the embedded cookie session for later visits;
-Digital Fortress sign-out still clears it under CLIENT-053.
+page remains, Back closes the remote view and restores the Digital Fortress
+site details that launched it. Android's back button and gesture use the same
+behavior rather than exiting the activity or navigating the hidden Digital
+Fortress webview. Returning retains the embedded cookie session for later
+visits; Digital Fortress sign-out still clears it under CLIENT-053.
+
+Breadcrumbs show path segments only for the authorized site's origin. A
+redirect to the configured identity provider is represented by the generic
+label “Sign in”; its host and path are not shown. Breadcrumbs do not expose
+origins, credentials, query strings, or fragments and do not navigate when
+activated. Empty path segments are omitted. Paths longer than four segments
+show the first two segments, an ellipsis, and the final segment; an individual
+segment longer than 40 characters is shortened with an ellipsis. The current
+committed main-frame location updates the breadcrumbs after redirects.
 
 Navigation controls are implemented in trusted app/native chrome, not
 injected into a remote page. Remote content retains no Tauri IPC capability,
