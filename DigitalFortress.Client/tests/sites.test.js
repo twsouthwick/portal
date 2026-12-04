@@ -24,13 +24,14 @@ async function catalogPage(manifest, {
       tag, children: [], dataset: {}, hidden: false, attributes: {}, listeners: {},
       setAttribute(name, value) {
         this.attributes[name] = value;
+        if (name === 'disabled') this.disabled = true;
         if (name.startsWith('data-')) this.dataset[name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value;
       },
       addEventListener(name, handler) { this.listeners[name] = handler; },
       append(...children) { this.children.push(...children); },
       replaceChildren(...children) { this.children = []; this.append(...children); },
-      focus() { activeElement = this; },
-      click() { return this.listeners.click?.({ currentTarget: this }); },
+      focus() { if (!this.disabled) activeElement = this; },
+      click() { if (!this.disabled) return this.listeners.click?.({ currentTarget: this }); },
       change(checked) { this.checked = checked; return this.listeners.change?.({ currentTarget: this }); },
       get textContent() { return this.text ?? this.children.map(child => typeof child === 'string' ? child : child.textContent).join(''); },
       set textContent(value) { this.text = value; this.children = []; },
@@ -59,7 +60,7 @@ async function catalogPage(manifest, {
     'signin-panel', 'signin-title', 'signin-origin', 'signin-button', 'change-address', 'sites-panel',
     'manifest-name', 'manifest-description', 'catalog-header-controls', 'refresh-status', 'refresh-button', 'header-signin',
     'signout-button', 'site-groups', 'site-details', 'network-status', 'bootstrap-view', 'digital-fortress-status',
-    'hide-offline-apps', 'offline-filter-status', 'settings-button', 'settings-panel', 'settings-back', 'settings-origin',
+    'hide-offline-apps', 'offline-filter-status', 'settings-button', 'settings-panel', 'settings-back', 'settings-origin', 'app-chooser',
     'digital-fortress-url-form', 'digital-fortress-url', 'digital-fortress-connect', 'app-version', 'website-version',
   ];
   const elements = Object.fromEntries(ids.map(id => [id, element()]));
@@ -67,6 +68,9 @@ async function catalogPage(manifest, {
   for (const id of ids) {
     const tag = html.match(new RegExp(`<[^>]+id="${id}"[^>]*>`))?.[0];
     elements[id].hidden = /\bhidden\b/.test(tag ?? '');
+    if (tag) {
+      for (const [, name, value] of tag.matchAll(/([a-z-]+)="([^"]*)"/g)) elements[id].setAttribute(name, value);
+    }
   }
   const calls = [];
   let nextRevision = 0;
@@ -111,6 +115,7 @@ async function catalogPage(manifest, {
     if (command === 'app_version') return '1.2.3';
     if (command === 'platform') return 'android';
     if (command === 'sign_out') return withRevision({ status: 'signedOut', manifest: null });
+    if (command === 'launch_site_app' || command === 'open_site_in_browser') return undefined;
     if (command === 'open_site_in_app') return undefined;
     if (command === 'home_network_status') {
       networkRequests.push(args);
@@ -127,6 +132,7 @@ async function catalogPage(manifest, {
   const script = (windowsLineEndings ? source.replace(/\r?\n/g, '\r\n') : source).replace(/^import .*;\r?\n/gm, '');
   const document = {
     hidden: false,
+    get activeElement() { return activeElement; },
     getElementById: id => elements[id] ?? nodes.find(node => node.attributes.id === id),
     createElement: element,
     addEventListener(name, handler) { listeners[`document:${name}`] = handler; },
@@ -201,7 +207,7 @@ it('opens Settings from the gear and returns to the same catalog view with in-ap
   assert.equal(elements['settings-panel'].hidden, true);
   const groups = elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  groups.querySelectorAll('.site-card')[0].click();
+  groups.querySelectorAll('.site-details-action')[0].click();
 
   for (const leave of [() => elements['settings-back'].click(), () => page.platformBack()]) {
     await elements['settings-button'].click();
@@ -290,7 +296,7 @@ it('shows muted offline apps by default, keeps guides, and blocks launches', asy
   const card = groups.querySelectorAll('.site-card')[0];
   assert.equal(card.dataset.available, 'false');
   assert.match(card.textContent, /Offline/);
-  card.click();
+  groups.querySelectorAll('.site-details-action')[0].click();
   const details = page.elements['site-details'];
   assert.equal(details.hidden, false);
   assert.match(details.textContent, /Offline/);
@@ -315,7 +321,7 @@ it('persists hide-offline choice, updates categories, and restores an all-offlin
   const page = await catalogPage(manifest);
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  groups.querySelectorAll('.site-card')[0].click();
+  groups.querySelectorAll('.site-details-action')[0].click();
   await page.elements['hide-offline-apps'].change(true);
   assert.equal(page.elements['site-details'].hidden, true);
   assert.doesNotMatch(groups.textContent, /Offline category/);
@@ -659,7 +665,7 @@ it('offers Open in app only for HTTPS sites and sends the site ID to the host', 
   ] });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  groups.querySelectorAll('.site-card').find(card => card.dataset.siteId === 'media').click();
+  groups.querySelectorAll('.site-details-action').find(card => card.dataset.siteId === 'media').click();
 
   const details = page.elements['site-details'];
   const embeddedAction = details.querySelectorAll('.details-open-in-app')[0];
@@ -672,7 +678,7 @@ it('offers Open in app only for HTTPS sites and sends the site ID to the host', 
 
   for (const siteId of ['legacy', 'malformed', 'credentialed']) {
     page.nodes.find(node => node.attributes.id === 'details-back').click();
-    groups.querySelectorAll('.site-card').find(card => card.dataset.siteId === siteId).click();
+    groups.querySelectorAll('.site-details-action').find(card => card.dataset.siteId === siteId).click();
     assert.equal(page.elements['site-details'].querySelectorAll('.details-open-in-app').length, 0);
   }
 });
@@ -719,7 +725,7 @@ it('hides internal sites and category counts off network, then updates on networ
   page.setHomeNetwork(true);
   await page.tickNetwork();
   assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['public', 'private', 'internal']);
-  groups.querySelectorAll('.site-card')[2].click();
+  groups.querySelectorAll('.site-details-action')[2].click();
   assert.equal(page.elements['site-details'].hidden, false);
 
   page.setHomeNetwork(false);
@@ -758,7 +764,7 @@ it('returns from a hidden internal-only category when the app returns to the for
   ] });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[1].click();
-  groups.querySelectorAll('.site-card')[0].click();
+  groups.querySelectorAll('.site-details-action')[0].click();
 
   page.setHomeNetwork(false);
   await page.foreground();
@@ -796,7 +802,7 @@ it('preserves the focused details control when the network status is unchanged',
   ] });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  groups.querySelectorAll('.site-card')[0].click();
+  groups.querySelectorAll('.site-details-action')[0].click();
   const details = page.elements['site-details'];
   const back = details.querySelectorAll('.back-button')[0];
   assert.equal(page.activeElement, back);
@@ -873,7 +879,7 @@ it('presents Open site as the primary action and Open in app as secondary', asyn
   const page = await catalogPage({ name: 'Digital Fortress', sites: [site('media', ['media'], { url: 'https://media.example.com' })] });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  groups.querySelectorAll('.site-card')[0].click();
+  groups.querySelectorAll('.site-details-action')[0].click();
   const details = page.elements['site-details'];
   assert.match(details.querySelectorAll('.details-open')[0].className, /\bprimary-button\b/);
   const inApp = details.querySelectorAll('.details-open-in-app')[0].className;
@@ -896,7 +902,7 @@ it('keeps visible category colors and previews consistent as the network changes
   categories[0].click();
   const card = groups.querySelectorAll('.site-card')[0];
   assert.equal(card.dataset.tone, '1');
-  card.click();
+  groups.querySelectorAll('.site-details-action')[0].click();
   const details = page.elements['site-details'];
   assert.equal(details.querySelectorAll('.details-card')[0].dataset.tone, '1');
 
@@ -932,7 +938,7 @@ it('starts with categories and drills into one list, returning with keyboard foc
   categories[1].click();
   assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['photos']);
   assert.equal(page.activeElement.attributes.id, 'categories-back');
-  groups.querySelectorAll('.site-card')[0].click();
+  groups.querySelectorAll('.site-details-action')[0].click();
   assert.equal(groups.hidden, true);
   assert.equal(page.activeElement.attributes.id, 'details-back');
   page.nodes.find(node => node.attributes.id === 'details-back').click();
@@ -948,7 +954,7 @@ it('refresh preserves valid selections and returns to a valid parent when member
   const page = await catalogPage({ name: 'Digital Fortress', sites: [site('photos', ['media']), site('films', ['media'])] });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  groups.querySelectorAll('.site-card')[0].click();
+  groups.querySelectorAll('.site-details-action')[0].click();
   await page.elements['refresh-button'].click();
   assert.equal(page.elements['site-details'].hidden, false);
   page.setManifest({ name: 'Digital Fortress', sites: [site('photos', ['family']), site('films', ['media'])] });
@@ -970,7 +976,7 @@ it('platform back walks details, category list, and categories before leaving th
   const page = await catalogPage({ name: 'Digital Fortress', sites: [site('photos', ['media']), site('films', ['family'])] });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[1].click();
-  groups.querySelectorAll('.site-card')[0].click();
+  groups.querySelectorAll('.site-details-action')[0].click();
   assert.equal(await page.platformBack(), true);
   assert.equal(page.elements['site-details'].hidden, true);
   assert.equal(groups.hidden, false);
@@ -981,7 +987,7 @@ it('platform back walks details, category list, and categories before leaving th
   assert.equal(await page.platformBack(), false);
 
   groups.querySelectorAll('.category-card')[0].click();
-  groups.querySelectorAll('.site-card')[0].click();
+  groups.querySelectorAll('.site-details-action')[0].click();
   page.nodes.find(node => node.attributes.id === 'details-back').click();
   assert.equal(await page.platformBack(), true);
   assert.equal(groups.querySelectorAll('.site-card').length, 0);
@@ -993,7 +999,7 @@ it('platform back returns from Change address and skips steps removed by refresh
   const page = await catalogPage({ name: 'Digital Fortress', sites: [site('photos', ['media']), site('films', ['media'])] });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  groups.querySelectorAll('.site-card')[0].click();
+  groups.querySelectorAll('.site-details-action')[0].click();
   page.setManifest({ name: 'Digital Fortress', sites: [site('films', ['family'])] });
   await page.elements['refresh-button'].click();
   assert.equal(await page.platformBack(), false);
@@ -1075,13 +1081,161 @@ it('lists only apps for the current platform with safe actions', () => {
     { name: 'Tux', scheme: 'tux://', store: 'linux', storeId: 'https://flathub.org/x' },
     { name: 'Mac', scheme: 'mac://', store: 'apple', storeId: 'https://apps.apple.com/x' },
   ];
-  assert.deepEqual(appsFor(apps, 'android'), [{ name: 'Droid', launch: 'abs://', storeUrl: 'https://play.google.com/x' }]);
+  assert.deepEqual(appsFor(apps, 'android'), [
+    { name: 'Droid', store: 'Google', scheme: 'abs://', storeId: 'https://play.google.com/x', launch: 'abs://', storeUrl: 'https://play.google.com/x' },
+  ]);
   assert.deepEqual(appsFor(apps, 'windows'), [
-    { name: 'Win', launch: 'win://', storeUrl: null },
-    { name: 'Win2', launch: null, storeUrl: 'https://apps.microsoft.com/x' },
+    { name: 'Win', store: 'microsoft', scheme: 'win://', storeId: '9NBLGGH', launch: 'win://', storeUrl: null },
+    { name: 'Win2', store: 'windows', scheme: 'javascript:alert(1)', storeId: 'https://apps.microsoft.com/x', launch: null, storeUrl: 'https://apps.microsoft.com/x' },
   ]);
   assert.deepEqual(appsFor(apps, 'linux').map(a => a.name), ['Tux']);
   assert.deepEqual(appsFor(apps, 'macos'), []);
+  assert.equal(appsFor([
+    { name: 'Bad store', scheme: 'player://', store: 'google', storeId: 'https://user@store.example/app' },
+  ], 'android')[0].storeUrl, null);
+});
+
+// @spec CLIENT-090 CLIENT-091 CLIENT-092
+it('launches registered apps and routes sites without matching apps by URL scheme', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [
+    site('single', ['Tools'], { apps: [
+      { name: 'Player', scheme: 'player://open', store: 'Google', storeId: 'https://store.example/player' },
+    ] }),
+    site('secure-web', ['Tools'], { url: 'https://media.example/watch' }),
+    site('plain-web', ['Tools'], { url: 'http://legacy.example/watch' }),
+    site('invalid-web', ['Tools'], { url: 'ftp://legacy.example/watch' }),
+  ] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  const card = siteId => groups.querySelectorAll('.site-card').find(item => item.dataset.siteId === siteId);
+  const details = siteId => groups.querySelectorAll('.site-details-action').find(item => item.dataset.siteId === siteId);
+
+  await card('single').click();
+  const args = page.calls.find(call => call.command === 'launch_site_app').args;
+  assert.deepEqual(Object.keys(args), ['siteId', 'appName', 'store', 'scheme', 'storeId']);
+  assert.deepEqual(args, {
+    siteId: 'single', appName: 'Player', store: 'Google', scheme: 'player://open',
+    storeId: 'https://store.example/player',
+  });
+  assert.equal(page.elements['site-details'].hidden, true);
+
+  await card('secure-web').click();
+  assert.equal(page.calls.at(-1).command, 'open_site_in_app');
+  assert.deepEqual(page.calls.at(-1).args, { siteId: 'secure-web' });
+  await card('plain-web').click();
+  assert.equal(page.calls.at(-1).command, 'open_site_in_browser');
+  assert.deepEqual(page.calls.at(-1).args, { siteId: 'plain-web' });
+  await card('invalid-web').click();
+  assert.match(page.elements['digital-fortress-banner-text'].textContent, /no available launch destination/i);
+
+  await details('secure-web').click();
+  assert.equal(page.elements['site-details'].hidden, false);
+  assert.equal(page.activeElement.attributes.id, 'details-back');
+  await page.nodes.find(node => node.attributes.id === 'details-back').click();
+  assert.equal(page.activeElement, details('secure-web'));
+});
+
+// @spec CLIENT-090 CLIENT-092
+it('provides an accessible app chooser with enabled-choice focus and launch focus restoration', async () => {
+  const page = await catalogPage({ sites: [
+    site('multiple', ['Tools'], { apps: [
+      { name: 'Unavailable', scheme: 'javascript:alert(1)', store: 'google', storeId: 'http://store.example/app' },
+      { name: 'Reader', scheme: 'reader://open', store: 'google', storeId: 'https://store.example/reader' },
+    ] }),
+    site('no-destination', ['Tools'], { apps: [
+      { name: 'Bad one', scheme: 'javascript:alert(1)', store: 'google', storeId: '' },
+      { name: 'Bad two', scheme: 'file:///open', store: 'google', storeId: 'ftp://store.example/app' },
+    ] }),
+  ] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  const card = siteId => groups.querySelectorAll('.site-card').find(item => item.dataset.siteId === siteId);
+  const chooser = page.elements['app-chooser'];
+
+  await card('multiple').click();
+  assert.equal(chooser.attributes.role, 'dialog');
+  assert.equal(chooser.attributes['aria-modal'], 'true');
+  assert.equal(chooser.attributes['aria-labelledby'], 'app-chooser-title');
+  const choices = chooser.querySelectorAll('.app-choice');
+  assert.equal(choices.length, 2);
+  assert.equal(choices[0].disabled, true);
+  assert.equal(page.activeElement, choices[1]);
+  const cancel = chooser.querySelectorAll('.app-chooser-cancel')[0];
+  chooser.listeners.keydown({ key: 'Tab', shiftKey: true, preventDefault() {} });
+  assert.equal(page.activeElement, cancel);
+  chooser.listeners.keydown({ key: 'Tab', shiftKey: false, preventDefault() {} });
+  assert.equal(page.activeElement, choices[1]);
+  chooser.listeners.keydown({ key: 'Escape', preventDefault() {} });
+  assert.equal(chooser.hidden, true);
+  assert.equal(page.activeElement, card('multiple'));
+
+  await card('no-destination').click();
+  assert.equal(chooser.querySelectorAll('.app-choice').every(choice => choice.disabled), true);
+  assert.equal(page.activeElement, chooser.querySelectorAll('.app-chooser-cancel')[0]);
+  await chooser.querySelectorAll('.app-chooser-cancel')[0].click();
+  assert.equal(page.activeElement, card('no-destination'));
+
+  await card('multiple').click();
+  await chooser.querySelectorAll('.app-choice')[1].click();
+  assert.equal(chooser.hidden, true);
+  assert.deepEqual(page.calls.find(call => call.command === 'launch_site_app').args, {
+    siteId: 'multiple', appName: 'Reader', store: 'google', scheme: 'reader://open',
+    storeId: 'https://store.example/reader',
+  });
+  assert.equal(page.activeElement, card('multiple'));
+});
+
+// @spec CLIENT-076 CLIENT-090 CLIENT-091 CLIENT-092
+it('keeps offline details available, blocks launch, and reports host launch failures', async () => {
+  const page = await catalogPage({ sites: [
+    site('offline', ['Tools'], {
+      isAvailable: false, url: 'https://offline.example',
+      apps: [{ name: 'Player', scheme: 'player://open', store: 'google', storeId: 'https://store.example/player' }],
+      usageInstructions: 'Offline guide',
+    }),
+    site('broken', ['Tools'], {
+      apps: [{ name: 'Player', scheme: 'player://open', store: 'google', storeId: '' }],
+    }),
+  ] }, {
+    commands: { launch_site_app: () => { throw new Error('No app handler is available.'); } },
+  });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  const offlineCard = groups.querySelectorAll('.site-card').find(card => card.dataset.siteId === 'offline');
+  assert.equal(offlineCard.disabled, true);
+  await offlineCard.click();
+  assert.equal(page.calls.some(call => call.command === 'launch_site_app'), false);
+
+  const offlineDetails = groups.querySelectorAll('.site-details-action').find(action => action.dataset.siteId === 'offline');
+  await offlineDetails.click();
+  assert.match(page.elements['site-details'].querySelectorAll('.instructions')[0].innerHTML, /Offline guide/);
+  assert.equal(page.elements['site-details'].hidden, false);
+  await page.nodes.find(node => node.attributes.id === 'details-back').click();
+
+  const brokenCard = groups.querySelectorAll('.site-card').find(card => card.dataset.siteId === 'broken');
+  await brokenCard.click();
+  assert.match(page.elements['digital-fortress-banner-text'].textContent, /No app handler is available/);
+  assert.equal(page.elements['digital-fortress-banner'].hidden, false);
+  assert.equal(page.elements['site-details'].hidden, true);
+});
+
+// @spec CLIENT-061 CLIENT-090 CLIENT-092
+it('dismisses the chooser when its site becomes hidden and focuses a usable catalog control', async () => {
+  const internalSite = site('internal', ['Tools'], { isInternal: true, apps: [
+    { name: 'Player', scheme: 'player://open', store: 'google', storeId: 'https://store.example/player' },
+    { name: 'Reader', scheme: 'reader://open', store: 'google', storeId: 'https://store.example/reader' },
+  ] });
+  const page = await catalogPage({ sites: [internalSite] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  await groups.querySelectorAll('.site-card')[0].click();
+  assert.equal(page.elements['app-chooser'].hidden, false);
+
+  page.setHomeNetwork(false);
+  await page.tickNetwork();
+  assert.equal(page.elements['app-chooser'].hidden, true);
+  assert.equal(page.calls.some(call => call.command === 'launch_site_app'), false);
+  assert.equal(page.activeElement, groups);
 });
 
 // @spec CLIENT-040
@@ -1113,7 +1267,7 @@ it('applies newer live catalog views, hides unavailable catalogs, and keeps only
   const page = await catalogPage({ name: 'Home', sites: [media, books] });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  groups.querySelectorAll('.site-card').find(card => card.dataset.siteId === 'media').click();
+  groups.querySelectorAll('.site-details-action').find(card => card.dataset.siteId === 'media').click();
   assert.equal(page.elements['site-details'].hidden, false);
 
   await page.emit('session-connection', 'reconnecting');

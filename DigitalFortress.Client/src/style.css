@@ -649,6 +649,11 @@ button:focus-visible {
   display: flex;
 }
 
+.site-entry {
+  flex-direction: column;
+  align-items: stretch;
+}
+
 .site-card,
 .category-card {
   display: grid;
@@ -666,6 +671,51 @@ button:focus-visible {
   align-content: start;
   gap: .35rem .9rem;
   padding: 1rem;
+}
+
+.site-card:disabled {
+  cursor: not-allowed;
+  opacity: .58;
+}
+
+.site-details-action {
+  align-self: flex-end;
+  margin: .25rem .5rem;
+  padding: .35rem .65rem;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.app-chooser {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  background: rgb(0 0 0 / 55%);
+}
+
+.app-chooser[hidden] {
+  display: none;
+}
+
+.app-chooser-panel {
+  display: grid;
+  gap: 1rem;
+  width: min(100%, 28rem);
+  padding: 1.25rem;
+  border: 1px solid var(--border-strong);
+  border-radius: .75rem;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.app-chooser-options {
+  display: grid;
+  gap: .5rem;
 }
 
 .category-card {

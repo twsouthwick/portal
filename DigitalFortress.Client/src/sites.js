@@ -77,8 +77,11 @@ export function appsFor(apps, platform) {
       const launchScheme = scheme(app.scheme);
       return {
         name: app.name,
+        store: app.store,
+        scheme: app.scheme,
+        storeId: app.storeId,
         launch: launchScheme && !BLOCKED_LAUNCH_SCHEMES.includes(launchScheme) ? app.scheme : null,
-        storeUrl: scheme(app.storeId) === 'https' && isWebUrl(app.storeId) ? app.storeId : null,
+        storeUrl: isHttpsUrl(app.storeId) ? app.storeId : null,
       };
     });
 }
