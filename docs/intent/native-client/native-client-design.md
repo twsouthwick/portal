@@ -682,10 +682,12 @@ without silently opening a different app or website.
 When no app matches the platform, an HTTPS website opens through the existing
 authorized, isolated embedded-site path. An HTTP website opens in the system
 browser, never in the embedded view. Missing or invalid website destinations
-are reported. The chooser and details action retain keyboard focus and
-provide a way back to the originating category. Embedded browsing returns to
-the view that initiated it and retains the existing origin, cookie, and token
-isolation rules.
+are reported. On opening the chooser, focus moves to the first enabled app
+choice, or to Cancel if none is enabled. On dismissal, focus returns to the
+launch action if it remains enabled; otherwise it moves to an enabled catalog
+control, such as Back. The chooser and details action provide a way back to
+the originating category. Embedded browsing returns to the view that initiated
+it and retains the existing origin, cookie, and token isolation rules.
 
 **Details.** The separate details action opens a view with a Back action. It
 shows the icon, name, badges, and description. When the site has an
