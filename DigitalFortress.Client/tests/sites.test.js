@@ -1113,7 +1113,7 @@ it('launches registered apps and routes sites without matching apps by URL schem
   await card('single').click();
   const args = page.calls.find(call => call.command === 'launch_site_app').args;
   assert.deepEqual(Object.keys(args), ['siteId', 'appName', 'store', 'scheme', 'storeId']);
-  assert.deepEqual(args, {
+  assert.deepEqual({ ...args }, {
     siteId: 'single', appName: 'Player', store: 'Google', scheme: 'player://open',
     storeId: 'https://store.example/player',
   });
@@ -1121,10 +1121,10 @@ it('launches registered apps and routes sites without matching apps by URL schem
 
   await card('secure-web').click();
   assert.equal(page.calls.at(-1).command, 'open_site_in_app');
-  assert.deepEqual(page.calls.at(-1).args, { siteId: 'secure-web' });
+  assert.deepEqual({ ...page.calls.at(-1).args }, { siteId: 'secure-web' });
   await card('plain-web').click();
   assert.equal(page.calls.at(-1).command, 'open_site_in_browser');
-  assert.deepEqual(page.calls.at(-1).args, { siteId: 'plain-web' });
+  assert.deepEqual({ ...page.calls.at(-1).args }, { siteId: 'plain-web' });
   await card('invalid-web').click();
   assert.match(page.elements['digital-fortress-banner-text'].textContent, /no available launch destination/i);
 
@@ -1178,7 +1178,7 @@ it('provides an accessible app chooser with enabled-choice focus and launch focu
   await card('multiple').click();
   await chooser.querySelectorAll('.app-choice')[1].click();
   assert.equal(chooser.hidden, true);
-  assert.deepEqual(page.calls.find(call => call.command === 'launch_site_app').args, {
+  assert.deepEqual({ ...page.calls.find(call => call.command === 'launch_site_app').args }, {
     siteId: 'multiple', appName: 'Reader', store: 'google', scheme: 'reader://open',
     storeId: 'https://store.example/reader',
   });
