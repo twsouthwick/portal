@@ -45,6 +45,14 @@ encrypted and displays its authorized sites. `DigitalFortress.Web` remains the s
 of the catalog and enforces authorization; the client does not read site files
 or Kubernetes resources directly.
 
+**Native catalog launch direction (issue #137):** Selecting an available
+native catalog card launches its platform-matched app or installation
+destination, with an app chooser when several match. Sites without a matching
+app open in the isolated embedded browser for HTTPS, or the system browser
+for HTTP. Details and usage guidance remain separately accessible. The native
+client continues to use the authorized manifest and retains the existing
+offline and embedded-browser security boundaries.
+
 **Live Kubernetes catalog (owner-approved design, 2026-11-30; implemented)**
 
 The owner selected a .NET `BackgroundService` that watches Kubernetes

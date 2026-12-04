@@ -17,7 +17,7 @@ caching are backed by `digital-fortress-session`.
 ### Offline apps (owner-approved 2026-11-30)
 
 The shared Android, Windows, and Linux UI retains offline apps with muted/grayscale
-cards and visible `Offline` badges. Cards still open details and usage guides;
+cards and visible `Offline` badges. Details and usage guides remain accessible;
 Open site, embedded Open in app, and app-protocol launches are disabled while
 offline. Usage-guide links and store destinations remain accessible. The host
 also rejects embedded opening for an offline site in its active manifest.
@@ -658,7 +658,41 @@ If a selected category or site becomes unavailable, navigation returns to the
 nearest still-visible parent. The existing server role checks remain
 authoritative.
 
-**Details.** Activating a card opens a details view with a Back action. It
+### Direct catalog launch (owner-selected direction; issue #137)
+
+The primary action on an available site card opens its matching registered
+app. If exactly one app matches the current platform, select it; if several
+match, offer a keyboard-accessible chooser. Platform matching remains the
+same as the apps section in site details. A separate labeled, keyboard-accessible
+details action opens the existing details and usage guide, including for
+offline sites. Offline cards do not launch sites or app protocols.
+
+The host resolves the site and selected app against the current authorized
+manifest, checks availability, and validates destinations before opening them.
+It does not trust a launch or store URL supplied by the UI. Linux and Windows
+use their registered URI-handler associations; Android uses its package
+manager. These identify handlers, not necessarily a particular installed app.
+Detection is advisory: operating-system restrictions, including Android
+package visibility, can make a result inconclusive. An inconclusive lookup
+reports an error rather than claiming that an app is absent.
+
+When a handler is found, the host requests the system opener to launch the
+app URI. When the platform can determine that no handler exists, the host
+opens the app's validated HTTPS installation destination. Missing or invalid
+app and installation destinations, lookup failures, and opener failures are
+reported visibly and accessibly without silently opening a different app or
+website. A successful opener request does not guarantee that the target app
+has started.
+
+When no app matches the platform, an HTTPS website opens through the existing
+authorized, isolated embedded-site path. An HTTP website opens in the system
+browser, never in the embedded view. Missing or invalid website destinations
+are reported. The chooser and details action retain keyboard focus and
+provide a way back to the originating category. Embedded browsing returns to
+the view that initiated it and retains the existing origin, cookie, and token
+isolation rules.
+
+**Details.** The separate details action opens a view with a Back action. It
 shows the icon, name, badges, and description. When the site has an
 `http(s)` URL, an Open site action opens it in the system browser. Usage
 instructions are rendered from Markdown with `marked` and sanitized with
@@ -712,8 +746,8 @@ Its controls remain visible without overlapping site content and respect
 mobile safe areas and the client's system light/dark theme.
 
 Back traverses the embedded site's actual webview history. When no previous
-page remains, Back closes the remote view and restores the Digital Fortress site
-details that launched it. Android's back button and gesture use the same
+page remains, Back closes the remote view and restores the Digital Fortress view
+that launched it. Android's back button and gesture use the same
 behavior rather than exiting the activity or navigating the hidden Digital Fortress
 webview. Return to Digital Fortress always closes the remote view, regardless of its
 history. Returning retains the embedded cookie session for later visits;
@@ -734,7 +768,7 @@ while the embedded view is active.
 Android hosts the remote page in a
 dedicated, non-exported native activity with a plain WebView, not a second
 Tauri window reusing the Digital Fortress activity. The original Digital Fortress activity and
-its selected site details remain intact underneath. The Rust host still
+its launching view remain intact underneath. The Rust host still
 resolves the authorized site and supplies its URL, name, and validated issuer
 origin to the native plugin. The native WebView enforces the same exact-origin
 policy and opens other origins and new windows externally; it has no Tauri
