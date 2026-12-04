@@ -47,9 +47,8 @@ class EmbeddedSiteActivityTest {
                 embedded.onBackPressedDispatcher.onBackPressed()
             } else {
                 val matches = ArrayList<android.view.View>()
-                val action = if (attempt == 1) "Back" else "Return to Digital Fortress"
-                embedded.window.decorView.findViewsWithText(matches, action, android.view.View.FIND_VIEWS_WITH_TEXT)
-                matches.filterIsInstance<android.widget.Button>().single { it.text == action }.performClick()
+                embedded.window.decorView.findViewsWithText(matches, "Back", android.view.View.FIND_VIEWS_WITH_TEXT)
+                matches.filterIsInstance<android.widget.Button>().single { it.text == "Back" }.performClick()
             }
             assertTrue(embedded.isFinishing)
             assertFalse(portal.isFinishing)

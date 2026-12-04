@@ -17,7 +17,7 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 86 specs
+- `docs/intent/native-client/native-client-specs.md` — 88 specs
 
 ### Tests
 - `DigitalFortress.Client/tests/client.test.js`

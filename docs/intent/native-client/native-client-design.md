@@ -746,8 +746,8 @@ its selected site details remain intact underneath. The Rust host still
 resolves the authorized site and supplies its URL, name, and validated issuer
 origin to the native plugin. The native WebView enforces the same exact-origin
 policy and opens other origins and new windows externally; it has no Tauri
-bridge or Digital Fortress tokens. Back at the first page and Return to Digital Fortress finish
-only this dedicated activity. Closing before sign-out also uses the native
+bridge or Digital Fortress tokens. Back at the first page finishes only this
+dedicated activity. Closing before sign-out also uses the native
 plugin, before the existing cookie-clear operation. Opening failures are
 returned to the host; navigation failures remain visible in native chrome.
 Repeated opening and returning must preserve the Digital Fortress view and embedded

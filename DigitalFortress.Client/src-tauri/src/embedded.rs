@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager, State};
 #[cfg(not(target_os = "android"))]
 use tauri::{
     Emitter, WebviewUrl,
-    webview::{NewWindowResponse, WebviewWindow, WebviewWindowBuilder},
+    webview::{NewWindowResponse, PageLoadEvent, WebviewWindow, WebviewWindowBuilder},
 };
 #[cfg(not(target_os = "android"))]
 use tauri_plugin_opener::OpenerExt;
@@ -52,6 +52,37 @@ impl NavigationPolicy {
         web_origin(url.as_str())
             .is_ok_and(|origin| origin == self.site_origin || origin == self.issuer_origin)
     }
+}
+
+#[cfg(any(not(target_os = "android"), test))]
+fn breadcrumb_segments(policy: &NavigationPolicy, url: &Url) -> Vec<String> {
+    let Ok(origin) = web_origin(url.as_str()) else {
+        return Vec::new();
+    };
+    if origin == policy.issuer_origin && origin != policy.site_origin {
+        return vec!["Sign in".to_owned()];
+    }
+    if origin != policy.site_origin {
+        return Vec::new();
+    }
+
+    let mut segments: Vec<String> = url
+        .path_segments()
+        .into_iter()
+        .flatten()
+        .filter(|segment| !segment.is_empty())
+        .map(|segment| {
+            if segment.chars().count() > 40 {
+                format!("{}…", segment.chars().take(39).collect::<String>())
+            } else {
+                segment.to_owned()
+            }
+        })
+        .collect();
+    if segments.len() > 4 {
+        segments.splice(2..segments.len() - 1, ["…".to_owned()]);
+    }
+    segments
 }
 
 fn embedded_origins(site_url: &str, issuer_url: &str) -> Result<(String, String), String> {
@@ -115,11 +146,26 @@ fn build_frame(
     .map_err(|error| format!("Could not create the Digital Fortress frame: {error}"))?;
     let navigation_app = app.clone();
     let new_window_app = app.clone();
+    let breadcrumb_app = app.clone();
+    let breadcrumb_navigation = navigation.clone();
     let builder = tauri::webview::WebviewBuilder::new(
         WINDOW_LABEL,
         WebviewUrl::External(site.site_url.clone()),
     )
     .on_navigation(move |url| navigation_allowed(&navigation_app, &navigation, url))
+    .on_page_load(move |view, payload| {
+        if view.label() != WINDOW_LABEL || payload.event() != PageLoadEvent::Finished {
+            return;
+        }
+        let Ok(state) = breadcrumb_navigation.lock() else {
+            return;
+        };
+        let Some(policy) = state.as_ref() else {
+            return;
+        };
+        let segments = breadcrumb_segments(policy, payload.url());
+        let _ = breadcrumb_app.emit_to(FRAME_LABEL, "embedded-breadcrumbs", segments);
+    })
     .on_new_window(move |url, _| {
         open_external(&new_window_app, &url);
         NewWindowResponse::Deny
@@ -279,12 +325,14 @@ mod frame_tests {
 #[serde(rename_all = "camelCase")]
 pub struct FrameInfo {
     site_name: String,
+    breadcrumbs: Vec<String>,
 }
 
-/// @spec CLIENT-063
+/// @spec CLIENT-063 CLIENT-087 CLIENT-088
 #[tauri::command]
 pub async fn embedded_frame_info(
     caller: tauri::Webview,
+    app: AppHandle,
     embedded: State<'_, EmbeddedViewState>,
 ) -> Result<FrameInfo, String> {
     require_frame(&caller)?;
@@ -295,7 +343,23 @@ pub async fn embedded_frame_info(
         .map_err(|_| "The embedded site name is unavailable.")?
         .clone()
         .ok_or("No embedded site is open.")?;
-    Ok(FrameInfo { site_name })
+    let breadcrumbs = current_breadcrumbs(&app, &embedded);
+    Ok(FrameInfo {
+        site_name,
+        breadcrumbs,
+    })
+}
+
+fn current_breadcrumbs(app: &AppHandle, embedded: &EmbeddedViewState) -> Vec<String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        let policy = embedded.navigation.lock().ok().and_then(|state| state.clone());
+        let current_url = app.get_webview(WINDOW_LABEL).and_then(|site| site.url().ok());
+        if let (Some(policy), Some(url)) = (policy, current_url) {
+            return breadcrumb_segments(&policy, &url);
+        }
+    }
+    Vec::new()
 }
 
 /// @spec CLIENT-063 CLIENT-066

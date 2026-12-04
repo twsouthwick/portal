@@ -6,9 +6,38 @@ html, body { margin: 0; height: 100%; overflow: hidden; color: var(--text); back
 #frame-header {
   padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
   border-bottom: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0 12px;
 }
-#site-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-nav { display: flex; gap: 12px; margin-top: 6px; }
+#frame-location { min-width: 0; overflow: hidden; }
+#frame-back { flex: 0 0 auto; }
+#site-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+#breadcrumbs {
+  display: flex;
+  gap: 0;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#breadcrumbs li {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#breadcrumbs span {
+  padding: 0 8px;
+  color: var(--border-strong);
+}
 button {
   min-height: 44px;
   padding: 6px 12px;
@@ -22,4 +51,4 @@ button {
 button:hover { background: var(--surface); }
 button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 button:disabled { cursor: wait; opacity: .6; }
-#frame-error { margin: 8px 0 0; color: var(--error); }
+#frame-error { grid-column: 1 / -1; margin: 8px 0 0; color: var(--error); }

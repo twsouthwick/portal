@@ -19,14 +19,16 @@ import androidx.annotation.Keep
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import java.net.URI
 
 // Called only by the dedicated embedded activity, never the Digital Fortress activity.
 @Keep
 object EmbeddedFrame {
-    // @spec CLIENT-055 CLIENT-063 CLIENT-064 CLIENT-065 CLIENT-066
+    // @spec CLIENT-055 CLIENT-063 CLIENT-064 CLIENT-065 CLIENT-066 CLIENT-087 CLIENT-088
     @JvmStatic
     fun attach(
         activity: Activity, webView: WebView, siteName: String,
+        siteUrl: String = "", issuerOrigin: String = "",
         returnToDigitalFortress: () -> Unit = { activity.finish() },
     ): OnBackPressedCallback {
         val host = activity as AppCompatActivity
@@ -40,17 +42,21 @@ object EmbeddedFrame {
             setSingleLine()
             ellipsize = TextUtils.TruncateAt.END
         }
-        val actions = LinearLayout(activity)
+        val breadcrumbs = TextView(activity).apply {
+            tag = "embedded-breadcrumbs"
+            textSize = 14f
+            setSingleLine()
+            ellipsize = TextUtils.TruncateAt.MIDDLE
+            contentDescription = "Site path"
+        }
         val back = Button(activity).apply { text = "Back" }
-        val close = Button(activity).apply { text = "Return to Digital Fortress" }
         val header = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             val padding = (12 * resources.displayMetrics.density).toInt()
             setPadding(padding, padding, padding, padding)
             addView(title)
-            actions.addView(back)
-            actions.addView(close)
-            addView(actions)
+            addView(breadcrumbs)
+            addView(back)
         }
         frame.addView(header)
         parent.removeView(webView)
@@ -67,22 +73,58 @@ object EmbeddedFrame {
         }
         ViewCompat.requestApplyInsets(frame)
 
-        fun navigate(returnImmediately: Boolean) {
+        fun navigate() {
             try {
-                if (!returnImmediately && webView.canGoBack()) webView.goBack()
+                if (webView.canGoBack()) webView.goBack()
                 else returnToDigitalFortress()
             } catch (error: Exception) {
                 android.util.Log.e("DigitalFortressEmbeddedFrame", "Embedded navigation failed", error)
                 Toast.makeText(activity, "Could not return to Digital Fortress. Please try again.", Toast.LENGTH_LONG).show()
             }
         }
-        back.setOnClickListener { navigate(false) }
-        close.setOnClickListener { navigate(true) }
+        back.setOnClickListener { navigate() }
         val callback = object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { navigate(false) }
+            override fun handleOnBackPressed() { navigate() }
         }
         host.onBackPressedDispatcher.addCallback(host, callback)
+        updateBreadcrumbs(webView, webView.url.orEmpty(), siteUrl, issuerOrigin)
         return callback
+    }
+
+    @JvmStatic
+    fun updateBreadcrumbs(webView: WebView, url: String, siteUrl: String, issuerOrigin: String) {
+        val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
+        val breadcrumb = frame.findViewWithTag<TextView>("embedded-breadcrumbs") ?: return
+        val siteOrigin = origin(siteUrl)
+        val currentOrigin = origin(url)
+        val issuer = origin(issuerOrigin)
+        val segments = when {
+            currentOrigin == null || siteOrigin == null -> emptyList()
+            currentOrigin == issuer && currentOrigin != siteOrigin -> listOf("Sign in")
+            currentOrigin != siteOrigin -> emptyList()
+            else -> {
+                val path = try { URI(url).rawPath.orEmpty() } catch (_: Exception) { "" }
+                path.split('/').filter { it.isNotEmpty() }.map { segment ->
+                    val points = segment.codePoints().toArray()
+                    if (points.size > 40) String(points, 0, 39) + "…" else segment
+                }.let { values ->
+                    if (values.size > 4) values.take(2) + "…" + values.last() else values
+                }
+            }
+        }
+        breadcrumb.text = segments.joinToString(" › ")
+        breadcrumb.contentDescription =
+            if (segments.isEmpty()) "Site path" else "Site path: ${segments.joinToString(", ")}"
+    }
+
+    private fun origin(value: String): String? {
+        val uri = try { URI(value) } catch (_: Exception) { return null }
+        val scheme = uri.scheme?.lowercase() ?: return null
+        val host = uri.host?.lowercase() ?: return null
+        if (uri.rawUserInfo != null || (scheme != "https" && scheme != "http")) return null
+        val port = if (uri.port == -1) (if (scheme == "https") 443 else 80) else uri.port
+        if (port !in 0..65535) return null
+        return "$scheme://$host:$port"
     }
 
     private class DigitalFortressFrame(context: Context) : LinearLayout(context) {

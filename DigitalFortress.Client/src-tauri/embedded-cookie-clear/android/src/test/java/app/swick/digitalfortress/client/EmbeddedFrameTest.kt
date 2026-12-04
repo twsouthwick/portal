@@ -82,7 +82,12 @@ class EmbeddedFrameTest {
         EmbeddedFrame.updateBreadcrumbs(view, "https://media.example.com/one/two?token=secret#fragment")
         val frame = view.parent.parent as LinearLayout
         val breadcrumb = frame.findViewWithTag<TextView>("embedded-breadcrumbs")
-        assertEquals("one  ›  two", breadcrumb.text.toString())
+        assertEquals("one › two", breadcrumb.text.toString())
+        EmbeddedFrame.updateBreadcrumbs(
+            view, "https://login.example.com/oidc/authorize?code=secret",
+            "https://media.example.com", "https://login.example.com",
+        )
+        assertEquals("Sign in", breadcrumb.text.toString())
         assertNull(runCatching { button(view, "Return to Digital Fortress") }.getOrNull())
         embedded.onBackPressedDispatcher.onBackPressed()
         assertTrue(embedded.isFinishing)
@@ -164,7 +169,7 @@ class EmbeddedFrameTest {
         assertTrue(content.height > 0)
         assertTrue(content.bottom <= frame.height)
         assertTrue(button(view, "Back").width > 0)
-        assertTrue(button(view, "Return to Digital Fortress").right <= width)
+        assertNull(runCatching { button(view, "Return to Digital Fortress") }.getOrNull())
         ViewCompat.dispatchApplyWindowInsets(frame, WindowInsetsCompat.Builder()
             .setInsets(WindowInsetsCompat.Type.systemBars(), Insets.of(0, 24, 0, 16))
             .build())

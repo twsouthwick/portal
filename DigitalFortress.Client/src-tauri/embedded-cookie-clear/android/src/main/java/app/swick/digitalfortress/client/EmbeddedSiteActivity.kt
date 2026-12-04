@@ -33,10 +33,10 @@ class EmbeddedSiteActivity : AppCompatActivity() {
             return
         }
         try {
-            val url = requireNotNull(intent.getStringExtra("siteUrl"))
+            val siteUrl = requireNotNull(intent.getStringExtra("siteUrl"))
             val issuer = requireNotNull(intent.getStringExtra("issuerOrigin"))
             val name = requireNotNull(intent.getStringExtra("siteName"))
-            val siteOrigin = requireNotNull(origin(url))
+            val siteOrigin = requireNotNull(origin(siteUrl))
             val issuerOrigin = requireNotNull(origin(issuer))
             val view = WebView(this)
             siteView = view
@@ -77,6 +77,10 @@ class EmbeddedSiteActivity : AppCompatActivity() {
                     if (view.canGoBack()) view.goBack()
                     Toast.makeText(this@EmbeddedSiteActivity, "Blocked navigation outside this site.", Toast.LENGTH_LONG).show()
                 }
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    EmbeddedFrame.updateBreadcrumbs(view, url, siteUrl, issuer)
+                }
             }
             view.webChromeClient = object : WebChromeClient() {
                 override fun onCreateWindow(view: WebView, dialog: Boolean, gesture: Boolean, result: Message): Boolean {
@@ -97,9 +101,9 @@ class EmbeddedSiteActivity : AppCompatActivity() {
                 }
             }
             setContentView(view)
-            backCallback = EmbeddedFrame.attach(this, view, name) { close() }
+            backCallback = EmbeddedFrame.attach(this, view, name, siteUrl, issuer) { close() }
             active = WeakReference(this)
-            view.loadUrl(url)
+            view.loadUrl(siteUrl)
             if (request != null) {
                 pending = null
                 request.opened()
