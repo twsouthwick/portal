@@ -297,7 +297,9 @@ fn platform_supports_store(store: &str) -> bool {
     let supported = ["google"];
     #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "android")))]
     let supported: [&str; 0] = [];
-    supported.iter().any(|candidate| store.eq_ignore_ascii_case(candidate))
+    supported
+        .iter()
+        .any(|candidate| store.eq_ignore_ascii_case(candidate))
 }
 
 fn open_registered_app(
@@ -314,7 +316,12 @@ fn open_registered_app(
             Err(app_error) => {
                 if let Some(store_url) = store_url {
                     return open(store_url.as_str(), ExternalKind::Web)
-                        .map_err(|store_error| format!("Could not open {} or its installation destination: {store_error}", app.name));
+                        .map_err(|store_error| {
+                            format!(
+                                "Could not open {} or its installation destination: {store_error}",
+                                app.name
+                            )
+                        });
                 }
                 return Err(format!("Could not open {}: {app_error}", app.name));
             }
@@ -323,7 +330,12 @@ fn open_registered_app(
 
     if let Some(store_url) = store_url {
         return open(store_url.as_str(), ExternalKind::Web)
-            .map_err(|error| format!("Could not open the installation destination for {}: {error}", app.name));
+            .map_err(|error| {
+                format!(
+                    "Could not open the installation destination for {}: {error}",
+                    app.name
+                )
+            });
     }
     Err(format!("{} has no valid launch or installation destination.", app.name))
 }
@@ -350,8 +362,28 @@ async fn launch_site_app(
     open_registered_app(&registered, |url, kind| {
         let url = digital_fortress_session::validate_external(url, kind)
             .ok_or("This link can't be opened.".to_owned())?;
-        app.opener().open_url(url.as_str(), None::<&str>).map_err(|error| error.to_string())
+        app.opener()
+            .open_url(url.as_str(), None::<&str>)
+            .map_err(|error| error.to_string())
     })
+}
+
+/// Opens only the HTTP destination of an available site in the active manifest.
+/// @spec CLIENT-088
+#[tauri::command]
+async fn open_site_in_browser(
+    app: AppHandle,
+    session: State<'_, SessionManager>,
+    site_id: String,
+) -> Result<(), String> {
+    let origin = saved_origin(&app)?;
+    let url = session
+        .http_site_url(&origin, &site_id)
+        .await
+        .ok_or("This HTTP site is not available in the active catalog.")?;
+    app.opener()
+        .open_url(url.as_str(), None::<&str>)
+        .map_err(|error| error.to_string())
 }
 
 /// @spec CLIENT-045
@@ -436,6 +468,7 @@ pub fn run() {
             sign_out,
             open_external,
             launch_site_app,
+            open_site_in_browser,
             platform,
             home_network_status,
             app_version,
@@ -472,11 +505,31 @@ mod tests {
             } else {
                 Ok(())
             }
-        }).unwrap();
+        })
+        .unwrap();
         assert_eq!(opened, [
             ("player://open".to_owned(), ExternalKind::App),
             ("https://store.example/player".to_owned(), ExternalKind::Web),
         ]);
+    }
+
+    // @spec CLIENT-087
+    #[test]
+    fn registered_app_reports_when_both_handler_and_store_opening_fail() {
+        let app = digital_fortress_session::SiteApp {
+            name: "Player".to_owned(),
+            scheme: "player://open".to_owned(),
+            store: "google".to_owned(),
+            store_id: "https://store.example/player".to_owned(),
+        };
+        let mut attempts = 0;
+        let error = open_registered_app(&app, |_, _| {
+            attempts += 1;
+            Err("unavailable".to_owned())
+        })
+        .unwrap_err();
+        assert_eq!(attempts, 2);
+        assert!(error.contains("Could not open Player or its installation destination"));
     }
 
     // @spec CLIENT-087

@@ -54,6 +54,7 @@ let liveConnection = null;
 let hideOffline = false;
 let latestViewRevision = -1;
 let settingsOpen = false;
+let pendingSiteId = null;
 
 /** Records a navigation step so platform back (Android's WebView `goBack`) returns to it. */
 function pushStep(step) {
@@ -169,7 +170,7 @@ async function openExternal(url, kind, site) {
 
 /** @spec CLIENT-050 CLIENT-076 */
 async function openSiteInApp(siteId) {
-  if (!view.manifest?.sites.some(site => site.id === siteId && site.isAvailable !== false)) return;
+  if (!visibleSites().some(site => site.id === siteId && site.isAvailable !== false)) return;
   try {
     await invoke('open_site_in_app', { siteId });
   } catch (error) {
@@ -177,37 +178,71 @@ async function openSiteInApp(siteId) {
   }
 }
 
+/** @spec CLIENT-088 */
+async function openSiteInBrowser(siteId) {
+  if (!visibleSites().some(site => site.id === siteId && site.isAvailable !== false)) return;
+  try {
+    await invoke('open_site_in_browser', { siteId });
+  } catch (error) {
+    showBanner(String(error), { state: 'error' });
+  }
+}
+
 /** @spec CLIENT-087 CLIENT-088 CLIENT-089 */
-async function openRegisteredApp(site, app) {
+async function openRegisteredApp(siteId, app) {
+  const site = visibleSites().find(candidate => candidate.id === siteId && candidate.isAvailable !== false);
+  const currentApp = site && appsFor(site.apps, platform)
+    .find(candidate => candidate.name === app.name && candidate.store === app.store && candidate.scheme === app.scheme);
+  if (!site || !currentApp) {
+    showBanner('This app is no longer available in the catalog.', { state: 'error' });
+    return;
+  }
   try {
     await invoke('launch_site_app', {
-      siteId: site.id, appName: app.name, store: app.store, scheme: app.scheme,
+      siteId: site.id, appName: currentApp.name, store: currentApp.store, scheme: currentApp.scheme,
     });
   } catch (error) {
     showBanner(String(error), { state: 'error' });
   }
 }
 
-function closeAppChooser(returnFocus = true) {
+function closeAppChooser(returnFocus = true, discardHistory = true) {
+  const wasOpen = !appChooser.hidden;
+  const siteId = pendingSiteId;
   appChooser.hidden = true;
   appChooser.replaceChildren();
-  if (returnFocus) pendingLaunch?.focus();
-  pendingLaunch = null;
+  if (discardHistory && wasOpen) discardSteps(navDepth - 1);
+  if (returnFocus) restoreLaunchFocus(siteId);
+  pendingSiteId = null;
 }
 
-let pendingLaunch = null;
+function restoreLaunchFocus(siteId) {
+  const cards = Array.from(siteGroups.querySelectorAll('.site-card'));
+  const card = cards.find(candidate => candidate.dataset.siteId === siteId);
+  if (card) {
+    card.focus();
+    return;
+  }
+  const back = Array.from(siteGroups.querySelectorAll('.back-button'))[0];
+  if (back) {
+    back.focus();
+    return;
+  }
+  const category = Array.from(siteGroups.querySelectorAll('.category-card'))[0];
+  if (category) category.focus();
+  else siteGroups.focus();
+}
 
-function chooseApp(site, apps, trigger) {
-  pendingLaunch = trigger;
+function chooseApp(site, apps) {
+  pendingSiteId = site.id;
   const choices = h('div', { class: 'app-chooser-options' },
     apps.map(app => h('button', {
       class: 'chip-button app-choice', type: 'button',
       'aria-label': `Open ${app.name}`,
+      disabled: !app.launch && !app.storeUrl,
       onclick: async () => {
-        const trigger = pendingLaunch;
-        closeAppChooser(false);
-        trigger?.focus();
-        await openRegisteredApp(site, app);
+        closeAppChooser();
+        await openRegisteredApp(site.id, app);
       },
     }, app.name)));
   appChooser.replaceChildren(
@@ -217,6 +252,7 @@ function chooseApp(site, apps, trigger) {
       h('button', { class: 'text-button app-chooser-cancel', type: 'button', onclick: () => closeAppChooser() }, 'Cancel')),
   );
   appChooser.hidden = false;
+  pushStep('appChooser');
   appChooser.querySelectorAll('.app-choice')[0]?.focus();
 }
 
@@ -224,20 +260,35 @@ appChooser.addEventListener('keydown', event => {
   if (event.key === 'Escape') {
     event.preventDefault();
     closeAppChooser();
+    return;
+  }
+  if (event.key === 'Tab') {
+    const choices = Array.from(appChooser.querySelectorAll('.app-choice')).filter(choice => !choice.disabled);
+    const cancel = Array.from(appChooser.querySelectorAll('.app-chooser-cancel'));
+    const controls = [...choices, ...cancel];
+    if (!controls.length) return;
+    const current = controls.indexOf(document.activeElement);
+    if (event.shiftKey && current <= 0) {
+      event.preventDefault();
+      controls.at(-1).focus();
+    } else if (!event.shiftKey && current === controls.length - 1) {
+      event.preventDefault();
+      controls[0].focus();
+    }
   }
 });
 
 /** @spec CLIENT-087 CLIENT-088 CLIENT-089 */
-async function launchSite(siteId, trigger) {
+async function launchSite(siteId) {
   const site = visibleSites().find(candidate => candidate.id === siteId);
   if (!site || site.isAvailable === false) return;
-  const apps = appsFor(site.apps, platform).filter(app => app.launch || app.storeUrl);
+  const apps = appsFor(site.apps, platform);
   if (apps.length > 1) {
-    chooseApp(site, apps, trigger);
+    chooseApp(site, apps);
     return;
   }
   if (apps.length === 1) {
-    await openRegisteredApp(site, apps[0]);
+    await openRegisteredApp(site.id, apps[0]);
     return;
   }
   if (isHttpsUrl(site.url)) {
@@ -245,7 +296,7 @@ async function launchSite(siteId, trigger) {
     return;
   }
   if (isWebUrl(site.url)) {
-    await openExternal(site.url, 'web', site);
+    await openSiteInBrowser(site.id);
     return;
   }
   showBanner('This site has no available launch destination.', { state: 'error' });
@@ -305,10 +356,13 @@ function visibleSites() {
 
 /** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 CLIENT-076 CLIENT-077 */
 function renderGrid() {
+  const chooserFocusSiteId = appChooser.hidden ? null : pendingSiteId;
+  if (chooserFocusSiteId) closeAppChooser(false);
   const manifest = view.manifest;
   const sites = visibleSites();
   const groups = groupSites(sites);
   const selected = groups.find(group => group.category === selectedCategory);
+  if (pendingSiteId && !sites.some(site => site.id === pendingSiteId)) closeAppChooser();
   if (!selected) selectedCategory = null;
   if (openSiteId !== null && !selected?.sites.some(site => site.id === openSiteId)) openSiteId = null;
   if (!manifest) {
@@ -316,10 +370,12 @@ function renderGrid() {
       view.status === 'refreshing' ? 'Loading your sites…'
         : view.status === 'unavailable' ? 'Your Digital Fortress is temporarily unavailable. Your sites will return when it recovers.'
           : "Your sites couldn't be loaded yet."));
+    if (chooserFocusSiteId !== null) restoreLaunchFocus(chooserFocusSiteId);
     return;
   }
   if (!sites.length) {
     siteGroups.replaceChildren(h('p', { class: 'empty-state' }, 'No sites are available to you yet.'));
+    if (chooserFocusSiteId !== null) restoreLaunchFocus(chooserFocusSiteId);
     return;
   }
   if (!selected) {
@@ -334,6 +390,7 @@ function renderGrid() {
               h('span', { class: 'site-name' }, category),
               h('span', { class: 'site-description' }, `${sites.length} ${sites.length === 1 ? 'site' : 'sites'}`)),
             h('i', { class: 'bi bi-chevron-right category-chevron', 'aria-hidden': 'true' })))))));
+    if (chooserFocusSiteId !== null) restoreLaunchFocus(chooserFocusSiteId);
     return;
   }
   const tone = categoryTone(groups.indexOf(selected));
@@ -348,7 +405,7 @@ function renderGrid() {
           'data-available': String(site.isAvailable !== false),
           'aria-label': `Open ${site.name}`,
           disabled: site.isAvailable === false,
-          onclick: event => launchSite(site.id, event.currentTarget),
+          onclick: () => launchSite(site.id),
         },
         h('span', { class: 'site-icon' }, icon(site)),
         h('span', { class: 'site-text' },
@@ -361,6 +418,7 @@ function renderGrid() {
           onclick: event => showDetails(site.id, event.currentTarget),
         }, 'Details'))))),
   );
+  if (chooserFocusSiteId !== null) restoreLaunchFocus(chooserFocusSiteId);
 }
 
 /** @spec CLIENT-048 CLIENT-049 */
@@ -472,7 +530,7 @@ function closeDetails() {
   openSiteId = null;
   detailsPanel.hidden = true;
   siteGroups.hidden = false;
-  const card = lastCard && siteGroups.querySelectorAll('.site-details-action')
+  const card = lastCard && Array.from(siteGroups.querySelectorAll('.site-details-action'))
     .find(candidate => candidate.dataset.siteId === lastCard.dataset.siteId);
   card?.focus();
 }
@@ -646,6 +704,10 @@ window.addEventListener('popstate', event => {
   }
   const state = event.state;
   navDepth = state?.depth ?? 0;
+  if (!appChooser.hidden) {
+    closeAppChooser(true, false);
+    return;
+  }
   if (addressFromDigitalFortress && state?.step !== 'address') {
     if (!window.digitalFortressOnboarding.leave()) {
       pushStep('address');
@@ -664,7 +726,8 @@ document.addEventListener('visibilitychange', () => {
 });
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || digitalFortressView.hidden) return;
-  if (settingsOpen) hideSettings();
+  if (!appChooser.hidden) closeAppChooser();
+  else if (settingsOpen) hideSettings();
   else if (!detailsPanel.hidden) hideDetails();
 });
 

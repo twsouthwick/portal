@@ -24,6 +24,7 @@ async function catalogPage(manifest, {
       tag, children: [], dataset: {}, hidden: false, attributes: {}, listeners: {},
       setAttribute(name, value) {
         this.attributes[name] = value;
+        if (name === 'disabled') this.disabled = true;
         if (name.startsWith('data-')) this.dataset[name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value;
       },
       addEventListener(name, handler) { this.listeners[name] = handler; },
@@ -116,6 +117,7 @@ async function catalogPage(manifest, {
     if (command === 'app_version') return '1.2.3';
     if (command === 'platform') return 'android';
     if (command === 'sign_out') return withRevision({ status: 'signedOut', manifest: null });
+    if (command === 'launch_site_app' || command === 'open_site_in_browser') return undefined;
     if (command === 'open_site_in_app') return undefined;
     if (command === 'home_network_status') {
       networkRequests.push(args);
@@ -132,6 +134,7 @@ async function catalogPage(manifest, {
   const script = (windowsLineEndings ? source.replace(/\r?\n/g, '\r\n') : source).replace(/^import .*;\r?\n/gm, '');
   const document = {
     hidden: false,
+    get activeElement() { return activeElement; },
     getElementById: id => elements[id] ?? nodes.find(node => node.attributes.id === id),
     createElement: element,
     addEventListener(name, handler) { listeners[`document:${name}`] = handler; },
@@ -1131,13 +1134,26 @@ it('launches registered apps, offers a chooser, and keeps website and details ac
   assert.equal(selectedArgs.store, 'google');
   assert.equal(selectedArgs.scheme, 'reader://open');
 
+  await card('multiple').click();
+  const chooser = page.elements['app-chooser'];
+  const cancel = chooser.querySelectorAll('.app-chooser-cancel')[0];
+  chooser.listeners.keydown({ key: 'Tab', shiftKey: true, preventDefault() {} });
+  assert.equal(page.activeElement, cancel);
+  await cancel.click();
+  assert.equal(page.elements['app-chooser'].hidden, true);
+  assert.equal(page.activeElement, card('multiple'));
+
+  await card('multiple').click();
+  await page.platformBack();
+  assert.equal(page.elements['app-chooser'].hidden, true);
+  assert.equal(page.activeElement, card('multiple'));
+
   await card('secure-web').click();
   assert.equal(page.calls.at(-1).command, 'open_site_in_app');
   assert.equal(page.calls.at(-1).args.siteId, 'secure-web');
   await card('plain-web').click();
-  assert.equal(page.calls.at(-1).command, 'open_external');
-  assert.equal(page.calls.at(-1).args.url, 'http://legacy.example/watch');
-  assert.equal(page.calls.at(-1).args.kind, 'web');
+  assert.equal(page.calls.at(-1).command, 'open_site_in_browser');
+  assert.equal(page.calls.at(-1).args.siteId, 'plain-web');
 
   await details('secure-web').click();
   assert.equal(page.elements['site-details'].hidden, false);
@@ -1171,6 +1187,25 @@ it('keeps offline cards from launching and reports app launch failures accessibl
   await cards.find(item => item.dataset.siteId === 'broken').click();
   assert.match(page.elements['digital-fortress-banner-text'].textContent, /No app handler is available/);
   assert.equal(page.elements['digital-fortress-banner'].hidden, false);
+});
+
+// @spec CLIENT-061 CLIENT-087 CLIENT-089
+it('dismisses an app chooser if network filtering hides its internal site', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [
+    site('internal', ['Tools'], { isInternal: true, apps: [
+      { name: 'Player', scheme: 'player://open', store: 'google', storeId: 'https://store.example/player' },
+      { name: 'Reader', scheme: 'reader://open', store: 'google', storeId: 'https://store.example/reader' },
+    ] }),
+  ] });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  await groups.querySelectorAll('.site-card')[0].click();
+  assert.equal(page.elements['app-chooser'].hidden, false);
+  page.setHomeNetwork(false);
+  await page.tickNetwork();
+  assert.equal(page.elements['app-chooser'].hidden, true);
+  assert.equal(page.calls.some(call => call.command === 'launch_site_app'), false);
+  assert.equal(page.activeElement, groups);
 });
 
 // @spec CLIENT-040

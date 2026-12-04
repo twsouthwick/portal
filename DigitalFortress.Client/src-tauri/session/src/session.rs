@@ -655,6 +655,29 @@ impl SessionManager {
         }).cloned()
     }
 
+    /// Resolves an available HTTP site from the active authorized manifest.
+    /// @spec CLIENT-088
+    pub async fn http_site_url(&self, origin: &DigitalFortressOrigin, site_id: &str) -> Option<Url> {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        let active = state.active.as_ref()?;
+        if active.stored.account.origin != origin.as_str() {
+            return None;
+        }
+        let manifest = self.read(active)?;
+        let site = manifest
+            .manifest
+            .sites
+            .iter()
+            .find(|site| site.id == site_id && site.is_available)?;
+        let url = Url::parse(site.url.as_deref()?.trim()).ok()?;
+        (url.scheme() == "http"
+            && url.host().is_some()
+            && url.username().is_empty()
+            && url.password().is_none())
+        .then_some(url)
+    }
+
     /// Clears the account's cache and credentials.
     /// @spec CLIENT-021
     pub async fn sign_out(&self) -> Result<SessionView, SignInError> {
@@ -862,12 +885,21 @@ mod tests {
         assert_eq!(embedded.site_name, "Media");
         assert_eq!(embedded.site_url.as_str(), "https://media.example.com/watch");
         assert_eq!(embedded.issuer_origin, idp.issuer());
+        assert_eq!(
+            manager.http_site_url(&origin, "legacy").await.unwrap().as_str(),
+            "http://legacy.example.com/"
+        );
+        let other_origin = DigitalFortressOrigin::parse(
+            "https://other.example.com",
+            OriginPolicy::HttpsOnly,
+        )
+        .unwrap();
+        assert!(manager.http_site_url(&other_origin, "legacy").await.is_none());
         assert!(manager.embedded_site(&origin, "unknown").await.is_none());
         assert!(manager.embedded_site(&origin, "legacy").await.is_none());
         assert!(manager.embedded_site(&origin, "malformed").await.is_none());
         assert!(manager.embedded_site(&origin, "credentialed").await.is_none());
 
-        let other_origin = DigitalFortressOrigin::parse("https://other.example.com", OriginPolicy::HttpsOnly).unwrap();
         assert!(manager.embedded_site(&other_origin, "media").await.is_none());
     }
 
@@ -910,13 +942,14 @@ mod tests {
         assert!(manager.registered_site_app(&origin, "media", "Player", "google", "player://open").await.is_none());
     }
 
-    // @spec CLIENT-075 CLIENT-076
+    // @spec CLIENT-075 CLIENT-076 CLIENT-088
     #[tokio::test]
     async fn offline_sites_remain_cached_but_cannot_open_embedded() {
         let idp = mock_idp().await;
         let digital_fortress = digital_fortress(&idp, vec![]).await;
         let mut manifest: serde_json::Value = serde_json::from_str(MANIFEST).unwrap();
         manifest["sites"][0]["isAvailable"] = serde_json::json!(false);
+        manifest["sites"][1]["isAvailable"] = serde_json::json!(false);
         *digital_fortress.manifest.lock().unwrap() = manifest.to_string();
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(MemoryCredentialStore::default());
@@ -925,6 +958,7 @@ mod tests {
         let view = sign_in(&session, &origin).await;
         assert_eq!(view.manifest.unwrap().sites[0].id, "media");
         assert!(session.embedded_site(&origin, "media").await.is_none());
+        assert!(session.http_site_url(&origin, "legacy").await.is_none());
         let restored = manager(dir.path(), store);
         assert!(restored.embedded_site(&origin, "media").await.is_none());
     }
