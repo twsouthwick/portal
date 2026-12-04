@@ -1084,6 +1084,82 @@ it('lists only apps for the current platform with safe actions', () => {
   assert.deepEqual(appsFor(apps, 'macos'), []);
 });
 
+// @spec CLIENT-087 CLIENT-088 CLIENT-089
+it('launches registered apps, offers a chooser, and keeps website and details actions separate', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [
+    site('single', ['Tools'], { apps: [
+      { name: 'Player', scheme: 'player://open', store: 'google', storeId: 'https://store.example/player' },
+    ] }),
+    site('multiple', ['Tools'], { apps: [
+      { name: 'Player', scheme: 'player://open', store: 'google', storeId: 'https://store.example/player' },
+      { name: 'Reader', scheme: 'reader://open', store: 'google', storeId: 'https://store.example/reader' },
+    ] }),
+    site('secure-web', ['Tools'], { url: 'https://media.example/watch' }),
+    site('plain-web', ['Tools'], { url: 'http://legacy.example/watch' }),
+  ], }, {
+    commands: { launch_site_app: () => undefined },
+  });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  const card = siteId => groups.querySelectorAll('.site-card').find(item => item.dataset.siteId === siteId);
+  const details = siteId => groups.querySelectorAll('.site-details-action').find(item => item.dataset.siteId === siteId);
+
+  await card('single').click();
+  assert.deepEqual(page.calls.find(call => call.command === 'launch_site_app').args,
+    { siteId: 'single', appName: 'Player', store: 'google', scheme: 'player://open' });
+  assert.equal(page.elements['site-details'].hidden, true);
+
+  await card('multiple').click();
+  assert.equal(page.elements['app-chooser'].hidden, false);
+  assert.equal(page.elements['app-chooser'].getAttribute?.('role') ?? page.elements['app-chooser'].attributes.role, 'dialog');
+  const choices = page.elements['app-chooser'].querySelectorAll('.app-choice');
+  assert.deepEqual(choices.map(choice => choice.textContent), ['Player', 'Reader']);
+  await choices[1].click();
+  assert.equal(page.elements['app-chooser'].hidden, true);
+  assert.deepEqual(page.calls.filter(call => call.command === 'launch_site_app').at(-1).args,
+    { siteId: 'multiple', appName: 'Reader', store: 'google', scheme: 'reader://open' });
+
+  await card('secure-web').click();
+  assert.equal(page.calls.at(-1).command, 'open_site_in_app');
+  assert.deepEqual(page.calls.at(-1).args, { siteId: 'secure-web' });
+  await card('plain-web').click();
+  assert.equal(page.calls.at(-1).command, 'open_external');
+  assert.deepEqual(page.calls.at(-1).args, { url: 'http://legacy.example/watch', kind: 'web' });
+
+  await details('secure-web').click();
+  assert.equal(page.elements['site-details'].hidden, false);
+  assert.equal(page.activeElement.attributes.id, 'details-back');
+});
+
+// @spec CLIENT-076 CLIENT-087 CLIENT-088 CLIENT-089
+it('keeps offline cards from launching and reports app launch failures accessibly', async () => {
+  const page = await catalogPage({ name: 'Digital Fortress', sites: [
+    site('offline', ['Tools'], {
+      isAvailable: false, url: 'https://offline.example',
+      apps: [{ name: 'Player', scheme: 'player://open', store: 'google', storeId: '' }],
+      usageInstructions: 'Offline guide',
+    }),
+    site('broken', ['Tools'], {
+      apps: [{ name: 'Player', scheme: 'player://open', store: 'google', storeId: '' }],
+    }),
+  ] }, {
+    commands: { launch_site_app: () => { throw new Error('No app handler is available.'); } },
+  });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  const cards = groups.querySelectorAll('.site-card');
+  await cards.find(item => item.dataset.siteId === 'offline').click();
+  assert.equal(page.calls.some(call => call.command === 'launch_site_app'), false);
+  const offlineDetails = groups.querySelectorAll('.site-details-action').find(item => item.dataset.siteId === 'offline');
+  await offlineDetails.click();
+  assert.match(page.elements['site-details'].textContent, /Offline guide/);
+
+  await page.nodes.find(node => node.attributes.id === 'details-back').click();
+  await cards.find(item => item.dataset.siteId === 'broken').click();
+  assert.match(page.elements['digital-fortress-banner-text'].textContent, /No app handler is available/);
+  assert.equal(page.elements['digital-fortress-banner'].hidden, false);
+});
+
 // @spec CLIENT-040
 it('describes each refresh status', () => {
   const now = 1_000_000;
