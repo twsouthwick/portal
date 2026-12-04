@@ -79,7 +79,10 @@ class EmbeddedFrameTest {
         button(view, "Back").performClick()
         assertEquals("https://media.example.com/first", view.url)
         assertFalse(embedded.isFinishing)
-        EmbeddedFrame.updateBreadcrumbs(view, "https://media.example.com/one/two?token=secret#fragment")
+        EmbeddedFrame.updateBreadcrumbs(
+            view, "https://media.example.com/one/two?token=secret#fragment",
+            "https://media.example.com", "https://login.example.com",
+        )
         val frame = view.parent.parent as LinearLayout
         val breadcrumb = frame.findViewWithTag<TextView>("embedded-breadcrumbs")
         assertEquals("one › two", breadcrumb.text.toString())

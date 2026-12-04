@@ -57,9 +57,17 @@ async function start() {
       event => showBreadcrumbs(event.payload),
     );
     window.addEventListener('beforeunload', unlisten, { once: true });
+  } catch (cause) {
+    report(cause);
+  }
+  try {
     const info = await invoke('embedded_frame_info');
     $('site-name').textContent = info.siteName;
     showBreadcrumbs(info.breadcrumbs);
+  } catch (cause) {
+    report(cause);
+  }
+  try {
     const observer = new ResizeObserver(resize);
     observer.observe($('frame-header'));
     observer.observe(document.documentElement);
@@ -67,5 +75,21 @@ async function start() {
   } catch (cause) {
     report(cause);
   }
+
+  // @spec CLIENT-087
+  let refreshing = false;
+  const timer = window.setInterval(async () => {
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      const info = await invoke('embedded_frame_info');
+      showBreadcrumbs(info.breadcrumbs);
+    } catch (cause) {
+      report(cause);
+    } finally {
+      refreshing = false;
+    }
+  }, 500);
+  window.addEventListener('beforeunload', () => window.clearInterval(timer), { once: true });
 }
 start();

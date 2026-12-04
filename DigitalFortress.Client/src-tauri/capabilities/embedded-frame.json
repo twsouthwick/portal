@@ -1,0 +1,6 @@
+{
+  "identifier": "embedded-frame-events",
+  "description": "Allow the trusted embedded frame to receive breadcrumb updates.",
+  "webviews": ["embedded-frame"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

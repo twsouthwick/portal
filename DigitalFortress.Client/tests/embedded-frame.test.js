@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { it } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
-async function framePage({ failure = null } = {}) {
+async function framePage({ failure = null, listenFailure = false } = {}) {
   const calls = [];
   const nodes = Object.fromEntries(['site-name', 'breadcrumbs', 'frame-back', 'frame-error', 'frame-header']
     .map(id => [id, {
@@ -15,6 +15,9 @@ async function framePage({ failure = null } = {}) {
     }]));
   const observers = [];
   const events = [];
+  const timers = [];
+  const unload = [];
+  let info = { siteName: '<Remote site>', breadcrumbs: ['alpha', 'beta', '…', 'omega'] };
   const source = await readFile(new URL('../src/embedded-frame.js', import.meta.url), 'utf8');
   runInNewContext(source, {
     document: {
@@ -30,17 +33,18 @@ async function framePage({ failure = null } = {}) {
         core: { invoke: async (command, args) => {
           calls.push({ command, args });
           if (command === failure) throw new Error('Navigation unavailable');
-          if (command === 'embedded_frame_info') return {
-            siteName: '<Remote site>',
-            breadcrumbs: ['alpha', 'beta', '…', 'omega'],
-          };
+          if (command === 'embedded_frame_info') return info;
         } },
         event: { listen: async (name, callback) => {
           assert.equal(name, 'embedded-breadcrumbs');
+          if (listenFailure) throw new Error('Subscription unavailable');
           events.push(callback);
+          return () => {};
         } },
       },
-      addEventListener() {},
+      addEventListener(event, callback) { if (event === 'beforeunload') unload.push(callback); },
+      setInterval(callback) { timers.push(callback); return timers.length; },
+      clearInterval(id) { timers[id - 1] = null; },
     },
     ResizeObserver: class {
       constructor(callback) { observers.push(callback); }
@@ -48,8 +52,37 @@ async function framePage({ failure = null } = {}) {
     },
   });
   await new Promise(resolve => setTimeout(resolve));
-  return { calls, nodes, observers, events };
+  return { calls, nodes, observers, events, timers, unload, setInfo(value) { info = value; } };
 }
+
+// @spec CLIENT-051 CLIENT-063
+it('allows event subscriptions only for the trusted frame', async () => {
+  const capability = JSON.parse(await readFile(new URL('../src-tauri/capabilities/embedded-frame.json', import.meta.url)));
+  assert.deepEqual(capability.webviews, ['embedded-frame']);
+  assert.deepEqual(capability.permissions, ['core:event:allow-listen', 'core:event:allow-unlisten']);
+  assert.equal(capability.remote, undefined);
+});
+
+// @spec CLIENT-063 CLIENT-066
+it('initializes the frame and layout when event subscription fails', async () => {
+  const page = await framePage({ listenFailure: true });
+  assert.equal(page.nodes['site-name'].textContent, '<Remote site>');
+  assert.equal(page.observers.length, 1);
+  assert.ok(page.calls.some(call => call.command === 'resize_embedded_site'));
+  assert.match(page.nodes['frame-error'].textContent, /Subscription unavailable/);
+});
+
+// @spec CLIENT-087
+it('refreshes native current-location breadcrumbs for same-document navigation and Back', async () => {
+  const page = await framePage();
+  for (const path of [['first'], ['first', 'second'], ['first']]) {
+    page.setInfo({ siteName: '<Remote site>', breadcrumbs: path });
+    await page.timers[0]();
+    assert.deepEqual(page.nodes.breadcrumbs.children.filter(node => node.tagName === 'li').map(node => node.textContent), path);
+  }
+  page.unload.forEach(callback => callback());
+  assert.equal(page.timers[0], null);
+});
 
 // @spec CLIENT-063 CLIENT-064 CLIENT-065
 it('shows the host-resolved name and sends Back to the host history action', async () => {

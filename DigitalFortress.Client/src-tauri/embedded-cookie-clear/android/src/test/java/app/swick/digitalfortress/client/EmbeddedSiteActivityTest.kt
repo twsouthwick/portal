@@ -104,6 +104,28 @@ class EmbeddedSiteActivityTest {
         }
     }
 
+    // @spec CLIENT-087
+    @Test
+    fun visitedHistoryUpdatesBreadcrumbsForSameDocumentNavigationAndBack() {
+        val embedded = open(portal())
+        val view = generateSequence(listOf<android.view.View>(embedded.window.decorView)) { level ->
+            level.flatMap { v -> (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).map(g::getChildAt) } ?: emptyList() }
+                .ifEmpty { null }
+        }.flatten().filterIsInstance<WebView>().first()
+        val breadcrumb = embedded.window.decorView.findViewWithTag<TextView>("embedded-breadcrumbs")
+        val client = shadowOf(view).webViewClient
+        for ((url, expected) in listOf(
+            "https://media.example.com/first" to "first",
+            "https://media.example.com/first/second?token=secret#fragment" to "first › second",
+            "https://media.example.com/first" to "first",
+            "https://identity.example.com/authorize?code=secret" to "Sign in",
+            "https://other.example.com/private" to "",
+        )) {
+            client.doUpdateVisitedHistory(view, url, false)
+            assertEquals(expected, breadcrumb.text.toString())
+        }
+    }
+
     // @spec CLIENT-051
     @Test
     fun postNavigationToUnapprovedOriginIsBlocked() {

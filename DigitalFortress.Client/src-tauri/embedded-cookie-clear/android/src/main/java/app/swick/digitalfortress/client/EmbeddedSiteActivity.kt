@@ -81,6 +81,11 @@ class EmbeddedSiteActivity : AppCompatActivity() {
                 override fun onPageFinished(view: WebView, url: String) {
                     EmbeddedFrame.updateBreadcrumbs(view, url, siteUrl, issuer)
                 }
+
+                // @spec CLIENT-087
+                override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                    EmbeddedFrame.updateBreadcrumbs(view, url, siteUrl, issuer)
+                }
             }
             view.webChromeClient = object : WebChromeClient() {
                 override fun onCreateWindow(view: WebView, dialog: Boolean, gesture: Boolean, result: Message): Boolean {
