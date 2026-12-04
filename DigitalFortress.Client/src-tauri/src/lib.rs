@@ -288,6 +288,90 @@ fn open_external(app: AppHandle, url: String, kind: ExternalKind) -> Result<(), 
     app.opener().open_url(url.as_str(), None::<&str>).map_err(|error| error.to_string())
 }
 
+fn platform_supports_store(store: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    let supported = ["linux"];
+    #[cfg(target_os = "windows")]
+    let supported = ["windows", "microsoft"];
+    #[cfg(target_os = "android")]
+    let supported = ["google"];
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "android")))]
+    let supported: [&str; 0] = [];
+    supported.iter().any(|candidate| store.eq_ignore_ascii_case(candidate))
+}
+
+fn open_registered_app(
+    app: &digital_fortress_session::SiteApp,
+    mut open: impl FnMut(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let app_uri = digital_fortress_session::validate_external(&app.scheme, ExternalKind::App);
+    let store_url = digital_fortress_session::validate_external(&app.store_id, ExternalKind::Web)
+        .filter(|url| url.scheme() == "https" && url.username().is_empty() && url.password().is_none());
+
+    if let Some(app_uri) = app_uri {
+        return match open(app_uri.as_str()) {
+            Ok(()) => Ok(()),
+            Err(app_error) => match store_url {
+                Some(store_url) => open(store_url.as_str()).map_err(|store_error| {
+                    format!("Could not open {} or its installation destination: {store_error}", app.name)
+                }),
+                None => Err(format!("Could not open {}: {app_error}", app.name)),
+            },
+        };
+    }
+
+    if let Some(store_url) = store_url {
+        return open(store_url.as_str())
+            .map_err(|error| format!("Could not open the installation destination for {}: {error}", app.name));
+    }
+    Err(format!("{} has no valid launch or installation destination.", app.name))
+}
+
+/// Resolves an app against the active authorized manifest before using the OS opener.
+/// @spec CLIENT-090
+#[tauri::command]
+async fn launch_site_app(
+    app: AppHandle,
+    session: State<'_, SessionManager>,
+    site_id: String,
+    app_name: String,
+    store: String,
+    scheme: String,
+    store_id: String,
+) -> Result<(), String> {
+    if !platform_supports_store(&store) {
+        return Err("This app is not available on the current platform.".to_owned());
+    }
+    let origin = saved_origin(&app)?;
+    let registered = session
+        .registered_site_app(&origin, &site_id, &app_name, &store, &scheme, &store_id)
+        .await
+        .ok_or("This app is not available in the active catalog.")?;
+    open_registered_app(&registered, |url| {
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|error| error.to_string())
+    })
+}
+
+/// Opens only the HTTP destination of an available site in the active manifest.
+/// @spec CLIENT-091
+#[tauri::command]
+async fn open_site_in_browser(
+    app: AppHandle,
+    session: State<'_, SessionManager>,
+    site_id: String,
+) -> Result<(), String> {
+    let origin = saved_origin(&app)?;
+    let url = session
+        .http_site_url(&origin, &site_id)
+        .await
+        .ok_or("This HTTP site is not available in the active catalog.")?;
+    app.opener()
+        .open_url(url.as_str(), None::<&str>)
+        .map_err(|error| error.to_string())
+}
+
 /// @spec CLIENT-045
 #[tauri::command]
 fn platform() -> &'static str {
@@ -369,6 +453,8 @@ pub fn run() {
             cancel_sign_in,
             sign_out,
             open_external,
+            launch_site_app,
+            open_site_in_browser,
             platform,
             home_network_status,
             app_version,
@@ -387,6 +473,114 @@ pub fn run() {
 mod tests {
     use super::*;
     use url::Url;
+
+    // @spec CLIENT-090
+    #[test]
+    fn registered_app_opens_its_uri_and_falls_back_to_https_installation() {
+        let app = digital_fortress_session::SiteApp {
+            name: "Player".to_owned(),
+            scheme: "player://open".to_owned(),
+            store: "google".to_owned(),
+            store_id: "https://store.example/player".to_owned(),
+        };
+        let mut opened = Vec::new();
+        open_registered_app(&app, |url| {
+            opened.push(url.to_owned());
+            if url == "player://open" {
+                Err("No app handler".to_owned())
+            } else {
+                Ok(())
+            }
+        })
+        .unwrap();
+        assert_eq!(
+            opened,
+            vec!["player://open".to_owned(), "https://store.example/player".to_owned()]
+        );
+    }
+
+    // @spec CLIENT-090
+    #[test]
+    fn registered_app_does_not_open_the_installation_destination_after_success() {
+        let app = digital_fortress_session::SiteApp {
+            name: "Player".to_owned(),
+            scheme: "player://open".to_owned(),
+            store: "google".to_owned(),
+            store_id: "https://store.example/player".to_owned(),
+        };
+        let mut opened = Vec::new();
+        open_registered_app(&app, |url| {
+            opened.push(url.to_owned());
+            Ok(())
+        }).unwrap();
+        assert_eq!(opened, vec!["player://open".to_owned()]);
+    }
+
+    // @spec CLIENT-090
+    #[test]
+    fn registered_app_reports_when_the_handler_and_installation_destination_fail() {
+        let app = digital_fortress_session::SiteApp {
+            name: "Player".to_owned(),
+            scheme: "player://open".to_owned(),
+            store: "google".to_owned(),
+            store_id: "https://store.example/player".to_owned(),
+        };
+        let mut attempts = 0;
+        let error = open_registered_app(&app, |_| {
+            attempts += 1;
+            Err("unavailable".to_owned())
+        }).unwrap_err();
+        assert_eq!(attempts, 2);
+        assert!(error.contains("Could not open Player or its installation destination"));
+    }
+
+    // @spec CLIENT-090
+    #[test]
+    fn registered_app_uses_a_valid_store_when_launch_uri_is_invalid() {
+        let app = digital_fortress_session::SiteApp {
+            name: "Player".to_owned(),
+            scheme: "javascript:alert(1)".to_owned(),
+            store: "google".to_owned(),
+            store_id: "https://store.example/player".to_owned(),
+        };
+        let mut opened = Vec::new();
+        open_registered_app(&app, |url| {
+            opened.push(url.to_owned());
+            Ok(())
+        }).unwrap();
+        assert_eq!(opened, vec!["https://store.example/player".to_owned()]);
+    }
+
+    // @spec CLIENT-090
+    #[test]
+    fn registered_app_rejects_missing_or_non_https_destinations() {
+        let app = digital_fortress_session::SiteApp {
+            name: "Player".to_owned(),
+            scheme: "javascript:alert(1)".to_owned(),
+            store: "google".to_owned(),
+            store_id: "https://user@store.example/player".to_owned(),
+        };
+        let mut opened = false;
+        let error = open_registered_app(&app, |_| {
+            opened = true;
+            Ok(())
+        }).unwrap_err();
+        assert!(error.contains("no valid launch or installation destination"));
+        assert!(!opened);
+    }
+
+    // @spec CLIENT-090
+    #[test]
+    fn registered_app_checks_the_current_platform_store() {
+        #[cfg(target_os = "linux")]
+        assert!(platform_supports_store("linux") && !platform_supports_store("google"));
+        #[cfg(target_os = "windows")]
+        assert!(platform_supports_store("microsoft") && !platform_supports_store("google"));
+        #[cfg(target_os = "android")]
+        assert!(platform_supports_store("google") && !platform_supports_store("linux"));
+        #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "android")))]
+        assert!(!platform_supports_store("google"));
+    }
 
     // @spec CLIENT-021 CLIENT-036
     #[test]

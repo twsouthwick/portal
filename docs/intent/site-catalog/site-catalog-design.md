@@ -282,7 +282,7 @@ document is the machine-readable form of this contract.
 
 | Decision | Current approach | Alternatives considered | Rationale |
 |---|---|---|---|
-| Common metadata shape | Map all providers to `SiteInfo`. **[inferred]** | Provider-specific UI models. | UI consumes one model (`DigitalFortress.Web/Services/SiteInfo.cs`). |
+| Common metadata shape | Map all providers to `SiteInfo`. **[inferred]** | Provider-specific UI models. | UI consumes one model (`DigitalFortress.Core/SiteInfo.cs`). |
 | Duplicate resolution | Registration order, first match wins. **[inferred]** | Merge or reject duplicate IDs. | Implemented by `CompositeDigitalFortressProvider`; files are registered first (`DigitalFortress.Web/Program.cs:89`). Desired precedence is unconfirmed. |
 | File refresh | File manifest parsing is cached by the provider instance. **[inferred]** | Reload each request or watch for changes. | Current implementation caches its load task; README also directs operators to restart after file changes. |
 | Kubernetes reads | Query resources through the Kubernetes API and fetch referenced content. **[inferred]** | Watch/cache or a separate synchronization process. | This is the current provider contract; latency, caching, and refresh expectations are not specified. |
@@ -313,25 +313,26 @@ document is the machine-readable form of this contract.
 
 - HLD: `docs/high-level-design.md` — System Design
 - EARS: `docs/intent/site-catalog/site-catalog-specs.md`
-- Provider model and builder: `DigitalFortress.Web/Services/IDigitalFortressProvider.cs`,
-  `DigitalFortress.Web/Services/DigitalFortressDetails.cs`,
-  `DigitalFortress.Web/Services/SiteInfo.cs`,
-  `DigitalFortress.Web/Services/DigitalFortressProviderBuilder.cs`
+- Provider model and builder: `DigitalFortress.Core/IDigitalFortressProvider.cs`,
+  `DigitalFortress.Core/DigitalFortressDetails.cs`,
+  `DigitalFortress.Core/SiteInfo.cs`,
+  `DigitalFortress.Core/DigitalFortressProviderBuilder.cs`
 - File and ZIP sources: `DigitalFortress.Web/Services/FileDigitalFortressProvider.cs`,
   `DigitalFortress.Web/Services/FileDigitalFortressProviderExtensions.cs`,
   `DigitalFortress.Web/Services/ZipFileProvider.cs`,
   `DigitalFortress.Web/Services/SubdirectoryExtensions.cs`
-- Kubernetes source: `DigitalFortress.Web/Services/KubernetesDigitalFortressProvider.cs`,
-  `DigitalFortress.Web/Services/KubernetesDigitalFortressProviderExtensions.cs`
-- Site status: `DigitalFortress.Web/Services/ISiteStatusProvider.cs`,
-  `DigitalFortress.Web/Services/KubernetesSiteStatusProvider.cs`
+- Kubernetes source: `DigitalFortress.Kubernetes/KubernetesDigitalFortressProvider.cs`,
+  `DigitalFortress.Kubernetes/KubernetesDigitalFortressProviderExtensions.cs`
+- Site status: `DigitalFortress.Core/ISiteStatusProvider.cs`,
+  `DigitalFortress.Kubernetes/KubernetesSiteStatusProvider.cs`
 - Composition and content: `DigitalFortress.Web/Services/CompositeDigitalFortressProvider.cs`,
   `DigitalFortress.Web/Services/SiteDetailsExtensions.cs`
 - Client manifest: `DigitalFortress.Web/Services/ClientManifest.cs`,
   `DigitalFortress.Web.Tests/ClientManifestTests.cs`
 - Examples and tests: `DigitalFortress.Web/sites/`,
   `DigitalFortress.Web.Tests/CompositeDigitalFortressProviderTests.cs`,
-  `DigitalFortress.Web.Tests/KubernetesDigitalFortressProviderTests.cs`,
+  `DigitalFortress.Kubernetes.Tests/KubernetesDigitalFortressProviderTests.cs`,
   `DigitalFortress.Web.Tests/DigitalFortressProviderRegistrationTests.cs`,
+  `DigitalFortress.Kubernetes.Tests/KubernetesProviderRegistrationTests.cs`,
   `DigitalFortress.Web.Tests/SiteContentTests.cs`
 - Deployment schema: `chart/files/digitalfortresssites.digitalfortress.swick.app.yaml`

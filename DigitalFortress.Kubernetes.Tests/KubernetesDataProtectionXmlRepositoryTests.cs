@@ -9,10 +9,11 @@ using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using DigitalFortress.Web.Services;
+using DigitalFortress.Core;
+using DigitalFortress.Kubernetes;
 using Xunit;
 
-namespace DigitalFortress.Web.Tests;
+namespace DigitalFortress.Kubernetes.Tests;
 
 public sealed class KubernetesDataProtectionXmlRepositoryTests
 {
@@ -304,7 +305,7 @@ public sealed class KubernetesDataProtectionXmlRepositoryTests
         """{"apiVersion":"v1","kind":"Secret","metadata":{"name":"keyring","namespace":"apps","resourceVersion":"1"},"data":{}}""";
 
     private static KubernetesSecretStore CreateKubernetesStore(KubernetesSecretHandler handler) =>
-        new(new Kubernetes(new KubernetesClientConfiguration { Host = "http://localhost" }, handler), "apps", "keyring");
+        new(new k8s.Kubernetes(new KubernetesClientConfiguration { Host = "http://localhost" }, handler), "apps", "keyring");
 
     private static string StatusResponse(int code, string reason) =>
         $$"""{"apiVersion":"v1","kind":"Status","status":"Failure","reason":"{{reason}}","code":{{code}}}""";

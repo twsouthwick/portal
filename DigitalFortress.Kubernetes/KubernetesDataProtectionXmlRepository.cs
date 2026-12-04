@@ -7,8 +7,9 @@ using k8s.Models;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.Extensions.Options;
+using DigitalFortress.Core;
 
-namespace DigitalFortress.Web.Services;
+namespace DigitalFortress.Kubernetes;
 
 public interface IKubernetesSecretStore
 {

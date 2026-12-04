@@ -1,7 +1,7 @@
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Primitives;
 
-namespace DigitalFortress.Web.Services;
+namespace DigitalFortress.Core;
 
 public interface IDigitalFortressProvider
 {

@@ -1,7 +1,10 @@
 using k8s;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using DigitalFortress.Core;
 
-namespace DigitalFortress.Web.Services;
+namespace DigitalFortress.Kubernetes;
 
 public static class KubernetesDigitalFortressProviderExtensions
 {
@@ -21,7 +24,7 @@ public static class KubernetesDigitalFortressProviderExtensions
             var configuration = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KUBERNETES_SERVICE_HOST"))
                 ? KubernetesClientConfiguration.InClusterConfig()
                 : KubernetesClientConfiguration.BuildDefaultConfig();
-            return new Kubernetes(configuration);
+            return new k8s.Kubernetes(configuration);
         }));
         services.TryAddSingleton(provider => new KubernetesCatalogWatcher(
             provider.GetRequiredService<KubernetesCatalogSnapshotStore>(),

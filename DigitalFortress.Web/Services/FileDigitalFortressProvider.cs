@@ -6,12 +6,12 @@ namespace DigitalFortress.Web.Services;
 
 internal sealed partial class FileDigitalFortressProvider(IFileProvider files) : IDigitalFortressProvider
 {
-    private readonly Task<Services.DigitalFortressDetails> _task = CreateSite(files);
+    private readonly Task<Core.DigitalFortressDetails> _task = CreateSite(files);
 
-    public async ValueTask<Services.DigitalFortressDetails> GetSiteDetailsAsync(CancellationToken cancellationToken = default) => await _task;
+    public async ValueTask<Core.DigitalFortressDetails> GetSiteDetailsAsync(CancellationToken cancellationToken = default) => await _task;
 
     // @spec SITE-027 SITE-028
-    public static async Task<Services.DigitalFortressDetails> CreateSite(IFileProvider files)
+    public static async Task<Core.DigitalFortressDetails> CreateSite(IFileProvider files)
     {
         var details = await DigitalFortressDetails.Parse(files.GetFileInfo("manifest.json"));
         var subsites = await ParseAllSiteDetails(files).ToListAsync();

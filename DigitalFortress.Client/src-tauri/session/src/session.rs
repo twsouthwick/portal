@@ -12,7 +12,7 @@ use digital_fortress_onboarding::{OriginPolicy, DigitalFortressOrigin};
 
 use crate::cache::{CachedManifest, delete_cache, read_cache, write_cache};
 use crate::credentials::{Account, CacheKey, CredentialStore, StoredSession};
-use crate::manifest::{FetchFailure, FetchOutcome, Manifest, fetch_manifest};
+use crate::manifest::{FetchFailure, FetchOutcome, Manifest, SiteApp, fetch_manifest};
 use crate::metadata::{MetadataError, fetch_native_metadata};
 use crate::oidc::{OidcProvider, PendingSignIn, SignInError};
 
@@ -630,6 +630,56 @@ impl SessionManager {
         })
     }
 
+    /// Resolves an app only from an available site in the active authorized manifest.
+    /// @spec CLIENT-090
+    pub async fn registered_site_app(
+        &self,
+        origin: &DigitalFortressOrigin,
+        site_id: &str,
+        app_name: &str,
+        store: &str,
+        scheme: &str,
+        store_id: &str,
+    ) -> Option<SiteApp> {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        let active = state.active.as_ref()?;
+        if active.stored.account.origin != origin.as_str() {
+            return None;
+        }
+        let manifest = self.read(active)?;
+        let site = manifest.manifest.sites.iter().find(|site| site.id == site_id && site.is_available)?;
+        site.apps.iter().find(|app| {
+            app.name == app_name
+                && app.store.eq_ignore_ascii_case(store)
+                && app.scheme == scheme
+                && app.store_id == store_id
+        }).cloned()
+    }
+
+    /// Resolves an available HTTP site from the active authorized manifest.
+    /// @spec CLIENT-091
+    pub async fn http_site_url(&self, origin: &DigitalFortressOrigin, site_id: &str) -> Option<Url> {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        let active = state.active.as_ref()?;
+        if active.stored.account.origin != origin.as_str() {
+            return None;
+        }
+        let manifest = self.read(active)?;
+        let site = manifest
+            .manifest
+            .sites
+            .iter()
+            .find(|site| site.id == site_id && site.is_available)?;
+        let url = Url::parse(site.url.as_deref()?.trim()).ok()?;
+        (url.scheme() == "http"
+            && url.host().is_some()
+            && url.username().is_empty()
+            && url.password().is_none())
+        .then_some(url)
+    }
+
     /// Clears the account's cache and credentials.
     /// @spec CLIENT-021
     pub async fn sign_out(&self) -> Result<SessionView, SignInError> {
@@ -844,6 +894,73 @@ mod tests {
 
         let other_origin = DigitalFortressOrigin::parse("https://other.example.com", OriginPolicy::HttpsOnly).unwrap();
         assert!(manager.embedded_site(&other_origin, "media").await.is_none());
+    }
+
+    // @spec CLIENT-090 CLIENT-091
+    #[tokio::test]
+    async fn launch_destinations_are_resolved_only_from_available_active_manifest_sites() {
+        let idp = mock_idp().await;
+        let digital_fortress = digital_fortress(&idp, vec![]).await;
+        let mut manifest: serde_json::Value = serde_json::from_str(MANIFEST).unwrap();
+        manifest["sites"][0]["apps"] = serde_json::json!([{
+            "name": "Player",
+            "scheme": "player://open",
+            "store": "google",
+            "storeId": "https://store.example/player"
+        }]);
+        *digital_fortress.manifest.lock().unwrap() = manifest.to_string();
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = digital_fortress.server.origin();
+        sign_in(&manager, &origin).await;
+
+        assert_eq!(
+            manager.registered_site_app(&origin, "media", "Player", "google", "player://open", "https://store.example/player").await.unwrap(),
+            SiteApp {
+                name: "Player".to_owned(),
+                scheme: "player://open".to_owned(),
+                store: "google".to_owned(),
+                store_id: "https://store.example/player".to_owned(),
+            }
+        );
+        assert!(manager.registered_site_app(&origin, "media", "Other", "google", "player://open", "https://store.example/player").await.is_none());
+        assert!(manager.registered_site_app(&origin, "legacy", "Player", "google", "player://open", "https://store.example/player").await.is_none());
+        assert!(manager.registered_site_app(&origin, "media", "Player", "google", "player://open", "https://other.example/player").await.is_none());
+        let other_origin =
+            DigitalFortressOrigin::parse("https://other.example.com", OriginPolicy::HttpsOnly).unwrap();
+        assert!(manager.registered_site_app(&other_origin, "media", "Player", "google", "player://open", "https://store.example/player").await.is_none());
+
+        manifest["sites"][0]["isAvailable"] = serde_json::json!(false);
+        *digital_fortress.manifest.lock().unwrap() = manifest.to_string();
+        manager.refresh(&origin).await;
+        assert!(manager.registered_site_app(&origin, "media", "Player", "google", "player://open", "https://store.example/player").await.is_none());
+    }
+
+    // @spec CLIENT-091
+    #[tokio::test]
+    async fn browser_launch_resolves_only_valid_http_sites_from_active_manifest() {
+        let idp = mock_idp().await;
+        let digital_fortress = digital_fortress(&idp, vec![]).await;
+        let mut manifest: serde_json::Value = serde_json::from_str(MANIFEST).unwrap();
+        manifest["sites"][3]["url"] = serde_json::json!("http://user@credentialed.example");
+        *digital_fortress.manifest.lock().unwrap() = manifest.to_string();
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = digital_fortress.server.origin();
+        sign_in(&manager, &origin).await;
+
+        assert_eq!(manager.http_site_url(&origin, "legacy").await.unwrap().as_str(), "http://legacy.example.com/");
+        for site_id in ["media", "malformed", "credentialed", "unknown"] {
+            assert!(manager.http_site_url(&origin, site_id).await.is_none(), "{site_id}");
+        }
+        let other_origin =
+            DigitalFortressOrigin::parse("https://other.example.com", OriginPolicy::HttpsOnly).unwrap();
+        assert!(manager.http_site_url(&other_origin, "legacy").await.is_none());
+
+        manifest["sites"][1]["isAvailable"] = serde_json::json!(false);
+        *digital_fortress.manifest.lock().unwrap() = manifest.to_string();
+        manager.refresh(&origin).await;
+        assert!(manager.http_site_url(&origin, "legacy").await.is_none());
     }
 
     // @spec CLIENT-075 CLIENT-076
