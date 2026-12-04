@@ -40,6 +40,7 @@ async function framePage({ failure = null } = {}) {
           events.push(callback);
         } },
       },
+      addEventListener() {},
     },
     ResizeObserver: class {
       constructor(callback) { observers.push(callback); }

@@ -9,6 +9,7 @@ function report(cause) {
   error.hidden = false;
 }
 
+/** @spec CLIENT-087 CLIENT-088 */
 function showBreadcrumbs(segments) {
   const children = [];
   segments.forEach((segment, index) => {
@@ -51,7 +52,11 @@ async function resize() {
 
 async function start() {
   try {
-    await window.__TAURI__.event.listen('embedded-breadcrumbs', event => showBreadcrumbs(event.payload));
+    const unlisten = await window.__TAURI__.event.listen(
+      'embedded-breadcrumbs',
+      event => showBreadcrumbs(event.payload),
+    );
+    window.addEventListener('beforeunload', unlisten, { once: true });
     const info = await invoke('embedded_frame_info');
     $('site-name').textContent = info.siteName;
     showBreadcrumbs(info.breadcrumbs);

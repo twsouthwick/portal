@@ -91,6 +91,7 @@ object EmbeddedFrame {
         return callback
     }
 
+    // @spec CLIENT-087 CLIENT-088
     @JvmStatic
     fun updateBreadcrumbs(webView: WebView, url: String, siteUrl: String, issuerOrigin: String) {
         val frame = webView.parent?.parent as? DigitalFortressFrame ?: return

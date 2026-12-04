@@ -55,6 +55,7 @@ impl NavigationPolicy {
 }
 
 #[cfg(any(not(target_os = "android"), test))]
+// @spec CLIENT-087 CLIENT-088
 fn breadcrumb_segments(policy: &NavigationPolicy, url: &Url) -> Vec<String> {
     let Ok(origin) = web_origin(url.as_str()) else {
         return Vec::new();
@@ -80,7 +81,11 @@ fn breadcrumb_segments(policy: &NavigationPolicy, url: &Url) -> Vec<String> {
         })
         .collect();
     if segments.len() > 4 {
-        segments.splice(2..segments.len() - 1, ["…".to_owned()]);
+        let last = segments
+            .pop()
+            .expect("the path contains more than four segments");
+        segments.truncate(2);
+        segments.extend(["…".to_owned(), last]);
     }
     segments
 }
@@ -153,6 +158,7 @@ fn build_frame(
         WebviewUrl::External(site.site_url.clone()),
     )
     .on_navigation(move |url| navigation_allowed(&navigation_app, &navigation, url))
+    // @spec CLIENT-087 CLIENT-088
     .on_page_load(move |view, payload| {
         if view.label() != WINDOW_LABEL || payload.event() != PageLoadEvent::Finished {
             return;
@@ -249,46 +255,45 @@ mod frame_tests {
             ] {
                 assert!(!is_frame_url(&frontend, &Url::parse(candidate).unwrap()));
             }
-
-            // @spec CLIENT-087 CLIENT-088
-            #[test]
-            fn breadcrumbs_hide_provider_details_and_collapse_long_site_paths() {
-                let policy = NavigationPolicy::new(
-                    "https://media.example.com",
-                    "https://login.example.com/oidc",
-                )
-                .unwrap();
-                let provider = Url::parse("https://login.example.com/oidc/authorize?code=secret").unwrap();
-                assert_eq!(breadcrumb_segments(&policy, &provider), ["Sign in"]);
-
-                let long_path = Url::parse(
-                    "https://media.example.com/alpha/beta/gamma/delta/epsilon",
-                )
-                .unwrap();
-                assert_eq!(
-                    breadcrumb_segments(&policy, &long_path),
-                    ["alpha", "beta", "…", "epsilon"]
-                );
-                let private_query =
-                    Url::parse("https://media.example.com/path?token=secret#fragment").unwrap();
-                assert_eq!(breadcrumb_segments(&policy, &private_query), ["path"]);
-
-                let other_origin = Url::parse("https://other.example.com/private").unwrap();
-                assert!(breadcrumb_segments(&policy, &other_origin).is_empty());
-            }
-
-            // @spec CLIENT-088
-            #[test]
-            fn breadcrumbs_shorten_very_long_path_segments() {
-                let policy = NavigationPolicy::new(
-                    "https://media.example.com",
-                    "https://login.example.com",
-                )
-                .unwrap();
-                let url = Url::parse(&format!("https://media.example.com/{}", "a".repeat(45))).unwrap();
-                assert_eq!(breadcrumb_segments(&policy, &url), [format!("{}…", "a".repeat(39))]);
-            }
         }
+    }
+
+    // @spec CLIENT-087 CLIENT-088
+    #[test]
+    fn breadcrumbs_hide_provider_details_and_collapse_long_site_paths() {
+        let policy = NavigationPolicy::new(
+            "https://media.example.com",
+            "https://login.example.com/oidc",
+        )
+        .unwrap();
+        let provider = Url::parse("https://login.example.com/oidc/authorize?code=secret").unwrap();
+        assert_eq!(breadcrumb_segments(&policy, &provider), ["Sign in"]);
+
+        let long_path =
+            Url::parse("https://media.example.com/alpha/beta/gamma/delta/epsilon").unwrap();
+        assert_eq!(
+            breadcrumb_segments(&policy, &long_path),
+            ["alpha", "beta", "…", "epsilon"]
+        );
+        let private_query =
+            Url::parse("https://media.example.com/path?token=secret#fragment").unwrap();
+        assert_eq!(breadcrumb_segments(&policy, &private_query), ["path"]);
+
+        let other_origin = Url::parse("https://other.example.com/private").unwrap();
+        assert!(breadcrumb_segments(&policy, &other_origin).is_empty());
+    }
+
+    // @spec CLIENT-088
+    #[test]
+    fn breadcrumbs_shorten_very_long_path_segments() {
+        let policy =
+            NavigationPolicy::new("https://media.example.com", "https://login.example.com")
+                .unwrap();
+        let url = Url::parse(&format!("https://media.example.com/{}", "a".repeat(45))).unwrap();
+        assert_eq!(
+            breadcrumb_segments(&policy, &url),
+            [format!("{}…", "a".repeat(39))]
+        );
     }
 
     // @spec CLIENT-063 CLIENT-065
@@ -353,12 +358,20 @@ pub async fn embedded_frame_info(
 fn current_breadcrumbs(app: &AppHandle, embedded: &EmbeddedViewState) -> Vec<String> {
     #[cfg(not(target_os = "android"))]
     {
-        let policy = embedded.navigation.lock().ok().and_then(|state| state.clone());
-        let current_url = app.get_webview(WINDOW_LABEL).and_then(|site| site.url().ok());
+        let policy = embedded
+            .navigation
+            .lock()
+            .ok()
+            .and_then(|state| state.clone());
+        let current_url = app
+            .get_webview(WINDOW_LABEL)
+            .and_then(|site| site.url().ok());
         if let (Some(policy), Some(url)) = (policy, current_url) {
             return breadcrumb_segments(&policy, &url);
         }
     }
+    #[cfg(target_os = "android")]
+    let _ = (app, embedded);
     Vec::new()
 }
 
