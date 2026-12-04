@@ -29,6 +29,7 @@ const headerSignin = $('header-signin');
 const signoutButton = $('signout-button');
 const siteGroups = $('site-groups');
 const detailsPanel = $('site-details');
+const appChooser = $('app-chooser');
 const hideOfflineSwitch = $('hide-offline-apps');
 const settingsButton = $('settings-button');
 const settingsPanel = $('settings-panel');
@@ -176,6 +177,80 @@ async function openSiteInApp(siteId) {
   }
 }
 
+/** @spec CLIENT-087 CLIENT-088 CLIENT-089 */
+async function openRegisteredApp(site, app) {
+  try {
+    await invoke('launch_site_app', {
+      siteId: site.id, appName: app.name, store: app.store, scheme: app.scheme,
+    });
+  } catch (error) {
+    showBanner(String(error), { state: 'error' });
+  }
+}
+
+function closeAppChooser(returnFocus = true) {
+  appChooser.hidden = true;
+  appChooser.replaceChildren();
+  if (returnFocus) pendingLaunch?.focus();
+  pendingLaunch = null;
+}
+
+let pendingLaunch = null;
+
+function chooseApp(site, apps, trigger) {
+  pendingLaunch = trigger;
+  const choices = h('div', { class: 'app-chooser-options' },
+    apps.map(app => h('button', {
+      class: 'chip-button app-choice', type: 'button',
+      'aria-label': `Open ${app.name}`,
+      onclick: async () => {
+        const trigger = pendingLaunch;
+        closeAppChooser(false);
+        trigger?.focus();
+        await openRegisteredApp(site, app);
+      },
+    }, app.name)));
+  appChooser.replaceChildren(
+    h('div', { class: 'app-chooser-panel' },
+      h('h2', { id: 'app-chooser-title' }, `Choose an app for ${site.name}`),
+      choices,
+      h('button', { class: 'text-button app-chooser-cancel', type: 'button', onclick: () => closeAppChooser() }, 'Cancel')),
+  );
+  appChooser.hidden = false;
+  appChooser.querySelectorAll('.app-choice')[0]?.focus();
+}
+
+appChooser.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeAppChooser();
+  }
+});
+
+/** @spec CLIENT-087 CLIENT-088 CLIENT-089 */
+async function launchSite(siteId, trigger) {
+  const site = visibleSites().find(candidate => candidate.id === siteId);
+  if (!site || site.isAvailable === false) return;
+  const apps = appsFor(site.apps, platform).filter(app => app.launch || app.storeUrl);
+  if (apps.length > 1) {
+    chooseApp(site, apps, trigger);
+    return;
+  }
+  if (apps.length === 1) {
+    await openRegisteredApp(site, apps[0]);
+    return;
+  }
+  if (isHttpsUrl(site.url)) {
+    await openSiteInApp(site.id);
+    return;
+  }
+  if (isWebUrl(site.url)) {
+    await openExternal(site.url, 'web', site);
+    return;
+  }
+  showBanner('This site has no available launch destination.', { state: 'error' });
+}
+
 function resetHeader() {
   manifestName.textContent = 'Digital Fortress';
   manifestDescription.textContent = '';
@@ -267,13 +342,24 @@ function renderGrid() {
       h('button', { id: 'categories-back', class: 'back-button', type: 'button', onclick: hideCategory },
         h('i', { class: 'bi bi-arrow-left', 'aria-hidden': 'true' }), 'Back to categories'),
       h('h2', { class: 'group-title' }, selected.category),
-      h('ul', { class: 'site-grid', role: 'list' }, selected.sites.map(site => h('li', {},
-        h('button', { class: 'site-card', type: 'button', 'data-site-id': site.id, 'data-tone': tone, 'data-available': String(site.isAvailable !== false), onclick: event => showDetails(site.id, event.currentTarget) },
-          h('span', { class: 'site-icon' }, icon(site)),
-          h('span', { class: 'site-text' },
-            h('span', { class: 'site-name' }, site.name),
-            site.description ? h('span', { class: 'site-description' }, site.description) : null),
-          badgeList(site)))))),
+      h('ul', { class: 'site-grid', role: 'list' }, selected.sites.map(site => h('li', { class: 'site-entry' },
+        h('button', {
+          class: 'site-card', type: 'button', 'data-site-id': site.id, 'data-tone': tone,
+          'data-available': String(site.isAvailable !== false),
+          'aria-label': `Open ${site.name}`,
+          disabled: site.isAvailable === false,
+          onclick: event => launchSite(site.id, event.currentTarget),
+        },
+        h('span', { class: 'site-icon' }, icon(site)),
+        h('span', { class: 'site-text' },
+          h('span', { class: 'site-name' }, site.name),
+          site.description ? h('span', { class: 'site-description' }, site.description) : null),
+        badgeList(site)),
+        h('button', {
+          class: 'site-details-action', type: 'button', 'data-site-id': site.id,
+          'aria-label': `View details for ${site.name}`,
+          onclick: event => showDetails(site.id, event.currentTarget),
+        }, 'Details'))))),
   );
 }
 
@@ -386,7 +472,8 @@ function closeDetails() {
   openSiteId = null;
   detailsPanel.hidden = true;
   siteGroups.hidden = false;
-  const card = lastCard && siteGroups.querySelector(`[data-site-id="${CSS.escape(lastCard.dataset.siteId)}"]`);
+  const card = lastCard && siteGroups.querySelectorAll('.site-details-action')
+    .find(candidate => candidate.dataset.siteId === lastCard.dataset.siteId);
   card?.focus();
 }
 

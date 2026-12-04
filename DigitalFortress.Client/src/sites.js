@@ -77,6 +77,8 @@ export function appsFor(apps, platform) {
       const launchScheme = scheme(app.scheme);
       return {
         name: app.name,
+        store: String(app.store ?? '').toLowerCase(),
+        scheme: app.scheme,
         launch: launchScheme && !BLOCKED_LAUNCH_SCHEMES.includes(launchScheme) ? app.scheme : null,
         storeUrl: scheme(app.storeId) === 'https' && isWebUrl(app.storeId) ? app.storeId : null,
       };

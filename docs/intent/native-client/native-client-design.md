@@ -668,21 +668,16 @@ details action opens the existing details and usage guide, including for
 offline sites. Offline cards do not launch sites or app protocols.
 
 The host resolves the site and selected app against the current authorized
-manifest, checks availability, and validates destinations before opening them.
-It does not trust a launch or store URL supplied by the UI. Linux and Windows
-use their registered URI-handler associations; Android uses its package
-manager. These identify handlers, not necessarily a particular installed app.
-Detection is advisory: operating-system restrictions, including Android
-package visibility, can make a result inconclusive. An inconclusive lookup
-reports an error rather than claiming that an app is absent.
-
-When a handler is found, the host requests the system opener to launch the
-app URI. When the platform can determine that no handler exists, the host
-opens the app's validated HTTPS installation destination. Missing or invalid
-app and installation destinations, lookup failures, and opener failures are
-reported visibly and accessibly without silently opening a different app or
-website. A successful opener request does not guarantee that the target app
-has started.
+manifest, checks availability and the current platform, and validates
+destinations before opening them. It does not trust a launch or store URL
+supplied by the UI. The system opener delegates URI-handler resolution and
+launch to the platform: Windows and Linux use their registered URI handlers;
+Android resolves the URI through its intent system. Handler resolution is
+best-effort and does not prove that a particular app started. If the opener
+cannot open the app URI, the host opens the app's validated HTTPS installation
+destination. Missing or invalid app and installation destinations, or failure
+to open the installation destination, are reported visibly and accessibly
+without silently opening a different app or website.
 
 When no app matches the platform, an HTTPS website opens through the existing
 authorized, isolated embedded-site path. An HTTP website opens in the system
