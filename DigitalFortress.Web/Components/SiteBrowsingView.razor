@@ -5,10 +5,10 @@
         <SiteFrequencyView Sites="@Sites" />
         break;
     case var mode when UsesCategories(mode):
-        <SiteCategoryView Sites="@Sites" />
+        <SiteCategoryView Sites="@Sites" FocusOnRender="@focusNewLayout" />
         break;
     default:
-        <SiteGrid Category="Sites" Sites="@AlphabeticalSites" />
+        <SiteGrid Category="Sites" Sites="@AlphabeticalSites" FocusOnRender="@focusNewLayout" />
         break;
 }
 
@@ -24,6 +24,24 @@
     [CascadingParameter(Name = SiteSearchBar.CatalogSitesName)]
     public IEnumerable<SiteInfo>? CatalogSites { get; set; }
 
+    private BrowsingLayout? previousLayout;
+    private bool focusNewLayout;
+
+    protected override void OnParametersSet()
+    {
+        var layout = Mode == SiteViewMode.Frequency
+            ? BrowsingLayout.Frequency
+            : UsesCategories(Mode) ? BrowsingLayout.Categories : BrowsingLayout.AllSites;
+        focusNewLayout |= previousLayout is not null && previousLayout != layout;
+        previousLayout = layout;
+    }
+
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        focusNewLayout = false;
+        return Task.CompletedTask;
+    }
+
     private bool UsesCategories(SiteViewMode mode) => mode switch
     {
         SiteViewMode.Categories => true,
@@ -36,4 +54,11 @@
         .OrderBy(site => site.Name, StringComparer.CurrentCultureIgnoreCase)
         .ThenBy(site => site.Id, StringComparer.Ordinal)
         .ToArray();
+
+    private enum BrowsingLayout
+    {
+        Categories,
+        AllSites,
+        Frequency
+    }
 }

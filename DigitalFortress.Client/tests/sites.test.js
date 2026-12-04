@@ -1151,6 +1151,50 @@ it('keeps open details across layout changes and returns to the all-sites list w
   assert.equal(await page.platformBack(), false);
 });
 
+// @spec CLIENT-048 CLIENT-093 CLIENT-094
+it('keeps visible details when Automatic switches to categories and backs to the category chooser', async () => {
+  const initialSites = Array.from({ length: 8 }, (_, index) =>
+    site(`site-${index + 1}`, [index % 2 ? 'odd' : 'even']));
+  const page = await catalogPage({ sites: initialSites }, { browse: null });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.site-card')[0].click();
+  await page.emit('session-view', {
+    revision: 100,
+    status: 'upToDate',
+    manifest: { sites: [...initialSites, site('ninth', ['Other'])] },
+  });
+
+  assert.equal(page.elements['site-details'].hidden, false);
+  assert.match(page.elements['site-details'].textContent, /site-1/);
+  assert.equal(groups.querySelectorAll('.category-card').length, 3);
+  assert.equal(await page.platformBack(), true);
+  assert.equal(page.elements['site-details'].hidden, true);
+  assert.equal(page.activeElement.className, 'category-card');
+  assert.equal(await page.platformBack(), false);
+});
+
+// @spec CLIENT-048 CLIENT-093 CLIENT-094
+it('keeps details and focuses the Back control when Automatic switches to all sites', async () => {
+  const sites = Array.from({ length: 9 }, (_, index) =>
+    site(`site-${index + 1}`, [index % 2 ? 'odd' : 'even']));
+  const page = await catalogPage({ sites }, { browse: null });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  groups.querySelectorAll('.site-card')[0].click();
+
+  await page.emit('session-view', {
+    revision: 100,
+    status: 'upToDate',
+    manifest: { sites: sites.slice(0, 8) },
+  });
+
+  assert.equal(page.elements['site-details'].hidden, false);
+  assert.equal(page.activeElement.attributes.id, 'details-back');
+  assert.equal(groups.querySelectorAll('.category-card').length, 0);
+  assert.equal(await page.platformBack(), true);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), sites.slice(0, 8).map(item => item.id));
+});
+
 // @spec CLIENT-094
 it('keeps the Browse sites choice available for an empty catalog', async () => {
   const page = await catalogPage({ sites: [] }, { browse: null });

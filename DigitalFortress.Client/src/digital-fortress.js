@@ -236,7 +236,7 @@ function visibleSites() {
     (!site.isInternal || homeNetwork) && (!hideOffline || site.isAvailable !== false));
 }
 
-/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 CLIENT-076 CLIENT-077 CLIENT-093 */
+/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 CLIENT-076 CLIENT-077 CLIENT-093 CLIENT-094 */
 function renderGrid() {
   const manifest = view.manifest;
   const sites = visibleSites();
@@ -244,7 +244,9 @@ function renderGrid() {
   const categories = usesCategories(sites, browsePreference);
   const selected = categories ? groups.find(group => group.category === selectedCategory) : undefined;
   if (!selected) selectedCategory = null;
-  const openable = categories ? selected?.sites : sites;
+  const openable = categories
+    ? selected?.sites ?? (browsePreference === 'automatic' ? sites : undefined)
+    : sites;
   if (openSiteId !== null && !openable?.some(site => site.id === openSiteId)) openSiteId = null;
   if (!manifest) {
     siteGroups.replaceChildren(h('p', { class: 'empty-state' },
@@ -408,11 +410,15 @@ function closeDetails() {
   openSiteId = null;
   detailsPanel.hidden = true;
   siteGroups.hidden = false;
-  const card = lastCard && siteGroups.querySelector(`[data-site-id="${CSS.escape(lastCard.dataset.siteId)}"]`);
-  card?.focus();
+  const siteId = lastCard?.dataset.siteId;
+  const card = siteId && [
+    ...siteGroups.querySelectorAll('.site-details-action'),
+    ...siteGroups.querySelectorAll('.site-card'),
+  ].find(candidate => candidate.dataset.siteId === siteId);
+  (card ?? siteGroups.querySelectorAll('.category-card')[0])?.focus();
 }
 
-/** @spec CLIENT-036 CLIENT-048 CLIENT-086 */
+/** @spec CLIENT-036 CLIENT-048 CLIENT-086 CLIENT-094 */
 function render() {
   const showSignin = view.status === 'signedOut' || (!view.manifest && view.status === 'signInRequired');
   if (showSignin) settingsOpen = false;
@@ -438,8 +444,9 @@ function render() {
   if (!detailsOpen) detailsPanel.hidden = true;
   discardSteps((selectedCategory !== null ? 1 : 0) + (detailsOpen ? 1 : 0) + (settingsOpen ? 1 : 0));
   if (!settingsOpen && (previousSite !== openSiteId || previousCategory !== selectedCategory)) {
-    if (selectedCategory !== null) $('categories-back')?.focus();
-    else (siteGroups.querySelectorAll('.category-card')[0] ?? siteGroups.querySelectorAll('.site-card')[0])?.focus();
+    if (detailsOpen) $('details-back')?.focus();
+    else if (selectedCategory !== null) $('categories-back')?.focus();
+    else if (!siteGroups.hidden) (siteGroups.querySelectorAll('.category-card')[0] ?? siteGroups.querySelectorAll('.site-card')[0])?.focus();
   }
 }
 

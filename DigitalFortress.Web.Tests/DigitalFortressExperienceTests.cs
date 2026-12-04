@@ -280,6 +280,34 @@ public sealed class DigitalFortressExperienceTests
         });
     }
 
+    // @spec UX-022
+    [Fact]
+    public async Task Browsing_AutomaticLayoutChangesRestoreFocusToTheRenderedView()
+    {
+        var jsRuntime = new NoJavaScriptRuntime();
+        await using var provider = BrowsingServices(new PreferenceStorage(), jsRuntime);
+        await using var renderer = new CategoryRenderer(provider);
+        var sites = Enumerable.Range(1, 9)
+            .Select(i => new SiteInfo { Id = $"site{i}", Name = $"App {i}", Categories = ["Tools"] })
+            .ToArray();
+
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.ShowBrowsing(sites[..8], SiteViewMode.Automatic);
+            var before = jsRuntime.FocusCalls;
+
+            await renderer.ShowBrowsing(sites, SiteViewMode.Automatic);
+            Assert.True(renderer.HasCategoryButtons());
+            Assert.True(renderer.CurrentViewRequestsFocus());
+            Assert.Equal(before + 1, jsRuntime.FocusCalls);
+
+            before = jsRuntime.FocusCalls;
+            await renderer.ShowBrowsing(sites[..8], SiteViewMode.Automatic);
+            Assert.False(renderer.HasCategoryButtons());
+            Assert.Equal(before + 1, jsRuntime.FocusCalls);
+        });
+    }
+
     // @spec UX-023
     [Fact]
     public async Task Browsing_PreferenceSavesLayoutChoicesButNotMostUsed()
@@ -331,14 +359,14 @@ public sealed class DigitalFortressExperienceTests
         Assert.Null(current);
     }
 
-    private static ServiceProvider BrowsingServices(PreferenceStorage storage)
+    private static ServiceProvider BrowsingServices(PreferenceStorage storage, NoJavaScriptRuntime? jsRuntime = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddFluentUIComponents();
         services.AddClientBrowserSession();
         services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
-        services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
+        services.AddSingleton<IJSRuntime>(jsRuntime ?? new NoJavaScriptRuntime());
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         services.AddSingleton<ILocalStorageProvider>(storage);
         return services.BuildServiceProvider();
@@ -418,7 +446,8 @@ public sealed class DigitalFortressExperienceTests
             Assert.Matches("height:\\s*100%", card.Value);
         }
 
-        Assert.Contains("<h2>Tools</h2>", html);
+        Assert.Contains("<h2", html);
+        Assert.Contains("tabindex=\"-1\"", html);
         Assert.Contains("<h3>Short</h3>", html);
         Assert.Contains("<h3>Long</h3>", html);
         Assert.DoesNotContain("typo=\"Typography.", html);
@@ -533,10 +562,16 @@ public sealed class DigitalFortressExperienceTests
 
     private sealed class NoJavaScriptRuntime : IJSRuntime
     {
+        public int FocusCalls { get; private set; }
+
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
         {
-            if (identifier is "Blazor._internal.domWrapper.focus" or
-                "Microsoft.FluentUI.Blazor.Utilities.Attributes.observeAttributeChange" or
+            if (identifier == "Blazor._internal.domWrapper.focus")
+            {
+                FocusCalls++;
+                return ValueTask.FromResult(default(TValue)!);
+            }
+            if (identifier is "Microsoft.FluentUI.Blazor.Utilities.Attributes.observeAttributeChange" or
                 "Microsoft.FluentUI.Blazor.Components.TextInput.attachImmediateEvent" or
                 "Microsoft.FluentUI.Blazor.Components.Select.Initialize")
                 return ValueTask.FromResult(default(TValue)!);
@@ -640,6 +675,11 @@ public sealed class DigitalFortressExperienceTests
 
         public bool HasCategoryButtons() => Frames(rootId!.Value).Any(frame =>
             frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == "data-category");
+
+        public bool CurrentViewRequestsFocus() => Frames(rootId!.Value).Any(frame =>
+            frame.FrameType == RenderTreeFrameType.Component
+            && (frame.Component is SiteCategoryView { FocusOnRender: true }
+                || frame.Component is SiteGrid { FocusOnRender: true }));
 
         public string[] SiteNames() => Frames(rootId!.Value)
             .Where(frame => frame.FrameType == RenderTreeFrameType.Component && frame.Component is SiteCard)
