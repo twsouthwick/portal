@@ -5,46 +5,65 @@ import { runInNewContext } from 'node:vm';
 
 async function framePage({ failure = null } = {}) {
   const calls = [];
-  const nodes = Object.fromEntries(['site-name', 'frame-back', 'frame-close', 'frame-error', 'frame-header']
+  const nodes = Object.fromEntries(['site-name', 'breadcrumbs', 'frame-back', 'frame-close', 'frame-error', 'frame-header']
     .map(id => [id, {
-      textContent: '', hidden: true, disabled: false, listeners: {},
+      textContent: '', hidden: true, disabled: false, listeners: {}, children: [],
       addEventListener(event, handler) { this.listeners[event] = handler; },
       getBoundingClientRect() { return { bottom: 80 }; },
       async click() { await this.listeners.click(); },
     }]));
   const observers = [];
+  const intervals = [];
   const source = await readFile(new URL('../src/embedded-frame.js', import.meta.url), 'utf8');
   runInNewContext(source, {
-    document: { getElementById: id => nodes[id], documentElement: {} },
+    document: {
+      getElementById: id => nodes[id],
+      createElement: tagName => ({ tagName, textContent: '', className: '' }),
+      documentElement: {},
+    },
     window: {
       __TAURI__: { core: { invoke: async (command, args) => {
         calls.push({ command, args });
         if (command === failure) throw new Error('Navigation unavailable');
-        if (command === 'embedded_frame_info') return { siteName: '<Remote site>' };
+        if (command === 'embedded_frame_info') return {
+          siteName: '<Remote site>',
+          breadcrumbs: ['alpha', 'beta', '…', 'omega'],
+        };
+        if (command === 'embedded_breadcrumbs') return ['new', 'path'];
       } } },
     },
+    setInterval: callback => intervals.push(callback),
     ResizeObserver: class {
       constructor(callback) { observers.push(callback); }
       observe() {}
     },
   });
   await new Promise(resolve => setTimeout(resolve));
-  return { calls, nodes, observers };
+  return { calls, nodes, observers, intervals };
 }
 
 // @spec CLIENT-063 CLIENT-064 CLIENT-065
-it('shows the host-resolved name and sends Back and Return to Digital Fortress to distinct host actions', async () => {
+it('shows the host-resolved name and sends Back to the host history action', async () => {
   const page = await framePage();
   assert.equal(page.nodes['site-name'].textContent, '<Remote site>');
+  assert.deepEqual(page.nodes.breadcrumbs.children.map(node => node.textContent), ['alpha', 'beta', '…', 'omega']);
   await page.nodes['frame-back'].click();
-  await page.nodes['frame-close'].click();
   assert.deepEqual(page.calls.map(call => call.command), [
-    'embedded_frame_info', 'resize_embedded_site', 'embedded_site_back', 'close_embedded_site',
+    'embedded_frame_info', 'resize_embedded_site', 'embedded_site_back',
   ]);
   assert.ok(page.calls.every(call => call.command === 'resize_embedded_site' || call.args === undefined));
 });
 
-// @spec CLIENT-063
+// @spec CLIENT-087 CLIENT-088
+it('refreshes non-interactive breadcrumbs from the host without rendering markup', async () => {
+  const page = await framePage();
+  await page.intervals[0]();
+  assert.deepEqual(page.nodes.breadcrumbs.children.map(node => node.textContent), ['new', 'path']);
+  assert.ok(page.nodes.breadcrumbs.children.every(node => node.tagName === 'li'));
+  assert.ok(page.nodes.breadcrumbs.children.every(node => node.listeners.click === undefined));
+});
+
+// @spec CLIENT-063 CLIENT-088
 it('reserves the measured header height again when the frame is resized', async () => {
   const page = await framePage();
   await page.observers[0]();
@@ -54,13 +73,10 @@ it('reserves the measured header height again when the frame is resized', async 
 });
 
 // @spec CLIENT-066
-it('reports navigation errors and re-enables both controls for retry', async () => {
+it('reports navigation errors and re-enables Back for retry', async () => {
   const page = await framePage({ failure: 'embedded_site_back' });
   await page.nodes['frame-back'].click();
   assert.match(page.nodes['frame-error'].textContent, /Navigation unavailable/);
   assert.equal(page.nodes['frame-error'].hidden, false);
   assert.equal(page.nodes['frame-back'].disabled, false);
-  assert.equal(page.nodes['frame-close'].disabled, false);
-  await page.nodes['frame-close'].click();
-  assert.equal(page.calls.at(-1).command, 'close_embedded_site');
 });

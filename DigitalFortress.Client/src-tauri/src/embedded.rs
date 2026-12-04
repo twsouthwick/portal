@@ -203,6 +203,45 @@ mod frame_tests {
             ] {
                 assert!(!is_frame_url(&frontend, &Url::parse(candidate).unwrap()));
             }
+
+            // @spec CLIENT-087 CLIENT-088
+            #[test]
+            fn breadcrumbs_hide_provider_details_and_collapse_long_site_paths() {
+                let policy = NavigationPolicy::new(
+                    "https://media.example.com",
+                    "https://login.example.com/oidc",
+                )
+                .unwrap();
+                let provider = Url::parse("https://login.example.com/oidc/authorize?code=secret").unwrap();
+                assert_eq!(breadcrumb_segments(&policy, &provider), ["Sign in"]);
+
+                let long_path = Url::parse(
+                    "https://media.example.com/alpha/beta/gamma/delta/epsilon",
+                )
+                .unwrap();
+                assert_eq!(
+                    breadcrumb_segments(&policy, &long_path),
+                    ["alpha", "beta", "…", "epsilon"]
+                );
+                let private_query =
+                    Url::parse("https://media.example.com/path?token=secret#fragment").unwrap();
+                assert_eq!(breadcrumb_segments(&policy, &private_query), ["path"]);
+
+                let other_origin = Url::parse("https://other.example.com/private").unwrap();
+                assert!(breadcrumb_segments(&policy, &other_origin).is_empty());
+            }
+
+            // @spec CLIENT-088
+            #[test]
+            fn breadcrumbs_shorten_very_long_path_segments() {
+                let policy = NavigationPolicy::new(
+                    "https://media.example.com",
+                    "https://login.example.com",
+                )
+                .unwrap();
+                let url = Url::parse(&format!("https://media.example.com/{}", "a".repeat(45))).unwrap();
+                assert_eq!(breadcrumb_segments(&policy, &url), [format!("{}…", "a".repeat(39))]);
+            }
         }
     }
 

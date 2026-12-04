@@ -62,13 +62,16 @@ class EmbeddedFrameTest {
         assertFalse(digitalFortress.isFinishing)
     }
 
-    // @spec CLIENT-064 CLIENT-065
+    // @spec CLIENT-064 CLIENT-065 CLIENT-087 CLIENT-088
     @Test
-    fun buttonsGoBackOrReturnImmediatelyWithoutClearingCookies() {
+    fun backTraversesHistoryAndTheFrameShowsSanitizedBreadcrumbs() {
         val embedded = activity()
         val view = WebView(embedded)
         embedded.setContentView(view)
-        EmbeddedFrame.attach(embedded, view, "Media")
+        EmbeddedFrame.attach(
+            embedded, view, "Media",
+            "https://media.example.com", "https://login.example.com",
+        )
         shadowOf(view).pushEntryToHistory("https://media.example.com/first")
         shadowOf(view).pushEntryToHistory("https://media.example.com/second")
         val cookies = CookieManager.getInstance()
@@ -76,9 +79,12 @@ class EmbeddedFrameTest {
         button(view, "Back").performClick()
         assertEquals("https://media.example.com/first", view.url)
         assertFalse(embedded.isFinishing)
-        shadowOf(view).pushEntryToHistory("https://media.example.com/third")
-        button(view, "Return to Digital Fortress").performClick()
-        assertEquals("https://media.example.com/third", view.url)
+        EmbeddedFrame.updateBreadcrumbs(view, "https://media.example.com/one/two?token=secret#fragment")
+        val frame = view.parent.parent as LinearLayout
+        val breadcrumb = frame.findViewWithTag<TextView>("embedded-breadcrumbs")
+        assertEquals("one  ›  two", breadcrumb.text.toString())
+        assertNull(runCatching { button(view, "Return to Digital Fortress") }.getOrNull())
+        embedded.onBackPressedDispatcher.onBackPressed()
         assertTrue(embedded.isFinishing)
         assertEquals("session=retained", cookies.getCookie("https://media.example.com"))
     }
