@@ -246,6 +246,9 @@ function chooseApp(site, apps) {
   appChooser.replaceChildren(
     h('div', { class: 'app-chooser-panel' },
       h('h2', { id: 'app-chooser-title' }, `Choose an app for ${site.name}`),
+      apps.every(app => !app.launch && !app.storeUrl)
+        ? h('p', { role: 'status' }, 'No apps have a valid launch or installation destination.')
+        : null,
       h('div', { class: 'app-chooser-options' },
         apps.map(app => h('button', {
           class: 'chip-button app-choice', type: 'button',
