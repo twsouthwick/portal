@@ -29,6 +29,7 @@ const headerSignin = $('header-signin');
 const signoutButton = $('signout-button');
 const siteGroups = $('site-groups');
 const detailsPanel = $('site-details');
+const appChooser = $('app-chooser');
 const hideOfflineSwitch = $('hide-offline-apps');
 const settingsButton = $('settings-button');
 const settingsPanel = $('settings-panel');
@@ -53,6 +54,7 @@ let liveConnection = null;
 let hideOffline = false;
 let latestViewRevision = -1;
 let settingsOpen = false;
+let pendingSiteId = null;
 
 /** Records a navigation step so platform back (Android's WebView `goBack`) returns to it. */
 function pushStep(step) {
@@ -168,12 +170,149 @@ async function openExternal(url, kind, site) {
 
 /** @spec CLIENT-050 CLIENT-076 */
 async function openSiteInApp(siteId) {
-  if (!view.manifest?.sites.some(site => site.id === siteId && site.isAvailable !== false)) return;
+  if (!visibleSites().some(site => site.id === siteId && site.isAvailable !== false)) return;
   try {
     await invoke('open_site_in_app', { siteId });
   } catch (error) {
     showBanner(String(error), { state: 'error' });
   }
+}
+
+/** @spec CLIENT-091 */
+async function openSiteInBrowser(siteId) {
+  if (!visibleSites().some(site => site.id === siteId && site.isAvailable !== false)) return;
+  try {
+    await invoke('open_site_in_browser', { siteId });
+  } catch (error) {
+    showBanner(String(error), { state: 'error' });
+  }
+}
+
+/** @spec CLIENT-090 */
+async function openRegisteredApp(siteId, app) {
+  const site = visibleSites().find(candidate => candidate.id === siteId && candidate.isAvailable !== false);
+  const currentApp = site && appsFor(site.apps, platform)
+    .find(candidate => candidate.name === app.name && candidate.store === app.store
+      && candidate.scheme === app.scheme && candidate.storeId === app.storeId);
+  if (!site || !currentApp) {
+    showBanner('This app is no longer available in the catalog.', { state: 'error' });
+    return;
+  }
+  try {
+    await invoke('launch_site_app', {
+      siteId: site.id, appName: currentApp.name, store: currentApp.store,
+      scheme: currentApp.scheme, storeId: currentApp.storeId,
+    });
+  } catch (error) {
+    showBanner(String(error), { state: 'error' });
+  }
+}
+
+function restoreLaunchFocus(siteId) {
+  const controls = Array.from(siteGroups.querySelectorAll('.site-card'));
+  const launch = controls.find(candidate => candidate.dataset.siteId === siteId && !candidate.disabled);
+  if (launch) {
+    launch.focus();
+    return;
+  }
+  const details = Array.from(siteGroups.querySelectorAll('.site-details-action'))
+    .find(candidate => candidate.dataset.siteId === siteId && !candidate.disabled);
+  if (details) {
+    details.focus();
+    return;
+  }
+  const back = Array.from(siteGroups.querySelectorAll('.back-button')).find(candidate => !candidate.disabled);
+  if (back) {
+    back.focus();
+    return;
+  }
+  const category = Array.from(siteGroups.querySelectorAll('.category-card')).find(candidate => !candidate.disabled);
+  if (category) category.focus();
+  else siteGroups.focus();
+}
+
+function closeAppChooser({ returnFocus = true, discardHistory = true } = {}) {
+  const wasOpen = !appChooser.hidden;
+  const siteId = pendingSiteId;
+  appChooser.hidden = true;
+  appChooser.replaceChildren();
+  if (discardHistory && wasOpen) discardSteps(navDepth - 1);
+  pendingSiteId = null;
+  if (returnFocus) restoreLaunchFocus(siteId);
+}
+
+function chooseApp(site, apps) {
+  pendingSiteId = site.id;
+  appChooser.replaceChildren(
+    h('div', { class: 'app-chooser-panel' },
+      h('h2', { id: 'app-chooser-title' }, `Choose an app for ${site.name}`),
+      apps.every(app => !app.launch && !app.storeUrl)
+        ? h('p', { role: 'status' }, 'No apps have a valid launch or installation destination.')
+        : null,
+      h('div', { class: 'app-chooser-options' },
+        apps.map(app => h('button', {
+          class: 'chip-button app-choice', type: 'button',
+          'aria-label': `Open ${app.name}`,
+          disabled: !app.launch && !app.storeUrl,
+          onclick: async () => {
+            closeAppChooser();
+            await openRegisteredApp(site.id, app);
+          },
+        }, app.name))),
+      h('button', {
+        class: 'text-button app-chooser-cancel', type: 'button',
+        onclick: () => closeAppChooser(),
+      }, 'Cancel')),
+  );
+  appChooser.hidden = false;
+  pushStep('appChooser');
+  const choices = Array.from(appChooser.querySelectorAll('.app-choice'));
+  (choices.find(choice => !choice.disabled) ?? appChooser.querySelectorAll('.app-chooser-cancel')[0]).focus();
+}
+
+appChooser.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeAppChooser();
+    return;
+  }
+  if (event.key !== 'Tab') return;
+  const choices = Array.from(appChooser.querySelectorAll('.app-choice')).filter(choice => !choice.disabled);
+  const cancel = Array.from(appChooser.querySelectorAll('.app-chooser-cancel'));
+  const controls = [...choices, ...cancel];
+  if (!controls.length) return;
+  const current = controls.indexOf(document.activeElement);
+  if (event.shiftKey && current <= 0) {
+    event.preventDefault();
+    controls.at(-1).focus();
+  } else if (!event.shiftKey && current === controls.length - 1) {
+    event.preventDefault();
+    controls[0].focus();
+  }
+});
+
+/** @spec CLIENT-090 CLIENT-091 */
+async function launchSite(siteId) {
+  const site = visibleSites().find(candidate => candidate.id === siteId);
+  if (!site || site.isAvailable === false) return;
+  const apps = appsFor(site.apps, platform);
+  if (apps.length > 1) {
+    chooseApp(site, apps);
+    return;
+  }
+  if (apps.length === 1) {
+    await openRegisteredApp(site.id, apps[0]);
+    return;
+  }
+  if (isHttpsUrl(site.url)) {
+    await openSiteInApp(site.id);
+    return;
+  }
+  if (isWebUrl(site.url)) {
+    await openSiteInBrowser(site.id);
+    return;
+  }
+  showBanner('This site has no available launch destination.', { state: 'error' });
 }
 
 function resetHeader() {
@@ -228,8 +367,10 @@ function visibleSites() {
     (!site.isInternal || homeNetwork) && (!hideOffline || site.isAvailable !== false));
 }
 
-/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 CLIENT-076 CLIENT-077 */
+/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 CLIENT-076 CLIENT-077 CLIENT-092 */
 function renderGrid() {
+  const chooserFocusSiteId = appChooser.hidden ? null : pendingSiteId;
+  if (chooserFocusSiteId !== null) closeAppChooser({ returnFocus: false });
   const manifest = view.manifest;
   const sites = visibleSites();
   const groups = groupSites(sites);
@@ -241,10 +382,12 @@ function renderGrid() {
       view.status === 'refreshing' ? 'Loading your sites…'
         : view.status === 'unavailable' ? 'Your Digital Fortress is temporarily unavailable. Your sites will return when it recovers.'
           : "Your sites couldn't be loaded yet."));
+    if (chooserFocusSiteId !== null) restoreLaunchFocus(chooserFocusSiteId);
     return;
   }
   if (!sites.length) {
     siteGroups.replaceChildren(h('p', { class: 'empty-state' }, 'No sites are available to you yet.'));
+    if (chooserFocusSiteId !== null) restoreLaunchFocus(chooserFocusSiteId);
     return;
   }
   if (!selected) {
@@ -259,6 +402,7 @@ function renderGrid() {
               h('span', { class: 'site-name' }, category),
               h('span', { class: 'site-description' }, `${sites.length} ${sites.length === 1 ? 'site' : 'sites'}`)),
             h('i', { class: 'bi bi-chevron-right category-chevron', 'aria-hidden': 'true' })))))));
+    if (chooserFocusSiteId !== null) restoreLaunchFocus(chooserFocusSiteId);
     return;
   }
   const tone = categoryTone(groups.indexOf(selected));
@@ -267,14 +411,26 @@ function renderGrid() {
       h('button', { id: 'categories-back', class: 'back-button', type: 'button', onclick: hideCategory },
         h('i', { class: 'bi bi-arrow-left', 'aria-hidden': 'true' }), 'Back to categories'),
       h('h2', { class: 'group-title' }, selected.category),
-      h('ul', { class: 'site-grid', role: 'list' }, selected.sites.map(site => h('li', {},
-        h('button', { class: 'site-card', type: 'button', 'data-site-id': site.id, 'data-tone': tone, 'data-available': String(site.isAvailable !== false), onclick: event => showDetails(site.id, event.currentTarget) },
-          h('span', { class: 'site-icon' }, icon(site)),
-          h('span', { class: 'site-text' },
-            h('span', { class: 'site-name' }, site.name),
-            site.description ? h('span', { class: 'site-description' }, site.description) : null),
-          badgeList(site)))))),
+      h('ul', { class: 'site-grid', role: 'list' }, selected.sites.map(site => h('li', { class: 'site-entry' },
+        h('button', {
+          class: 'site-card', type: 'button', 'data-site-id': site.id, 'data-tone': tone,
+          'data-available': String(site.isAvailable !== false),
+          'aria-label': `Launch ${site.name}`,
+          disabled: site.isAvailable === false,
+          onclick: () => launchSite(site.id),
+        },
+        h('span', { class: 'site-icon' }, icon(site)),
+        h('span', { class: 'site-text' },
+          h('span', { class: 'site-name' }, site.name),
+          site.description ? h('span', { class: 'site-description' }, site.description) : null),
+        badgeList(site)),
+        h('button', {
+          class: 'site-details-action', type: 'button', 'data-site-id': site.id,
+          'aria-label': `View details for ${site.name}`,
+          onclick: event => showDetails(site.id, event.currentTarget),
+        }, 'Details'))))),
   );
+  if (chooserFocusSiteId !== null) restoreLaunchFocus(chooserFocusSiteId);
 }
 
 /** @spec CLIENT-048 CLIENT-049 */
@@ -350,7 +506,7 @@ function renderDetails() {
         h('ul', { class: 'app-list', role: 'list' }, apps.map(app => h('li', { class: 'app-row' },
           h('span', { class: 'app-name' }, app.name),
           h('span', { class: 'app-actions' },
-            app.launch ? h('button', { class: 'chip-button', type: 'button', disabled: site.isAvailable === false, onclick: () => openExternal(app.launch, 'app', site) }, 'Open') : null,
+            app.launch ? h('button', { class: 'chip-button', type: 'button', disabled: site.isAvailable === false, onclick: () => openRegisteredApp(site.id, app) }, 'Open') : null,
             app.storeUrl ? h('button', { class: 'chip-button', type: 'button', onclick: () => openExternal(app.storeUrl, 'web') }, 'Get app') : null))))) : null,
       site.usageInstructions ? h('section', { class: 'details-section' },
         h('h3', {}, 'How to use'),
@@ -386,14 +542,18 @@ function closeDetails() {
   openSiteId = null;
   detailsPanel.hidden = true;
   siteGroups.hidden = false;
-  const card = lastCard && siteGroups.querySelector(`[data-site-id="${CSS.escape(lastCard.dataset.siteId)}"]`);
+  const card = lastCard && Array.from(siteGroups.querySelectorAll('.site-details-action'))
+    .find(candidate => candidate.dataset.siteId === lastCard.dataset.siteId);
   card?.focus();
 }
 
 /** @spec CLIENT-036 CLIENT-048 CLIENT-086 */
 function render() {
   const showSignin = view.status === 'signedOut' || (!view.manifest && view.status === 'signInRequired');
-  if (showSignin) settingsOpen = false;
+  if (showSignin) {
+    settingsOpen = false;
+    if (!appChooser.hidden) closeAppChooser({ returnFocus: false });
+  }
   signinPanel.hidden = !showSignin;
   sitesPanel.hidden = showSignin || settingsOpen;
   settingsPanel.hidden = showSignin || !settingsOpen;
@@ -559,6 +719,10 @@ window.addEventListener('popstate', event => {
   }
   const state = event.state;
   navDepth = state?.depth ?? 0;
+  if (!appChooser.hidden) {
+    closeAppChooser({ discardHistory: false });
+    return;
+  }
   if (addressFromDigitalFortress && state?.step !== 'address') {
     if (!window.digitalFortressOnboarding.leave()) {
       pushStep('address');
@@ -577,7 +741,8 @@ document.addEventListener('visibilitychange', () => {
 });
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || digitalFortressView.hidden) return;
-  if (settingsOpen) hideSettings();
+  if (!appChooser.hidden) closeAppChooser();
+  else if (settingsOpen) hideSettings();
   else if (!detailsPanel.hidden) hideDetails();
 });
 
