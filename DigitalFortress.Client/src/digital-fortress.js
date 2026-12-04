@@ -2,7 +2,7 @@
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import { appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine } from './sites.js';
+import { allSites, appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from './sites.js';
 
 const invoke = window.__TAURI__?.core?.invoke;
 const $ = id => document.getElementById(id);
@@ -35,7 +35,14 @@ const settingsPanel = $('settings-panel');
 const settingsBack = $('settings-back');
 const settingsOrigin = $('settings-origin');
 const offlineFilterStatus = $('offline-filter-status');
+const browseSitesStatus = $('browse-sites-status');
+const browseSitesChoices = {
+  automatic: $('browse-sites-automatic'),
+  categories: $('browse-sites-categories'),
+  all: $('browse-sites-all'),
+};
 const HIDE_OFFLINE_KEY = 'hideOfflineApps';
+const BROWSE_SITES_KEY = 'browseSites';
 
 let platform = 'unknown';
 let view = null;
@@ -51,6 +58,7 @@ let networkTimer = null;
 let networkSequence = 0;
 let liveConnection = null;
 let hideOffline = false;
+let browsePreference = 'automatic';
 let latestViewRevision = -1;
 let settingsOpen = false;
 
@@ -228,14 +236,16 @@ function visibleSites() {
     (!site.isInternal || homeNetwork) && (!hideOffline || site.isAvailable !== false));
 }
 
-/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 CLIENT-076 CLIENT-077 */
+/** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 CLIENT-076 CLIENT-077 CLIENT-093 */
 function renderGrid() {
   const manifest = view.manifest;
   const sites = visibleSites();
   const groups = groupSites(sites);
-  const selected = groups.find(group => group.category === selectedCategory);
+  const categories = usesCategories(sites, browsePreference);
+  const selected = categories ? groups.find(group => group.category === selectedCategory) : undefined;
   if (!selected) selectedCategory = null;
-  if (openSiteId !== null && !selected?.sites.some(site => site.id === openSiteId)) openSiteId = null;
+  const openable = categories ? selected?.sites : sites;
+  if (openSiteId !== null && !openable?.some(site => site.id === openSiteId)) openSiteId = null;
   if (!manifest) {
     siteGroups.replaceChildren(h('p', { class: 'empty-state' },
       view.status === 'refreshing' ? 'Loading your sites…'
@@ -245,6 +255,13 @@ function renderGrid() {
   }
   if (!sites.length) {
     siteGroups.replaceChildren(h('p', { class: 'empty-state' }, 'No sites are available to you yet.'));
+    return;
+  }
+  if (!categories) {
+    siteGroups.replaceChildren(
+      h('section', { class: 'site-group' },
+        h('h2', { class: 'group-title' }, 'Sites'),
+        h('ul', { class: 'site-grid', role: 'list' }, allSites(sites).map(({ site, tone }) => h('li', {}, siteCard(site, tone))))));
     return;
   }
   if (!selected) {
@@ -267,14 +284,17 @@ function renderGrid() {
       h('button', { id: 'categories-back', class: 'back-button', type: 'button', onclick: hideCategory },
         h('i', { class: 'bi bi-arrow-left', 'aria-hidden': 'true' }), 'Back to categories'),
       h('h2', { class: 'group-title' }, selected.category),
-      h('ul', { class: 'site-grid', role: 'list' }, selected.sites.map(site => h('li', {},
-        h('button', { class: 'site-card', type: 'button', 'data-site-id': site.id, 'data-tone': tone, 'data-available': String(site.isAvailable !== false), onclick: event => showDetails(site.id, event.currentTarget) },
-          h('span', { class: 'site-icon' }, icon(site)),
-          h('span', { class: 'site-text' },
-            h('span', { class: 'site-name' }, site.name),
-            site.description ? h('span', { class: 'site-description' }, site.description) : null),
-          badgeList(site)))))),
+      h('ul', { class: 'site-grid', role: 'list' }, selected.sites.map(site => h('li', {}, siteCard(site, tone))))),
   );
+}
+
+function siteCard(site, tone) {
+  return h('button', { class: 'site-card', type: 'button', 'data-site-id': site.id, 'data-tone': tone, 'data-available': String(site.isAvailable !== false), onclick: event => showDetails(site.id, event.currentTarget) },
+    h('span', { class: 'site-icon' }, icon(site)),
+    h('span', { class: 'site-text' },
+      h('span', { class: 'site-name' }, site.name),
+      site.description ? h('span', { class: 'site-description' }, site.description) : null),
+    badgeList(site));
 }
 
 /** @spec CLIENT-048 CLIENT-049 */
@@ -361,7 +381,9 @@ function renderDetails() {
 }
 
 function detailsTone() {
-  const groups = groupSites(visibleSites());
+  const sites = visibleSites();
+  if (!usesCategories(sites, browsePreference)) return allSites(sites).find(({ site }) => site.id === openSiteId)?.tone ?? null;
+  const groups = groupSites(sites);
   const index = groups.findIndex(group => group.category === selectedCategory);
   return index < 0 ? null : categoryTone(index);
 }
@@ -417,7 +439,7 @@ function render() {
   discardSteps((selectedCategory !== null ? 1 : 0) + (detailsOpen ? 1 : 0) + (settingsOpen ? 1 : 0));
   if (!settingsOpen && (previousSite !== openSiteId || previousCategory !== selectedCategory)) {
     if (selectedCategory !== null) $('categories-back')?.focus();
-    else siteGroups.querySelectorAll('.category-card')[0]?.focus();
+    else (siteGroups.querySelectorAll('.category-card')[0] ?? siteGroups.querySelectorAll('.site-card')[0])?.focus();
   }
 }
 
@@ -531,6 +553,30 @@ try {
   offlineFilterStatus.hidden = false;
 }
 hideOfflineSwitch.checked = hideOffline;
+/** @spec CLIENT-094 */
+for (const [preference, choice] of Object.entries(browseSitesChoices)) {
+  choice.addEventListener('change', () => {
+    if (!choice.checked) return;
+    browsePreference = preference;
+    try {
+      window.localStorage.setItem(BROWSE_SITES_KEY, preference);
+      browseSitesStatus.hidden = true;
+    } catch (error) {
+      browseSitesStatus.textContent = `Could not remember Browse sites: ${String(error)}`;
+      browseSitesStatus.hidden = false;
+    }
+    if (view) render();
+  });
+}
+try {
+  const saved = window.localStorage.getItem(BROWSE_SITES_KEY);
+  if (saved !== null && !Object.hasOwn(browseSitesChoices, saved)) throw new Error('Invalid Browse sites preference.');
+  browsePreference = saved ?? 'automatic';
+} catch (error) {
+  browseSitesStatus.textContent = `Could not restore Browse sites: ${String(error)}`;
+  browseSitesStatus.hidden = false;
+}
+for (const [preference, choice] of Object.entries(browseSitesChoices)) choice.checked = preference === browsePreference;
 signoutButton.addEventListener('click', signOut);
 changeAddress.addEventListener('click', () => {
   if (signingIn) return;
@@ -567,8 +613,10 @@ window.addEventListener('popstate', event => {
     closeAddress();
   }
   if (settingsOpen && state?.step !== 'settings') closeSettings();
-  if (openSiteId !== null && (state?.siteId ?? null) === null) closeDetails();
-  if (selectedCategory !== null && (state?.category ?? null) === null) closeCategory();
+  // Close steps above the restored depth; entry fields can be stale after a layout change discards a category step.
+  let open = (selectedCategory !== null ? 1 : 0) + (openSiteId !== null ? 1 : 0);
+  if (openSiteId !== null && open > navDepth) { closeDetails(); open--; }
+  if (selectedCategory !== null && open > navDepth) closeCategory();
 });
 
 window.addEventListener('focus', checkHomeNetwork);

@@ -21,9 +21,13 @@
     </div>
 </div>
 
-@ChildContent?.Invoke(FilteredSites)
+@* @spec UX-022 *@
+<CascadingValue Name="@CatalogSitesName" Value="@CatalogSites">
+    @ChildContent?.Invoke(FilteredSites)
+</CascadingValue>
 
 @code {
+    public const string CatalogSitesName = "CatalogSites";
     private string searchQuery = string.Empty;
     private const string HideOfflineStorageKey = "hideOfflineApps";
     private bool hideOffline;
@@ -59,11 +63,13 @@
     [Parameter]
     public string Placeholder { get; set; } = "Search sites by name, description, or category...";
 
+    private IEnumerable<SiteInfo> CatalogSites => hideOffline ? Sites.Where(site => site.IsAvailable).ToArray() : Sites;
+
     private IEnumerable<SiteInfo> FilteredSites
     {
         get
         {
-            var sites = hideOffline ? Sites.Where(site => site.IsAvailable) : Sites;
+            var sites = CatalogSites;
 
             if (string.IsNullOrWhiteSpace(searchQuery))
                 return sites;

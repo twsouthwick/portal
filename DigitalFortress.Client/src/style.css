@@ -451,6 +451,54 @@ button:focus-visible {
   }
 }
 
+/* @spec CLIENT-094 */
+.browse-sites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--text);
+  font-size: .84rem;
+  font-weight: 650;
+}
+
+.browse-sites legend {
+  width: 100%;
+  margin-bottom: .35rem;
+  padding: 0;
+}
+
+.browse-sites label {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.browse-sites input {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.browse-sites input:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.browse-sites-status {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: .8rem;
+}
+
 /* @spec CLIENT-076 */
 .site-card[data-available="false"] {
   background: var(--surface-2);

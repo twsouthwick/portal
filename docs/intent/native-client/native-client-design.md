@@ -215,7 +215,8 @@ offers a labeled gear (`bi-gear`) Settings button; onboarding, bootstrap, and
 sign-in screens do not show it. Settings replaces the catalog content below
 the header and contains, in order: a Back action; the connected Digital
 Fortress address; the refresh status with a Refresh button; the Hide offline
-apps switch; Sign out; and the native app version labeled `App:` (the Tauri
+apps switch; the Browse sites choice (see Adaptive category browsing); Sign
+out; and the native app version labeled `App:` (the Tauri
 package version through a host command, MinVer in release builds per
 CLIENT-007, `0.1.0` locally) and the website version labeled `Website:`,
 omitted when unavailable.
@@ -624,6 +625,24 @@ actions consume the same entries, and when refresh, sign-out, or saving a new
 address invalidates a step, the client discards its now-stale entries so a
 later platform Back does not land on a missing view.
 
+**[owner-approved 2026-12-04; issue #136]** Adaptive category browsing.
+Settings offers a labeled, keyboard-operable Browse sites radio group after
+Hide offline apps. Its choices are Automatic, Categories, and All sites. The
+choice is stored in WebView-local storage. Automatic applies when no valid
+preference is saved. Storage errors are reported visibly, like Hide offline
+apps. Automatic counts distinct visible sites after internal-network and Hide
+offline apps filtering. It shows categories only when more than eight sites
+remain; otherwise it shows all sites. Categories and All sites force their
+layouts. The flat view shows each visible site once, ordered alphabetically by
+name, as cards under a `Sites` heading. Each card uses the color of its first
+category (or `Other`) as it would appear in the category view. Details opened from the flat view return to it. Platform
+Back follows the same path; there is no category step. When visibility or the
+preference changes the layout, an open site stays open if it remains visible.
+Its Back destination becomes the new layout's list. Any category selection
+and its history entry are discarded when the flat view is shown. When
+switching to categories, an open site returns to the category chooser.
+Settings and the choice remain available for an empty catalog.
+
 Each site card shows the site's icon, name, description, and
 `Private` and `Internal` badges. Badges do not grant access. A private-site
 toggle remains planned; the home-network behavior below changes
@@ -796,6 +815,7 @@ cookies. Linux and Windows retain their existing child-webview frame.
 | Sign-in redirect | Fixed `http://127.0.0.1:49152/oidc-callback` on desktop; `digital-fortress:/oidc-callback` custom scheme on Android. **[owner-selected 2026-11-28; desktop path updated 2026-11-28]** | Ephemeral loopback port; verified HTTPS app link; loopback on Android. | Matches the Authelia registration; app links need a build-time domain that self-hosted Digital Fortresses cannot share. |
 | Cache protection | XChaCha20-Poly1305 file encrypted with a per-account key held in the platform credential store. **[owner-selected 2026-11-28]** | Owner-only file permissions. | Uses the credential store's protection on every target and makes sign-out cryptographically discard the cache. |
 | Site list presentation | Category-grouped card grid with Private/Internal badges and a details view rendering sanitized Markdown and current-platform apps. **[owner-selected 2026-11-28]** | Flat grid with filters; compact list; direct launch; hiding private sites. | Mirrors the web digital fortress's catalog while keeping launch decisions explicit. |
+| Category browsing | Browse sites on Settings offers Automatic, Categories, and All sites. Automatic uses categories only for more than eight visible sites. The choice is remembered per device. **[owner-selected 2026-12-04]** | Always category-first; a header control. | Small catalogs open sites directly. Settings keeps the header compact. |
 | Embedded site session | Separate remote webview; its own Authelia login and cookie session; only the current site and configured issuer origins may navigate; no Digital Fortress tokens or Tauri IPC. **[owner-approved 2026-11-29]** | Copying the system-browser cookie; injecting the Digital Fortress API token; opening all sites without navigation controls. | Browser cookie stores are not shared; the API token is audience-bound to Digital Fortress; per-site origin limits and no IPC keep remote content outside the native command boundary. |
 | Home-network presentation | **[owner-approved; issue #53]** Hide internal sites unless an assigned local interface matches the configured or default CIDRs. | Disable internal sites; check only the Digital Fortress route. | Uses the digital fortress's visibility hint without treating a private address as proof of trust. |
 | Manual Digital Fortress URL check | Rust host optionally resolves an externally supplied well-known document, then probes `/api/manifest` without credentials or redirects; the confirmed origin is saved untrusted. **[issues #15 and #16]** | Probe from the WebView; follow redirects; save on entry. | Keeps the network policy out of the WebView CSP, avoids leaking requests to redirect targets, and preserves confirmation and no-trust criteria. |

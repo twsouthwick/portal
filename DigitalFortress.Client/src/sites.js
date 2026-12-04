@@ -26,6 +26,26 @@ export function categoryTone(index) {
   return String((index % TONES) + 1);
 }
 
+const FLAT_SITE_LIMIT = 8;
+
+/** Whether category browsing is the effective layout for the visible sites. @spec CLIENT-093 */
+export function usesCategories(sites, preference) {
+  if (preference === 'categories') return true;
+  if (preference === 'all') return false;
+  return new Set(sites.map(site => site.id)).size > FLAT_SITE_LIMIT;
+}
+
+/** Each site once, alphabetically, with its first category's tone. @spec CLIENT-093 */
+export function allSites(sites) {
+  const tones = new Map(groupSites(sites).map(({ category }, index) => [category, categoryTone(index)]));
+  const first = new Map();
+  for (const site of sites) if (!first.has(site.id)) first.set(site.id, site);
+  return [...first.values()]
+    .sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? ''), undefined, { sensitivity: 'base' })
+      || String(a.id).localeCompare(String(b.id)))
+    .map(site => ({ site, tone: tones.get(site.categories?.length ? site.categories[0] : OTHER) }));
+}
+
 /** @spec CLIENT-042 */
 export function iconClass(icon) {
   const token = String(icon ?? '').split(/\s+/).find(part => part.startsWith('bi-'));

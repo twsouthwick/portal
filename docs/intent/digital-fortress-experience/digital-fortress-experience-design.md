@@ -29,8 +29,33 @@ the catalog and counts; a category removed by filtering returns navigation to
 the category chooser. Keyboard focus follows navigation and returns to the
 activating category. Existing card launch and usage-modal behavior is unchanged.
 
-Categories is the initial view, regardless of a previously saved view mode.
-The existing Most Used view remains available as an explicit user choice.
+The 2026-12-04 adaptive browsing decision below supersedes the fixed
+Categories initial view.
+
+### Adaptive category browsing (owner-approved 2026-12-04; issue #136)
+
+Small catalogs open sites directly; larger catalogs keep category browsing.
+The header's single View by list offers Automatic, Categories, All sites, and
+Most Used. Automatic, Categories, and All sites are the browsing preference.
+The preference is stored in browser-local storage. Automatic applies when no
+valid preference is saved. Most Used remains a per-visit choice and is not
+remembered; each visit starts from the saved browsing preference.
+
+Automatic counts distinct visible sites after role, private-browser, and
+Hide offline apps filtering, but before text search. The web shows internal
+sites disabled instead of hiding them, so they count. Automatic shows category
+browsing when more than eight sites remain. Otherwise it shows all sites.
+Search does not switch the layout. Categories always uses category browsing.
+All sites always shows the flat view.
+
+The flat view shows each visible site once, ordered alphabetically by name,
+under a `Sites` heading. Its cards have the same launch and usage actions.
+When the effective layout changes from category browsing to the flat view, the
+category selection is discarded. Focus moves to the View by control, or stays
+there if it started the change. When the layout changes to category browsing,
+the category chooser is shown. Search, membership, and the remaining category
+selection rules are unchanged. The View by list remains available when the
+catalog is empty.
 
 ### Owner-approved layout restoration
 
@@ -156,6 +181,7 @@ catalog.
 | Browser boundary | Components consume `IClientBrowserSession`; TypeScript is bundled separately. **[inferred]** | Direct JS calls from each component. | Existing interface isolates JS interop (`DigitalFortress.Web/Browser/`). |
 | Version display | Footer in every layout with MinVer SemVer, build metadata removed. **[owner-selected 2026-11-28]** | Signed-in layout only; SemVer plus commit SHA. | Owner chose SemVer only, shown on both main and signed-out pages. |
 | Brand icons | Reuse the client's concentric-walls SVG for the favicon, header mark, apple-touch icon, and a `display: browser` web manifest. **[owner-selected 2026-11-30]** | Keep the existing favicon; a separate web mark; a standalone PWA. | The owner wants one abstract mark across the client and web service. `display: browser` adds home-screen icons without changing how launches behave. |
+| Category browsing | View by offers Automatic, Categories, All sites, and Most Used. Automatic uses categories only for more than eight visible sites. Only the first three choices are remembered in browser-local storage. **[owner-selected 2026-12-04]** | A separate toolbar control; also remembering Most Used; always starting in Categories. | Small catalogs no longer need an extra step. A single control keeps the header compact and preserves the Most Used choice. |
 | Private/internal visibility | Filter or disable in the UI based on browser state. **[inferred]** | Enforce only on the server or expose all sites. | Observed in `SiteProvider.razor` and `SiteCard.razor`; security implications remain open. |
 
 ## Open Questions & Future Decisions

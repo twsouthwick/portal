@@ -1,4 +1,4 @@
-// @spec CLIENT-077 CLIENT-085 CLIENT-086
+// @spec CLIENT-077 CLIENT-085 CLIENT-086 CLIENT-094
 export function verifyHeaderLayout() {
   const shell = document.querySelector('.app-shell');
   const header = document.querySelector('.app-header');
@@ -14,6 +14,7 @@ export function verifyHeaderLayout() {
   const origin = document.getElementById('settings-origin');
   const status = document.getElementById('refresh-status');
   const offline = document.getElementById('hide-offline-apps');
+  const browse = ['automatic', 'categories', 'all'].map(id => document.getElementById(`browse-sites-${id}`));
   const original = {
     width: shell.style.width,
     height: shell.style.height,
@@ -69,6 +70,12 @@ export function verifyHeaderLayout() {
       const switchBounds = offline.getBoundingClientRect();
       const visible = content.getBoundingClientRect();
       check(switchBounds.top >= visible.top - 1 && switchBounds.bottom <= visible.bottom + 1, 'offline switch is unreachable');
+      for (const choice of browse) {
+        choice.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        const choiceBounds = choice.getBoundingClientRect();
+        check(choiceBounds.top >= visible.top - 1 && choiceBounds.bottom <= visible.bottom + 1
+          && choiceBounds.right <= visible.right + 1, `${choice.id} is unreachable`);
+      }
     }
   } finally {
     shell.style.width = original.width;
