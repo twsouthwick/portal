@@ -55,8 +55,8 @@ aggregate check always run.
 ```mermaid
 flowchart LR
   SD[DigitalFortress.ServiceDefaults] --> W[DigitalFortress.Web .NET + npm frontend]
-  C[DigitalFortress.Core] --> K[DigitalFortress.Kubernetes]
-  C --> W
+  CORE[DigitalFortress.Core] --> K[DigitalFortress.Kubernetes]
+  CORE --> W
   K --> W
   W --> T[DigitalFortress.Web.Tests]
   K --> KT[DigitalFortress.Kubernetes.Tests]
