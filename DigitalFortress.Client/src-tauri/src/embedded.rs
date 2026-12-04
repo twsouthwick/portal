@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager, State};
 #[cfg(not(target_os = "android"))]
 use tauri::{
     Emitter, WebviewUrl,
-    webview::{NewWindowResponse, WebviewWindow, WebviewWindowBuilder},
+    webview::{NewWindowResponse, PageLoadEvent, WebviewWindow, WebviewWindowBuilder},
 };
 #[cfg(not(target_os = "android"))]
 use tauri_plugin_opener::OpenerExt;
@@ -52,6 +52,42 @@ impl NavigationPolicy {
         web_origin(url.as_str())
             .is_ok_and(|origin| origin == self.site_origin || origin == self.issuer_origin)
     }
+}
+
+#[cfg(any(not(target_os = "android"), test))]
+// @spec CLIENT-087 CLIENT-088
+fn breadcrumb_segments(policy: &NavigationPolicy, url: &Url) -> Vec<String> {
+    let Ok(origin) = web_origin(url.as_str()) else {
+        return Vec::new();
+    };
+    if origin == policy.issuer_origin && origin != policy.site_origin {
+        return vec!["Sign in".to_owned()];
+    }
+    if origin != policy.site_origin {
+        return Vec::new();
+    }
+
+    let mut segments: Vec<String> = url
+        .path_segments()
+        .into_iter()
+        .flatten()
+        .filter(|segment| !segment.is_empty())
+        .map(|segment| {
+            if segment.chars().count() > 40 {
+                format!("{}…", segment.chars().take(39).collect::<String>())
+            } else {
+                segment.to_owned()
+            }
+        })
+        .collect();
+    if segments.len() > 4 {
+        let last = segments
+            .pop()
+            .expect("the path contains more than four segments");
+        segments.truncate(2);
+        segments.extend(["…".to_owned(), last]);
+    }
+    segments
 }
 
 fn embedded_origins(site_url: &str, issuer_url: &str) -> Result<(String, String), String> {
@@ -115,11 +151,27 @@ fn build_frame(
     .map_err(|error| format!("Could not create the Digital Fortress frame: {error}"))?;
     let navigation_app = app.clone();
     let new_window_app = app.clone();
+    let breadcrumb_app = app.clone();
+    let breadcrumb_navigation = navigation.clone();
     let builder = tauri::webview::WebviewBuilder::new(
         WINDOW_LABEL,
         WebviewUrl::External(site.site_url.clone()),
     )
     .on_navigation(move |url| navigation_allowed(&navigation_app, &navigation, url))
+    // @spec CLIENT-087 CLIENT-088
+    .on_page_load(move |view, payload| {
+        if view.label() != WINDOW_LABEL || payload.event() != PageLoadEvent::Finished {
+            return;
+        }
+        let Ok(state) = breadcrumb_navigation.lock() else {
+            return;
+        };
+        let Some(policy) = state.as_ref() else {
+            return;
+        };
+        let segments = breadcrumb_segments(policy, payload.url());
+        let _ = breadcrumb_app.emit_to(FRAME_LABEL, "embedded-breadcrumbs", segments);
+    })
     .on_new_window(move |url, _| {
         open_external(&new_window_app, &url);
         NewWindowResponse::Deny
@@ -206,6 +258,44 @@ mod frame_tests {
         }
     }
 
+    // @spec CLIENT-087 CLIENT-088
+    #[test]
+    fn breadcrumbs_hide_provider_details_and_collapse_long_site_paths() {
+        let policy = NavigationPolicy::new(
+            "https://media.example.com",
+            "https://login.example.com/oidc",
+        )
+        .unwrap();
+        let provider = Url::parse("https://login.example.com/oidc/authorize?code=secret").unwrap();
+        assert_eq!(breadcrumb_segments(&policy, &provider), ["Sign in"]);
+
+        let long_path =
+            Url::parse("https://media.example.com/alpha/beta/gamma/delta/epsilon").unwrap();
+        assert_eq!(
+            breadcrumb_segments(&policy, &long_path),
+            ["alpha", "beta", "…", "epsilon"]
+        );
+        let private_query =
+            Url::parse("https://media.example.com/path?token=secret#fragment").unwrap();
+        assert_eq!(breadcrumb_segments(&policy, &private_query), ["path"]);
+
+        let other_origin = Url::parse("https://other.example.com/private").unwrap();
+        assert!(breadcrumb_segments(&policy, &other_origin).is_empty());
+    }
+
+    // @spec CLIENT-088
+    #[test]
+    fn breadcrumbs_shorten_very_long_path_segments() {
+        let policy =
+            NavigationPolicy::new("https://media.example.com", "https://login.example.com")
+                .unwrap();
+        let url = Url::parse(&format!("https://media.example.com/{}", "a".repeat(45))).unwrap();
+        assert_eq!(
+            breadcrumb_segments(&policy, &url),
+            [format!("{}…", "a".repeat(39))]
+        );
+    }
+
     // @spec CLIENT-063 CLIENT-065
     #[test]
     fn frame_navigation_rejects_remote_content_and_closes_multi_webview_window() {
@@ -240,12 +330,14 @@ mod frame_tests {
 #[serde(rename_all = "camelCase")]
 pub struct FrameInfo {
     site_name: String,
+    breadcrumbs: Vec<String>,
 }
 
-/// @spec CLIENT-063
+/// @spec CLIENT-063 CLIENT-087 CLIENT-088
 #[tauri::command]
 pub async fn embedded_frame_info(
     caller: tauri::Webview,
+    app: AppHandle,
     embedded: State<'_, EmbeddedViewState>,
 ) -> Result<FrameInfo, String> {
     require_frame(&caller)?;
@@ -256,7 +348,31 @@ pub async fn embedded_frame_info(
         .map_err(|_| "The embedded site name is unavailable.")?
         .clone()
         .ok_or("No embedded site is open.")?;
-    Ok(FrameInfo { site_name })
+    let breadcrumbs = current_breadcrumbs(&app, &embedded);
+    Ok(FrameInfo {
+        site_name,
+        breadcrumbs,
+    })
+}
+
+fn current_breadcrumbs(app: &AppHandle, embedded: &EmbeddedViewState) -> Vec<String> {
+    #[cfg(not(target_os = "android"))]
+    {
+        let policy = embedded
+            .navigation
+            .lock()
+            .ok()
+            .and_then(|state| state.clone());
+        let current_url = app
+            .get_webview(WINDOW_LABEL)
+            .and_then(|site| site.url().ok());
+        if let (Some(policy), Some(url)) = (policy, current_url) {
+            return breadcrumb_segments(&policy, &url);
+        }
+    }
+    #[cfg(target_os = "android")]
+    let _ = (app, embedded);
+    Vec::new()
 }
 
 /// @spec CLIENT-063 CLIENT-066
