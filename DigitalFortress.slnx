@@ -9,6 +9,9 @@
     <File Path="renovate.json" />
   </Folder>
   <Project Path="DigitalFortress.AppHost/DigitalFortress.AppHost.csproj" />
+  <Project Path="DigitalFortress.Core/DigitalFortress.Core.csproj" />
+  <Project Path="DigitalFortress.Kubernetes.Tests/DigitalFortress.Kubernetes.Tests.csproj" />
+  <Project Path="DigitalFortress.Kubernetes/DigitalFortress.Kubernetes.csproj" />
   <Project Path="DigitalFortress.ServiceDefaults/DigitalFortress.ServiceDefaults.csproj" />
   <Project Path="DigitalFortress.Web.Tests/DigitalFortress.Web.Tests.csproj" />
   <Project Path="DigitalFortress.Web/DigitalFortress.Web.csproj" />

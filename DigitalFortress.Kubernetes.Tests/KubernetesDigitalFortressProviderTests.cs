@@ -6,10 +6,11 @@ using System.Threading.Channels;
 using k8s;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
-using DigitalFortress.Web.Services;
+using DigitalFortress.Core;
+using DigitalFortress.Kubernetes;
 using Xunit;
 
-namespace DigitalFortress.Web.Tests;
+namespace DigitalFortress.Kubernetes.Tests;
 
 public class KubernetesDigitalFortressProviderTests
 {
@@ -638,7 +639,7 @@ public class KubernetesDigitalFortressProviderTests
     private static KubernetesResourceKey ConfigMap(string resourceNamespace, string name) =>
         new(KubernetesResourceKind.ConfigMap, resourceNamespace, name);
 
-    private static Kubernetes CreateClient(KubernetesHandler handler) =>
+    private static k8s.Kubernetes CreateClient(KubernetesHandler handler) =>
         new(new KubernetesClientConfiguration { Host = "http://localhost" }, handler);
 
     internal sealed class CatalogHarness : IAsyncDisposable

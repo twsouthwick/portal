@@ -4,8 +4,11 @@ using System.Text.Json;
 using System.Threading.Channels;
 using k8s;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using DigitalFortress.Core;
 
-namespace DigitalFortress.Web.Services;
+namespace DigitalFortress.Kubernetes;
 
 public sealed class KubernetesCatalogWatcherOptions
 {

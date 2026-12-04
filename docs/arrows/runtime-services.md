@@ -27,6 +27,7 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.AppHost/`
 - `DigitalFortress.ServiceDefaults/`
 - `DigitalFortress.Web/Program.cs`
+- `DigitalFortress.Kubernetes/KubernetesDataProtectionExtensions.cs`
 - `DigitalFortress.Web/DigitalFortress.Web.csproj`
 - `.devcontainer/`
 - `global.json`
@@ -56,4 +57,4 @@ configuration.
    health-check behavior (`DigitalFortress.ServiceDefaults/Extensions.cs:20-47,109-129`).
 3. Data-protection keys use a temporary-directory path unless a Kubernetes
    Secret is configured; the chart enables the Secret-backed repository by
-   default (`DigitalFortress.Web/Program.cs`, `DigitalFortress.Web/Services/KubernetesDataProtectionXmlRepository.cs`).
+   default (`DigitalFortress.Web/Program.cs`, `DigitalFortress.Kubernetes/KubernetesDataProtectionXmlRepository.cs`).

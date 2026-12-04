@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\DigitalFortress.Kubernetes\DigitalFortress.Kubernetes.csproj" />
+    <ProjectReference Include="..\DigitalFortress.Web\DigitalFortress.Web.csproj" />
+  </ItemGroup>
+
+</Project>

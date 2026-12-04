@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Primitives;
+using Microsoft.Extensions.Logging;
+using DigitalFortress.Core;
 
-namespace DigitalFortress.Web.Services;
+namespace DigitalFortress.Kubernetes;
 
 public enum KubernetesCatalogStatus
 {

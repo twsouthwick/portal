@@ -125,7 +125,7 @@ dotnet test DigitalFortress.slnx
 `DigitalFortress.Web/DigitalFortress.Web.csproj` invokes the matching npm build before a .NET
 build, and installs npm dependencies if `node_modules` is absent. Debug builds
 use the frontend development build; non-Debug builds use the production build.
-The .NET tests are in `DigitalFortress.Web.Tests`.
+The .NET tests are in `DigitalFortress.Web.Tests` and `DigitalFortress.Kubernetes.Tests`.
 
 The native client has its own end-to-end tests, documented under
 [Native client](#native-client). CI runs the .NET tests, Helm chart lint, and
@@ -159,13 +159,23 @@ the bundled JavaScript directly.
   health checks, service discovery, and HTTP resilience.
 - `DigitalFortress.Web` is the Blazor Interactive Server application. `Program.cs` is
   its composition root.
+- `DigitalFortress.Core` owns the site provider abstractions and catalog model
+  (`IDigitalFortressProvider`, `SiteInfo`, `DigitalFortressDetails`,
+  `ISiteStatusProvider`, and `DigitalFortressProviderBuilder`).
+- `DigitalFortress.Kubernetes` owns the Kubernetes integration: the
+  `DigitalFortressSite` catalog provider, pod-backed site status, and the
+  Secret-backed Data Protection key repository.
 - `DigitalFortress.Web/Services` owns Digital Fortress/site loading, Markdown conversion, and
   click tracking. Sites may come from a directory or ZIP selected by
   `SITE_PATH`.
 - `DigitalFortress.Web/Browser` owns browser and JavaScript interop.
 - `DigitalFortress.Web/ts` and `DigitalFortress.Web/css` are frontend sources; generated bundles
   belong in `DigitalFortress.Web/wwwroot/dist`.
-- `DigitalFortress.Web.Tests` contains the web application tests.
+- `DigitalFortress.Web.Tests` contains the web application tests;
+  `DigitalFortress.Kubernetes.Tests` contains the Kubernetes integration tests.
+- Shared project settings (target framework, nullable, implicit usings,
+  `runtime-async`, and test package references for `*.Tests` projects) live in
+  `Directory.Build.props` and `Directory.Build.targets`.
 - `DigitalFortress.Client` is a standalone Tauri v2 client. It checks and saves a
   manually entered Digital Fortress URL, signs in through the system browser, and shows
   the cached, refreshed site list.

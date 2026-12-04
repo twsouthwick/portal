@@ -1,7 +1,7 @@
 using Microsoft.Extensions.FileProviders;
 using System.Text.Json.Serialization;
 
-namespace DigitalFortress.Web.Services;
+namespace DigitalFortress.Core;
 
 public enum AppStore
 {

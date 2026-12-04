@@ -23,6 +23,8 @@
 - `DigitalFortress.AppHost` is the Aspire orchestrator and owns local resource/profile wiring.
 - `DigitalFortress.ServiceDefaults` owns shared Aspire defaults such as telemetry, health checks, service discovery, and HTTP resilience.
 - `DigitalFortress.Web` is the Blazor Interactive Server application. `Program.cs` is its composition root.
+- `DigitalFortress.Core` owns the site provider abstractions and catalog model (`IDigitalFortressProvider`, `SiteInfo`, `DigitalFortressDetails`, `ISiteStatusProvider`, `DigitalFortressProviderBuilder`).
+- `DigitalFortress.Kubernetes` owns the Kubernetes integration: the `DigitalFortressSite` catalog provider, pod-backed site status, and Secret-backed Data Protection keys. Its tests live in `DigitalFortress.Kubernetes.Tests`.
 - `DigitalFortress.Web/Services` owns Digital Fortress/site loading, Markdown conversion, and click tracking. Providers combine an optional `SITE_PATH` directory or ZIP with Kubernetes `DigitalFortressSite` resources; file entries win duplicate IDs. Bundled sites are the fallback when no provider is configured. File manifests load at startup, while Kubernetes resources are read on subsequent Digital Fortress loads.
 - `DigitalFortress.Web/Browser` owns browser and JavaScript interop. Razor components should use `IClientBrowserSession` instead of invoking the bundled JavaScript directly.
 - `DigitalFortress.Web/ts` and `DigitalFortress.Web/css` are frontend sources. Webpack emits the ES module and CSS into generated, gitignored `DigitalFortress.Web/wwwroot/dist`; do not edit or commit that output.
@@ -31,6 +33,7 @@
 ## Conventions and Pitfalls
 
 - Follow existing Razor component and colocated `.razor.css` patterns; use the configured Fluent UI components and Bootstrap Icons rather than introducing another UI system.
+- Shared project settings (target framework, nullable, implicit usings, `runtime-async`, and `*.Tests` test packages) live in `Directory.Build.props` and `Directory.Build.targets`; do not repeat them in individual project files.
 - Keep nullable reference types enabled and preserve async APIs across service and browser-interop boundaries.
 - Treat implementation and configuration as authoritative when documentation differs. Current frontend sources are under `DigitalFortress.Web/ts` and `DigitalFortress.Web/css`.
 - OIDC configuration uses the `Oidc` section. The `groups` claim supplies Digital Fortress roles, and Aspire configures local Authelia from `DigitalFortress.AppHost/Authelia`.

@@ -14,7 +14,7 @@ where they disagree.
 
 ## Build and Verification
 
-The .NET solution includes AppHost, ServiceDefaults, Web, and Web.Tests.
+The .NET solution includes AppHost, ServiceDefaults, Core, Kubernetes, Web, Web.Tests, and Kubernetes.Tests. Shared target framework, language, and test-project settings live in `Directory.Build.props` and `Directory.Build.targets`.
 Building the web project invokes npm dependency installation when needed and
 then the TypeScript/Webpack production build. Main CI builds and tests the
 solution and lints the Helm chart.
@@ -55,7 +55,12 @@ aggregate check always run.
 ```mermaid
 flowchart LR
   SD[DigitalFortress.ServiceDefaults] --> W[DigitalFortress.Web .NET + npm frontend]
+  CORE[DigitalFortress.Core] --> K[DigitalFortress.Kubernetes]
+  CORE --> W
+  K --> W
   W --> T[DigitalFortress.Web.Tests]
+  K --> KT[DigitalFortress.Kubernetes.Tests]
+  W --> KT
   SD --> AH[DigitalFortress.AppHost]
   W --> AH
   W --> C[Container image]
@@ -102,7 +107,7 @@ change selects the union of its paths' jobs.
 | `docs/**`, `.github/skills/**`, `README.md`, `developer.md`, `AGENTS.md`, `CLAUDE.md`, `.devcontainer/**`, `.vscode/**`, `renovate.json` | None (no CI job validates them) |
 | `DigitalFortress.Web/DigitalFortress.Web.csproj` | `server`, `release-checks`, `release-info` |
 | `DigitalFortress.slnx`, other `*.csproj` | `server`, `release-info` |
-| `DigitalFortress.Web/**` (including `package*.json`, `ts/`, `css/`, `sites/`), `DigitalFortress.Web.Tests/**`, `DigitalFortress.ServiceDefaults/**`, `DigitalFortress.AppHost/**`, `aspire.config.json` | `server` |
+| `DigitalFortress.Web/**` (including `package*.json`, `ts/`, `css/`, `sites/`), `DigitalFortress.Web.Tests/**`, `DigitalFortress.Core/**`, `DigitalFortress.Kubernetes/**`, `DigitalFortress.Kubernetes.Tests/**`, `DigitalFortress.ServiceDefaults/**`, `DigitalFortress.AppHost/**`, `aspire.config.json` | `server` |
 | `chart/**` | `release-checks` |
 | `DigitalFortress.Client/smoke-windows.ps1`, `DigitalFortress.Client/setup-webdriver-windows.ps1`, `DigitalFortress.Client/tests/adapters/windows-tauri.js` | `windows-client` |
 | `DigitalFortress.Client/smoke-linux.sh`, `DigitalFortress.Client/tests/adapters/linux-tauri.js` | `linux-client`, `windows-client` (the Windows adapter imports the Linux adapter) |

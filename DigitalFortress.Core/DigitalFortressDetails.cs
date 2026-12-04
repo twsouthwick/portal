@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 
-namespace DigitalFortress.Web.Services;
+namespace DigitalFortress.Core;
 
 /// <summary>
 /// Service for managing subsite information

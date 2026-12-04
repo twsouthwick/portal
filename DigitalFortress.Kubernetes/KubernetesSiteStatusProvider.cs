@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
-namespace DigitalFortress.Web.Services;
+using DigitalFortress.Core;
+
+namespace DigitalFortress.Kubernetes;
 
 public sealed partial class KubernetesSiteStatusProvider
     : ISiteStatusProvider<KubernetesDigitalFortressSiteResource>

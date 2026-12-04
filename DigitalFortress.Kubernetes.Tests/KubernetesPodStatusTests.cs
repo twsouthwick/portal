@@ -1,8 +1,9 @@
 using System.Text.Json;
-using DigitalFortress.Web.Services;
+using DigitalFortress.Core;
+using DigitalFortress.Kubernetes;
 using Xunit;
 
-namespace DigitalFortress.Web.Tests;
+namespace DigitalFortress.Kubernetes.Tests;
 
 public sealed class KubernetesPodStatusTests
 {

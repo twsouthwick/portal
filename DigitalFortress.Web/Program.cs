@@ -6,14 +6,11 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.DataProtection.KeyManagement;
-using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.FluentUI.AspNetCore.Components;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
-using Microsoft.Extensions.Options;
-using k8s;
+using DigitalFortress.Kubernetes;
 using DigitalFortress.Web;
 using DigitalFortress.Web.Components;
 using DigitalFortress.Web.Services;
@@ -200,20 +197,7 @@ else
             "DataProtection:KeyRing:Namespace is required when a Data Protection Secret is configured.");
     }
 
-    builder.Services.AddSingleton<IKubernetesSecretStore>(_ =>
-    {
-        var configuration = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KUBERNETES_SERVICE_HOST"))
-            ? KubernetesClientConfiguration.InClusterConfig()
-            : KubernetesClientConfiguration.BuildDefaultConfig();
-        return new KubernetesSecretStore(
-            new Kubernetes(configuration),
-            dataProtectionNamespace,
-            dataProtectionSecretName);
-    });
-    builder.Services.AddSingleton<IXmlRepository, KubernetesDataProtectionXmlRepository>();
-    builder.Services.AddSingleton<KubernetesDataProtectionOptionsSetup>();
-    builder.Services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(
-        services => services.GetRequiredService<KubernetesDataProtectionOptionsSetup>());
+    dataProtection.PersistKeysToKubernetesSecret(dataProtectionNamespace, dataProtectionSecretName);
 }
 
 builder.AddDigitalFortressProvider(digitalFortress => digitalFortress.AddFile().AddKubernetes());

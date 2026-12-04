@@ -24,9 +24,10 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Web.Tests/ClientManifestTests.cs`
 - `DigitalFortress.Web.Tests/ClientManifestEndpointTests.cs`
 - `DigitalFortress.Web.Tests/CompositeDigitalFortressProviderTests.cs`
-- `DigitalFortress.Web.Tests/KubernetesDigitalFortressProviderTests.cs`
-- `DigitalFortress.Web.Tests/KubernetesPodStatusTests.cs`
+- `DigitalFortress.Kubernetes.Tests/KubernetesDigitalFortressProviderTests.cs`
+- `DigitalFortress.Kubernetes.Tests/KubernetesPodStatusTests.cs`
 - `DigitalFortress.Web.Tests/DigitalFortressProviderRegistrationTests.cs`
+- `DigitalFortress.Kubernetes.Tests/KubernetesProviderRegistrationTests.cs`
 - `DigitalFortress.Web.Tests/SiteContentTests.cs`
 
 ### Code
@@ -65,7 +66,7 @@ Running, Ready=True, and a missing deletion timestamp.
    first case-insensitive ID match (`DigitalFortress.Web/Program.cs:89`,
    `DigitalFortress.Web/Services/CompositeDigitalFortressProvider.cs:10-45`).
 2. Kubernetes metadata and referenced ConfigMap entries map into `SiteInfo`
-   (`DigitalFortress.Web/Services/KubernetesDigitalFortressProvider.cs`).
+   (`DigitalFortress.Kubernetes/KubernetesDigitalFortressProvider.cs`).
 3. File loading is cached by the provider instance; Kubernetes catalog reads
    use snapshots maintained by a background watcher.
 4. The Kubernetes watcher uses cluster-wide list/watch endpoints. Content
