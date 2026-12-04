@@ -3,7 +3,9 @@
     <FluentStack Orientation="Orientation.Vertical" Width="100%" Style="margin-bottom: 2rem;">
         @if (!string.IsNullOrEmpty(Category))
         {
-            <FluentText As="TextTag.H2" Size="TextSize.Size600" Weight="TextWeight.Semibold">@Category</FluentText>
+            <FluentText As="TextTag.H2" Size="TextSize.Size600" Weight="TextWeight.Semibold">
+                <span @ref="heading" tabindex="-1">@Category</span>
+            </FluentText>
         }
 
         <FluentGrid Spacing="3" Justify="JustifyContent.FlexStart" Style="width: 100%;">
@@ -18,9 +20,32 @@
 </div>
 
 @code {
+    [Inject]
+    private ILogger<SiteGrid> Logger { get; set; } = null!;
+
     [Parameter]
     public IEnumerable<SiteInfo> Sites { get; set; } = [];
 
     [Parameter]
     public string? Category { get; set; }
+
+    [Parameter]
+    public bool FocusOnRender { get; set; }
+
+    private ElementReference heading;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!FocusOnRender || string.IsNullOrEmpty(Category))
+            return;
+
+        try
+        {
+            await heading.FocusAsync();
+        }
+        catch (JSException exception)
+        {
+            Logger.LogWarning(exception, "Could not focus site browsing results.");
+        }
+    }
 }

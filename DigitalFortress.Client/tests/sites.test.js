@@ -2,16 +2,19 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine } from '../src/sites.js';
+import { allSites, appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from '../src/sites.js';
 
 const settle = () => new Promise(resolve => setTimeout(resolve));
 const site = (id, categories = [], extra = {}) => ({ id, name: id, categories, apps: [], ...extra });
 
+// Most tests exercise category navigation with small catalogs, so they default to a saved Categories choice;
+// pass `browse: null` to start without a saved Browse sites preference.
 async function catalogPage(manifest, {
   windowsLineEndings = false, homeNetwork = true, waitForStartup = true,
   commands = {}, startDigitalFortress = true, nativeHost = true, withOnboarding = false,
-  storage = new Map(), storageError = null,
+  storage = new Map(), storageError = null, browse = 'categories',
 } = {}) {
+  if (browse !== null && !storage.has('browseSites')) storage.set('browseSites', browse);
   let activeElement;
   const nodes = [];
   const listeners = {};
@@ -62,6 +65,7 @@ async function catalogPage(manifest, {
     'signout-button', 'site-groups', 'site-details', 'network-status', 'bootstrap-view', 'digital-fortress-status',
     'hide-offline-apps', 'offline-filter-status', 'settings-button', 'settings-panel', 'settings-back', 'settings-origin', 'app-chooser',
     'digital-fortress-url-form', 'digital-fortress-url', 'digital-fortress-connect', 'app-version', 'website-version',
+    'browse-sites-automatic', 'browse-sites-categories', 'browse-sites-all', 'browse-sites-status',
   ];
   const elements = Object.fromEntries(ids.map(id => [id, element()]));
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
@@ -138,7 +142,7 @@ async function catalogPage(manifest, {
     addEventListener(name, handler) { listeners[`document:${name}`] = handler; },
   };
   runInNewContext(script, {
-    appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine,
+    allSites, appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories,
     marked: { parse: markdown => markdown },
     DOMPurify: { sanitize: html => html },
     URL,
@@ -176,7 +180,7 @@ async function catalogPage(manifest, {
   };
 }
 
-// @spec CLIENT-030 CLIENT-040 CLIENT-074 CLIENT-077 CLIENT-085 CLIENT-086
+// @spec CLIENT-030 CLIENT-040 CLIENT-074 CLIENT-077 CLIENT-085 CLIENT-086 CLIENT-094
 it('keeps the name, Sign in, and Settings gear in the header and the other controls in Settings', async () => {
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const header = html.match(/<header class="app-header">([\s\S]*?)<\/header>/);
@@ -185,17 +189,22 @@ it('keeps the name, Sign in, and Settings gear in the header and the other contr
     assert.match(header[1], new RegExp(`id="${id}"`));
   }
   assert.match(header[1], /<button\b(?=[^>]*id="settings-button")(?=[^>]*aria-label="Settings")[^>]*>\s*<i class="bi bi-gear"/);
-  for (const id of ['refresh-status', 'refresh-button', 'signout-button', 'hide-offline-apps', 'app-version', 'website-version']) {
+  for (const id of ['refresh-status', 'refresh-button', 'signout-button', 'hide-offline-apps', 'browse-sites-automatic', 'app-version', 'website-version']) {
     assert.doesNotMatch(header[1], new RegExp(`id="${id}"`));
   }
   const settings = html.match(/<section id="settings-panel"[^>]*>([\s\S]*?)<\/section>\s*<\/main>/);
   assert.ok(settings, 'settings page is present');
-  const order = ['settings-back', 'settings-origin', 'refresh-status', 'refresh-button', 'hide-offline-apps', 'signout-button', 'app-version', 'website-version']
+  const order = ['settings-back', 'settings-origin', 'refresh-status', 'refresh-button', 'hide-offline-apps',
+    'browse-sites-automatic', 'browse-sites-categories', 'browse-sites-all', 'signout-button', 'app-version', 'website-version']
     .map(id => settings[1].indexOf(`id="${id}"`));
   assert.ok(order.every(index => index >= 0), 'settings contains every control');
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'settings controls are in order');
   assert.match(settings[1], /<label\b[^>]*>[\s\S]*<input\b(?=[^>]*id="hide-offline-apps")(?=[^>]*type="checkbox")(?=[^>]*role="switch")/);
   assert.match(settings[1], /Hide offline apps/);
+  assert.match(settings[1], /<fieldset\b[^>]*>\s*<legend>Browse sites<\/legend>/);
+  for (const [id, label] of [['automatic', 'Automatic'], ['categories', 'Categories'], ['all', 'All sites']]) {
+    assert.match(settings[1], new RegExp(`<label><input\\b(?=[^>]*id="browse-sites-${id}")(?=[^>]*type="radio")(?=[^>]*name="browse-sites")[^>]*/> ${label}</label>`));
+  }
   assert.doesNotMatch(html, /<footer\b/);
   assert.equal((html.match(/id="manifest-name"/g) ?? []).length, 1);
 });
@@ -1035,6 +1044,172 @@ it('groups sites by category in order of first appearance with Other last', () =
     ['family', ['photos', 'calendar']],
     ['Other', ['wiki']],
   ]);
+});
+
+// @spec CLIENT-093
+it('uses categories automatically only for more than eight distinct sites unless a layout is forced', () => {
+  const sites = count => Array.from({ length: count }, (_, i) => site(`s${i}`, ['media']));
+  assert.equal(usesCategories(sites(8), 'automatic'), false);
+  assert.equal(usesCategories(sites(9), 'automatic'), true);
+  assert.equal(usesCategories([...sites(8), site('s0', ['family'])], 'automatic'), false, 'duplicate IDs count once');
+  assert.equal(usesCategories(sites(1), 'categories'), true);
+  assert.equal(usesCategories(sites(20), 'all'), false);
+});
+
+// @spec CLIENT-093
+it('lists each site once alphabetically with the tone of its first category', () => {
+  const listed = allSites([site('zeta', ['media']), site('Alpha', ['family', 'media']), site('beta'), site('zeta', ['family'])]);
+  assert.deepEqual(listed.map(({ site, tone }) => [site.id, tone]), [['Alpha', '2'], ['beta', '3'], ['zeta', '1']]);
+});
+
+// @spec CLIENT-061 CLIENT-077 CLIENT-093 CLIENT-094
+it('shows small visible catalogs as one Sites list and larger ones as categories without a saved choice', async () => {
+  const many = count => Array.from({ length: count }, (_, i) => site(`site-${i + 1}`, [i % 2 ? 'odd' : 'even']));
+  const page = await catalogPage({ sites: [site('wiki'), site('photos', ['media', 'family']), site('films', ['media'])] }, { browse: null });
+  const { elements } = page;
+  const groups = elements['site-groups'];
+  assert.equal(elements['browse-sites-automatic'].checked, true);
+  assert.equal(elements['browse-sites-status'].hidden, true);
+  assert.equal(groups.querySelectorAll('.category-card').length, 0);
+  assert.match(groups.textContent, /^Sites/);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => [card.dataset.siteId, card.dataset.tone]),
+    [['films', '1'], ['photos', '1'], ['wiki', '3']]);
+
+  page.setManifest({ sites: many(9) });
+  await elements['refresh-button'].click();
+  assert.deepEqual(groups.querySelectorAll('.category-card').map(card => card.dataset.category), ['even', 'odd']);
+
+  page.setManifest({ sites: [...many(8), site('offline', ['odd'], { isAvailable: false })] });
+  await elements['refresh-button'].click();
+  assert.equal(groups.querySelectorAll('.category-card').length, 2);
+  await elements['hide-offline-apps'].change(true);
+  assert.equal(groups.querySelectorAll('.category-card').length, 0);
+  assert.equal(groups.querySelectorAll('.site-card').length, 8);
+
+  page.setManifest({ sites: [...many(8), site('internal', ['odd'], { isInternal: true })] });
+  page.setHomeNetwork(false);
+  await elements['refresh-button'].click();
+  await page.tickNetwork();
+  assert.equal(groups.querySelectorAll('.category-card').length, 0, 'hidden internal sites are not counted');
+});
+
+// @spec CLIENT-094
+it('remembers the Browse sites choice and reports invalid or unavailable storage', async () => {
+  const manifest = { sites: [site('photos', ['media']), site('films', ['family'])] };
+  const page = await catalogPage(manifest, { browse: null });
+  const groups = page.elements['site-groups'];
+  await page.elements['browse-sites-categories'].change(true);
+  assert.equal(page.storage.get('browseSites'), 'categories');
+  assert.equal(groups.querySelectorAll('.category-card').length, 2);
+  const restored = await catalogPage(manifest, { storage: page.storage });
+  assert.equal(restored.elements['browse-sites-categories'].checked, true);
+  assert.equal(restored.elements['site-groups'].querySelectorAll('.category-card').length, 2);
+
+  await page.elements['browse-sites-all'].change(true);
+  assert.equal(page.storage.get('browseSites'), 'all');
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['films', 'photos']);
+
+  const invalid = await catalogPage(manifest, { storage: new Map([['browseSites', 'Frequency']]) });
+  assert.equal(invalid.elements['browse-sites-automatic'].checked, true);
+  assert.equal(invalid.elements['browse-sites-status'].hidden, false);
+  assert.match(invalid.elements['browse-sites-status'].textContent, /Invalid Browse sites preference/);
+  assert.equal(invalid.elements['site-groups'].querySelectorAll('.site-card').length, 2);
+
+  const failing = await catalogPage(manifest, { browse: null, storageError: new Error('Storage unavailable') });
+  assert.match(failing.elements['browse-sites-status'].textContent, /Could not restore Browse sites: .*Storage unavailable/);
+  await failing.elements['browse-sites-categories'].change(true);
+  assert.match(failing.elements['browse-sites-status'].textContent, /Could not remember Browse sites: .*Storage unavailable/);
+  assert.equal(failing.elements['site-groups'].querySelectorAll('.category-card').length, 2);
+});
+
+// @spec CLIENT-048 CLIENT-049 CLIENT-093 CLIENT-094
+it('keeps open details across layout changes and returns to the all-sites list without a category step', async () => {
+  const page = await catalogPage({ sites: [site('photos', ['media']), site('films', ['family'])] });
+  const { elements } = page;
+  const groups = elements['site-groups'];
+  groups.querySelectorAll('.category-card')[1].click();
+  groups.querySelectorAll('.site-details-action')[0].click();
+  await elements['settings-button'].click();
+  await elements['browse-sites-all'].change(true);
+  assert.equal(await page.platformBack(), true);
+  assert.equal(elements['settings-panel'].hidden, true);
+  assert.equal(elements['site-details'].hidden, false, 'Back from Settings keeps the open site');
+  assert.match(elements['site-details'].textContent, /films/);
+  assert.equal(await page.platformBack(), true);
+  assert.equal(elements['site-details'].hidden, true);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['films', 'photos']);
+  assert.equal(page.activeElement.dataset.siteId, 'films');
+  assert.equal(await page.platformBack(), false, 'the discarded category step is not revisited');
+
+  groups.querySelectorAll('.site-details-action')[1].click();
+  elements['site-details'].querySelectorAll('.back-button')[0].click();
+  assert.equal(elements['site-details'].hidden, true);
+  assert.equal(page.activeElement.dataset.siteId, 'photos');
+  assert.equal(await page.platformBack(), false);
+
+  groups.querySelectorAll('.site-details-action')[0].click();
+  await elements['settings-button'].click();
+  await elements['browse-sites-categories'].change(true);
+  elements['settings-back'].click();
+  await settle();
+  assert.equal(elements['site-details'].hidden, true, 'switching to categories returns to the chooser');
+  assert.equal(groups.querySelectorAll('.category-card').length, 2);
+  assert.equal(await page.platformBack(), false);
+});
+
+// @spec CLIENT-048 CLIENT-093 CLIENT-094
+it('keeps visible details when Automatic switches to categories and backs to the category chooser', async () => {
+  const initialSites = Array.from({ length: 8 }, (_, index) =>
+    site(`site-${index + 1}`, [index % 2 ? 'odd' : 'even']));
+  const page = await catalogPage({ sites: initialSites }, { browse: null });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.site-details-action')[0].click();
+  await page.emit('session-view', {
+    revision: 100,
+    status: 'upToDate',
+    manifest: { sites: [...initialSites, site('ninth', ['Other'])] },
+  });
+
+  assert.equal(page.elements['site-details'].hidden, false);
+  assert.match(page.elements['site-details'].textContent, /site-1/);
+  assert.equal(page.activeElement.attributes.id, 'details-back');
+  assert.equal(groups.querySelectorAll('.category-card').length, 3);
+  assert.equal(await page.platformBack(), true);
+  assert.equal(page.elements['site-details'].hidden, true);
+  assert.equal(page.activeElement.className, 'category-card');
+  assert.equal(await page.platformBack(), false);
+});
+
+// @spec CLIENT-048 CLIENT-093 CLIENT-094
+it('keeps details and focuses the Back control when Automatic switches to all sites', async () => {
+  const sites = Array.from({ length: 9 }, (_, index) =>
+    site(`site-${index + 1}`, [index % 2 ? 'odd' : 'even']));
+  const page = await catalogPage({ sites }, { browse: null });
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  groups.querySelectorAll('.site-details-action')[0].click();
+
+  await page.emit('session-view', {
+    revision: 100,
+    status: 'upToDate',
+    manifest: { sites: sites.slice(0, 8) },
+  });
+
+  assert.equal(page.elements['site-details'].hidden, false);
+  assert.equal(page.activeElement.attributes.id, 'details-back');
+  assert.equal(groups.querySelectorAll('.category-card').length, 0);
+  assert.equal(await page.platformBack(), true);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), sites.slice(0, 8).map(item => item.id));
+});
+
+// @spec CLIENT-094
+it('keeps the Browse sites choice available for an empty catalog', async () => {
+  const page = await catalogPage({ sites: [] }, { browse: null });
+  await page.elements['settings-button'].click();
+  assert.equal(page.elements['settings-panel'].hidden, false);
+  await page.elements['browse-sites-all'].change(true);
+  assert.equal(page.storage.get('browseSites'), 'all');
+  assert.match(page.elements['site-groups'].textContent, /No sites are available/);
 });
 
 // @spec CLIENT-042
