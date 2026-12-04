@@ -1,4 +1,4 @@
-namespace DigitalFortress.Web.Services;
+namespace DigitalFortress.Core;
 
 /// <summary>
 /// Indicates that a live catalog source has not synchronized or is currently unavailable.

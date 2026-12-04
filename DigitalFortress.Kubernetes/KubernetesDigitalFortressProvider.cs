@@ -5,8 +5,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using DigitalFortress.Core;
 
-namespace DigitalFortress.Web.Services;
+namespace DigitalFortress.Kubernetes;
 
 /// <summary>
 /// Serves the Kubernetes catalog from the snapshot published by <see cref="KubernetesCatalogWatcher"/>.

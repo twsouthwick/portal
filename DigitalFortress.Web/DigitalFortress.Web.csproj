@@ -1,11 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
     <RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
-    <Features>$(Features);runtime-async=on</Features>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
     <EnableSdkContainerDebugging>True</EnableSdkContainerDebugging>
     <ContainerBaseImage>mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra</ContainerBaseImage>
     <ContainerRepository>tasou/digital-fortress</ContainerRepository>
@@ -26,11 +22,12 @@
   </Target>
 
   <ItemGroup>
+    <ProjectReference Include="..\DigitalFortress.Core\DigitalFortress.Core.csproj" />
+    <ProjectReference Include="..\DigitalFortress.Kubernetes\DigitalFortress.Kubernetes.csproj" />
     <ProjectReference Include="..\DigitalFortress.ServiceDefaults\DigitalFortress.ServiceDefaults.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="KubernetesClient" Version="21.0.41" />
     <PackageReference Include="Markdig" Version="1.6.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="11.0.0" />
@@ -39,6 +36,10 @@
     <PackageReference Include="Microsoft.FluentUI.AspNetCore.Components.Icons" Version="5.1.0" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
     <PackageReference Include="MinVer" Version="8.0.0" PrivateAssets="All" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="DigitalFortress.Core" />
   </ItemGroup>
 
   <ItemGroup>

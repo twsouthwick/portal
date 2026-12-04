@@ -1,4 +1,4 @@
-namespace DigitalFortress.Web.Services;
+namespace DigitalFortress.Core;
 
 public enum SiteStatus
 {

@@ -21,15 +21,15 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/kubernetes-deployment/kubernetes-deployment-specs.md` — K8S-001–K8S-023
 
 ### Tests
-- `DigitalFortress.Web.Tests/KubernetesDigitalFortressProviderTests.cs`
-- `DigitalFortress.Web.Tests/DigitalFortressProviderRegistrationTests.cs`
+- `DigitalFortress.Kubernetes.Tests/KubernetesDigitalFortressProviderTests.cs`
+- `DigitalFortress.Kubernetes.Tests/KubernetesProviderRegistrationTests.cs`
 - CI Helm lint: `.github/workflows/build.yaml`
 - Chart release assertions: `.github/scripts/release-workflow.test.mjs`
 
 ### Code
 - `chart/`
 - `DigitalFortress.Web/DigitalFortress.Web.csproj`
-- `DigitalFortress.Web/Services/KubernetesDigitalFortressProvider.cs`
+- `DigitalFortress.Kubernetes/KubernetesDigitalFortressProvider.cs`
 
 ## Architecture
 

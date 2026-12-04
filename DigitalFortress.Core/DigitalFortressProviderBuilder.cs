@@ -1,4 +1,6 @@
-namespace DigitalFortress.Web.Services;
+using Microsoft.Extensions.Hosting;
+
+namespace DigitalFortress.Core;
 
 public sealed class DigitalFortressProviderBuilder(IHostApplicationBuilder host)
 {

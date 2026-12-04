@@ -203,7 +203,7 @@ ConfigMaps or pods fail synchronization explicitly.
   `chart/README.md`
 - Templates: `chart/templates/`
 - Web container configuration: `DigitalFortress.Web/DigitalFortress.Web.csproj`
-- Kubernetes provider contract: `DigitalFortress.Web/Services/KubernetesDigitalFortressProvider.cs`
-- Site provider tests: `DigitalFortress.Web.Tests/KubernetesDigitalFortressProviderTests.cs`,
-  `DigitalFortress.Web.Tests/DigitalFortressProviderRegistrationTests.cs`
+- Kubernetes provider contract: `DigitalFortress.Kubernetes/KubernetesDigitalFortressProvider.cs`
+- Site provider tests: `DigitalFortress.Kubernetes.Tests/KubernetesDigitalFortressProviderTests.cs`,
+  `DigitalFortress.Kubernetes.Tests/KubernetesProviderRegistrationTests.cs`
 - Chart release test: `.github/scripts/release-workflow.test.mjs`
