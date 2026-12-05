@@ -1414,9 +1414,6 @@ public sealed class DigitalFortressExperienceTests
             .Select(frame => ((SiteCard)frame.Component).Site.Name)
             .ToArray();
 
-        public bool HasPersonalSitesManager() => Frames(rootId!.Value)
-            .Any(frame => frame.FrameType == RenderTreeFrameType.Component && frame.Component is PersonalSitesManager);
-
         public Task HideOffline(bool value)
         {
             var control = Frames(rootId!.Value).Single(frame =>
@@ -1602,6 +1599,9 @@ public sealed class DigitalFortressExperienceTests
             .Where(frame => frame.FrameType == RenderTreeFrameType.Component && frame.Component is SiteCard)
             .Select(frame => ((SiteCard)frame.Component).Site.Name)
             .ToArray();
+
+        public bool HasPersonalSitesManager() => Frames(rootId!.Value)
+            .Any(frame => frame.FrameType == RenderTreeFrameType.Component && frame.Component is PersonalSitesManager);
 
         public SiteSearchBar? Toolbar() => Frames(rootId!.Value)
             .Where(frame => frame.FrameType == RenderTreeFrameType.Component)
