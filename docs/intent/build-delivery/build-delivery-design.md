@@ -69,11 +69,16 @@ delegate source generators.
   values without relying on the reflection fallback.
 - **Reflection fallback.** `JsonSerializerIsReflectionEnabledByDefault`
   remains enabled because KubernetesClient serializes with reflection.
-  Removing it is tracked in #146.
+  The watch adapter explicitly preserves the raw, generic Kubernetes-object,
+  and status event envelopes and the generic object's metadata, which the
+  compatibility watcher discovers through reflection. Removing the fallback
+  is tracked in #146.
 - **Framework trim gaps.** Blazor component registration and routed-component
   metadata gaps are suppressed at the narrowest member scope, with a
   justification. Routed pages and layouts are preserved with
-  `DynamicDependency`.
+  `DynamicDependency`. Blazor's antiforgery state's inherited persistent
+  token property and the token's JSON metadata are also preserved, so
+  interactive logout forms retain their prerendered antiforgery token.
 - **Library warnings.** Warnings from ASP.NET Core Components, JSInterop,
   Fluent UI, KubernetesClient, and YamlDotNet are collapsed into one summary
   warning per assembly (`TrimmerSingleWarn`).

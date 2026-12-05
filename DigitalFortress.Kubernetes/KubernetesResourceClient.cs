@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -195,6 +196,11 @@ public sealed class KubernetesResourceClient : IKubernetesResourceClient
         }
     }
 
+    // The compatibility watcher decodes all three envelopes through reflection.
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Watcher<KubernetesObject>.WatchEvent))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Watcher<JsonElement>.WatchEvent))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Watcher<k8s.Models.V1Status>.WatchEvent))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(KubernetesObject))]
     private static async Task<IAsyncEnumerable<(WatchEventType, JsonElement)>> OpenWatchAsync<T>(
         Task<HttpOperationResponse<T>> request, Action<Exception> onError, Action? onConnected,
         CancellationToken cancellationToken)

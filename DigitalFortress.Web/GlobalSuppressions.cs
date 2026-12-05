@@ -16,6 +16,12 @@ internal static class ComponentRoots
     [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(DigitalFortress.Web.Components.Pages.SignedOut))]
     [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(DigitalFortress.Web.Components.Layout.MainLayout))]
     [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(DigitalFortress.Web.Components.Layout.SignedOutLayout))]
+    // Blazor discovers this service's persistent property and restores its token through reflection.
+    // @spec AUTH-006
+    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties,
+        "Microsoft.AspNetCore.Components.Forms.DefaultAntiforgeryStateProvider",
+        "Microsoft.AspNetCore.Components.Endpoints")]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(Microsoft.AspNetCore.Components.Forms.AntiforgeryRequestToken))]
     internal static void PreserveRoutedComponents()
     {
     }
