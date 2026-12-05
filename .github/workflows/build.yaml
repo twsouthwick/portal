@@ -290,7 +290,7 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y skopeo
           fi
-          skopeo copy "oci-archive:$RUNNER_TEMP/digital-fortress-linux-${{ matrix.arch }}.tar" "docker-daemon:digital-fortress:smoke"
+          sudo skopeo copy "oci-archive:$RUNNER_TEMP/digital-fortress-linux-${{ matrix.arch }}.tar" "docker-daemon:digital-fortress:smoke"
           container_id="$(docker run -d -p 8080:8080 \
             -e ASPNETCORE_ENVIRONMENT=Development \
             -e Oidc__Authority=https://identity.example.com \
@@ -458,7 +458,7 @@ jobs:
         run: |
           set -euo pipefail
           for arch in amd64 arm64; do
-            skopeo copy --dest-authfile "$HOME/.docker/config.json" "oci-archive:$RUNNER_TEMP/server-images/server-image-linux-$arch/digital-fortress-linux-$arch.tar" "docker://ghcr.io/$IMAGE_REPOSITORY:$VERSION-linux-$arch"
+            sudo skopeo copy --dest-authfile "$HOME/.docker/config.json" "oci-archive:$RUNNER_TEMP/server-images/server-image-linux-$arch/digital-fortress-linux-$arch.tar" "docker://ghcr.io/$IMAGE_REPOSITORY:$VERSION-linux-$arch"
           done
           while IFS= read -r tag; do
             docker buildx imagetools create --tag "ghcr.io/$IMAGE_REPOSITORY:$tag" "ghcr.io/$IMAGE_REPOSITORY:$VERSION-linux-amd64" "ghcr.io/$IMAGE_REPOSITORY:$VERSION-linux-arm64"
