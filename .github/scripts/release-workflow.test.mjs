@@ -55,7 +55,7 @@ test('each Native AOT image is smoke-tested before it is uploaded for publishing
   const smoke = image.indexOf('Smoke test container');
   const upload = image.indexOf('actions/upload-artifact');
   assert.ok(smoke > 0 && upload > smoke, 'smoke test precedes upload');
-  assert.match(image, /sudo skopeo copy "oci-archive:[^"]+" "docker-daemon:digital-fortress:smoke"/);
+  assert.match(image, /docker image load --input "\$RUNNER_TEMP\/digital-fortress-linux-\$\{\{ matrix\.arch \}\}\.tar"/);
   assert.match(image, /ASPNETCORE_ENVIRONMENT=Development/);
   assert.match(image, /ASPNETCORE_HTTP_PORTS=8080/);
   assert.match(image, /Oidc__RequireHttpsMetadata=false/);
@@ -73,7 +73,9 @@ test('container release workflow uses MinVer channels and publishes both Linux a
   const publish = job('publish');
   assert.match(publish, /actions\/download-artifact/);
   assert.doesNotMatch(publish, /dotnet publish/);
-  assert.match(publish, /sudo skopeo copy[^\n]*"oci-archive:[^"]+linux-\$arch[^"]*" "docker:\/\/ghcr\.io\/\$IMAGE_REPOSITORY:\$VERSION-linux-\$arch"/);
+  assert.match(publish, /docker image load --input "\$RUNNER_TEMP\/server-images\/server-image-linux-\$arch\/digital-fortress-linux-\$arch\.tar"/);
+  assert.match(publish, /docker tag digital-fortress:smoke "ghcr\.io\/\$IMAGE_REPOSITORY:\$VERSION-linux-\$arch"/);
+  assert.match(publish, /docker push "ghcr\.io\/\$IMAGE_REPOSITORY:\$VERSION-linux-\$arch"/);
   assert.match(publish, /docker buildx imagetools create --tag "ghcr\.io\/\$IMAGE_REPOSITORY:\$tag"[^\n]*"ghcr\.io\/\$IMAGE_REPOSITORY:\$VERSION-linux-amd64"[^\n]*"ghcr\.io\/\$IMAGE_REPOSITORY:\$VERSION-linux-arm64"/);
   assert.match(buildWorkflow, /docker buildx imagetools inspect/);
   assert.match(buildWorkflow, /grep -Eq 'Platform:\[\[:space:\]\]\+linux\/amd64'/);

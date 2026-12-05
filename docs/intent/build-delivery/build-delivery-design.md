@@ -191,7 +191,7 @@ succeed for the pushed revision, and pushes always run their full job set.
 
 The build workflow validates both Native AOT architecture images without
 publishing on pull requests. `publish` pushes the exact archives that
-`server-image` tested. Each archive is copied with `skopeo` to a
+`server-image` tested. Docker loads each archive and pushes it to a
 `<version>-linux-<arch>` staging tag. Each release tag is then created with
 `docker buildx imagetools create` as one OCI index that references both
 images. The result is verified to list `linux/amd64` and `linux/arm64`. Main pushes publish a MinVer prerelease image and
