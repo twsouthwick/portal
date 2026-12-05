@@ -609,6 +609,17 @@ and does not show the banner. The owner chose to keep last-known site
 availability badges unchanged; the banner is the stale-data indication. The
 web experience's Blazor reconnect modal is out of scope.
 
+#### Off-home-network connectivity context (issue #155)
+
+When the connectivity banner is already visible and a completed home-network
+check reports no matching local interface address, append a notice that the
+device is away from its home network and internal sites may be unreachable.
+Do not change the banner while that check is pending or cannot determine the
+result; update it when a later check completes. A matching address leaves the
+banner text unchanged. This is presentation context only: it does not change
+site availability badges, reveal hidden internal sites, or grant access;
+server-side role authorization remains authoritative.
+
 #### Implementation choices (issue #12)
 
 **[owner-selected 2026-11-28]** These choices make the draft above concrete.

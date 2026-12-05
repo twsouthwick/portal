@@ -72,6 +72,10 @@ Owner-approved design, including the ordinary offline-cache exception,
 - [x] **CLIENT-102** When sign-in is required while a cached manifest is displayed, the connectivity banner shall state that sign-in expired and offer a keyboard-operable Sign in again action using the existing sign-in flow; when the status is failed, it shall offer a Retry action using manual refresh. These actions shall be disabled while sign-in or refresh is in progress.
 - [x] **CLIENT-103** While the connectivity banner is shown, the client shall keep displaying last-known site availability unchanged; the banner is the stale-data indication.
 
+### Off-home-network connectivity context (issue #155)
+
+- [x] **CLIENT-104** While the connectivity banner is shown and a completed home-network check reports no matching local interface address, the client shall also state that the device is away from its home network and internal sites may be unreachable. While the check is pending, fails, or reports a match, the banner text shall remain unchanged; when a completed result changes, the client shall update the banner without a refresh. This notice shall not change site visibility, availability badges, or server-side authorization.
+
 ### Optional well-known discovery (issue #16)
 
 - [ ] **CLIENT-023** When the user checks an entered origin, before probing the Digital Fortress manifest the Rust host shall send one `GET {origin}/.well-known/digital-fortress/manifest.json` without credentials or cookies, shall not follow redirects, shall validate certificates normally, and shall time out after ten seconds. Evidence and tests: `DigitalFortress.Client/src-tauri/onboarding/src/probe.rs`.

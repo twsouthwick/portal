@@ -144,8 +144,8 @@ const STALE_TEXT = {
   failed: "Couldn't refresh your Digital Fortress.",
 };
 
-/** @spec CLIENT-101 CLIENT-102 */
-export function connectivityBanner(view, now = Math.floor(Date.now() / 1000), connection = null) {
+/** @spec CLIENT-101 CLIENT-102 CLIENT-104 */
+export function connectivityBanner(view, now = Math.floor(Date.now() / 1000), connection = null, homeNetworkResult = null) {
   if (!view?.manifest) return null;
   const reconnecting = connection === 'reconnecting' && !['unavailable', 'signedOut'].includes(view.status);
   const cause = STALE_TEXT[view.status] ?? (reconnecting ? STALE_TEXT.offline : null);
@@ -153,9 +153,12 @@ export function connectivityBanner(view, now = Math.floor(Date.now() / 1000), co
   const when = view.refreshedAt ? ` (${ago(view.refreshedAt, now)})` : '';
   const action = view.status === 'signInRequired' ? 'signIn' : view.status === 'failed' ? 'retry' : null;
   const suffix = reconnecting && !action ? ' Reconnecting…' : '';
+  const homeNetworkNotice = homeNetworkResult === false
+    ? ' You are away from your home network. Internal sites may be unreachable.'
+    : '';
   return {
     state: view.status === 'signInRequired' ? 'error' : 'warn',
     action,
-    text: `${cause} Sites may be out of date${when}.${suffix}`,
+    text: `${cause} Sites may be out of date${when}.${suffix}${homeNetworkNotice}`,
   };
 }
