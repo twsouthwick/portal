@@ -584,6 +584,31 @@ location. Authelia public-client issuance, platform callbacks, token refresh,
 and protected-storage behavior remain validation gates; this design is not
 evidence that those integrations work.
 
+#### Connectivity banner (owner-approved 2026-12-04; issue #153)
+
+When the live subscription stops after sign-in expiry, or the client is
+offline, reconnecting, or failed to refresh, the cached catalog stays visible
+under CLIENT-018. Previously the only cue was a header Sign in button and a
+status line on the Settings page, so stale availability (for example, a site
+still marked Offline after its pods recovered) looked current.
+
+The catalog and Settings pages show a persistent connectivity banner above the
+content, separate from the transient message banner so sign-in progress and
+errors do not overwrite it. It is a polite live region, cannot be dismissed,
+and clears itself when a refresh succeeds:
+
+- Sign-in required with a cached manifest: sign-in expired, sites may be out
+  of date, with a Sign in again action using the existing sign-in flow.
+- Offline or reconnecting: the Digital Fortress cannot be reached and sites
+  shown are from the saved refresh time.
+- Refresh failed: sites shown are from the saved refresh time, with a Retry
+  action using manual refresh.
+
+Server unavailability keeps its existing full unavailable state (CLIENT-082)
+and does not show the banner. The owner chose to keep last-known site
+availability badges unchanged; the banner is the stale-data indication. The
+web experience's Blazor reconnect modal is out of scope.
+
 #### Implementation choices (issue #12)
 
 **[owner-selected 2026-11-28]** These choices make the draft above concrete.

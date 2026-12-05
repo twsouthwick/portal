@@ -137,3 +137,25 @@ export function statusLine(view, now = Math.floor(Date.now() / 1000), connection
   }
   return line;
 }
+
+const STALE_TEXT = {
+  signInRequired: 'Your sign-in expired.',
+  offline: "Can't reach your Digital Fortress.",
+  failed: "Couldn't refresh your Digital Fortress.",
+};
+
+/** @spec CLIENT-101 CLIENT-102 */
+export function connectivityBanner(view, now = Math.floor(Date.now() / 1000), connection = null) {
+  if (!view?.manifest) return null;
+  const reconnecting = connection === 'reconnecting' && !['unavailable', 'signedOut'].includes(view.status);
+  const cause = STALE_TEXT[view.status] ?? (reconnecting ? STALE_TEXT.offline : null);
+  if (!cause) return null;
+  const when = view.refreshedAt ? ` (${ago(view.refreshedAt, now)})` : '';
+  const action = view.status === 'signInRequired' ? 'signIn' : view.status === 'failed' ? 'retry' : null;
+  const suffix = reconnecting && !action ? ' Reconnecting…' : '';
+  return {
+    state: view.status === 'signInRequired' ? 'error' : 'warn',
+    action,
+    text: `${cause} Sites may be out of date${when}.${suffix}`,
+  };
+}
