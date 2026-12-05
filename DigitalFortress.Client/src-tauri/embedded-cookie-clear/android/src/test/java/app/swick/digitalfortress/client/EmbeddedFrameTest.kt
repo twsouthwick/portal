@@ -115,7 +115,8 @@ class EmbeddedFrameTest {
         shadowOf(view).pushEntryToHistory("https://media.example.com/second")
 
         button(view, "Home").performClick()
-        EmbeddedFrame.loadFinished(view)
+        EmbeddedFrame.loadStarted(view, "https://media.example.com/start")
+        EmbeddedFrame.loadFinished(view, "https://media.example.com/start")
         assertEquals("https://media.example.com/start", view.url)
         assertFalse(view.canGoBack())
         val header = button(view, "Back").parent as LinearLayout
@@ -124,6 +125,35 @@ class EmbeddedFrameTest {
         assertTrue(button(view, "Close").minimumWidth >= 44)
 
         button(view, "Close").performClick()
+        assertTrue(embedded.isFinishing)
+    }
+
+    // @spec CLIENT-122
+    @Test
+    fun backCannotReachOldHistoryWhileHomeOrItsRedirectIsLoading() {
+        val embedded = activity()
+        val view = WebView(embedded)
+        embedded.setContentView(view)
+        EmbeddedFrame.attach(embedded, view, "Media", "https://media.example.com/start")
+        shadowOf(view).pushEntryToHistory("https://media.example.com/first")
+        shadowOf(view).pushEntryToHistory("https://media.example.com/second")
+
+        button(view, "Home").performClick()
+        EmbeddedFrame.loadFinished(view, "https://media.example.com/second")
+        button(view, "Back").performClick()
+        embedded.onBackPressedDispatcher.onBackPressed()
+        assertEquals("https://media.example.com/start", view.url)
+        assertFalse(embedded.isFinishing)
+
+        EmbeddedFrame.loadStarted(view, "https://media.example.com/start")
+        EmbeddedFrame.loadStarted(view, "https://media.example.com/redirect")
+        EmbeddedFrame.loadFinished(view, "https://media.example.com/start")
+        button(view, "Back").performClick()
+        assertFalse(embedded.isFinishing)
+        shadowOf(view).pushEntryToHistory("https://media.example.com/redirect")
+        EmbeddedFrame.loadFinished(view, "https://media.example.com/redirect")
+        assertFalse(view.canGoBack())
+        embedded.onBackPressedDispatcher.onBackPressed()
         assertTrue(embedded.isFinishing)
     }
 
@@ -208,6 +238,14 @@ class EmbeddedFrameTest {
                 assertEquals(background, focused.getPixel(size / 2, size / 2))
                 assertNull(back.backgroundTintList)
                 assertTrue(ColorUtils.calculateContrast(back.imageTintList!!.defaultColor, background) >= 4.5)
+                for (action in listOf("Home", "Close")) {
+                    val icon = (button(view, action) as ImageButton).drawable
+                    val bitmap = pixels(icon, intArrayOf(android.R.attr.state_enabled))
+                    val iconColors = (0 until size).flatMap { x ->
+                        (0 until size).map { y -> bitmap.getPixel(x, y) }
+                    }.filter { it != background }
+                    assertTrue(action, iconColors.any { ColorUtils.calculateContrast(it, background) >= 4.5 })
+                }
             }
             assertTrue(ColorUtils.calculateLuminance(backgrounds[0]) > ColorUtils.calculateLuminance(backgrounds[1]))
         } finally {
@@ -339,6 +377,7 @@ class EmbeddedFrameTest {
         val naturalDividerWidth = divider.measuredWidth
         val back = button(view, "Back")
         val fixedWidth = header.paddingLeft + header.paddingRight + back.layoutParams.width +
+            button(view, "Home").layoutParams.width + button(view, "Close").layoutParams.width +
             (back.layoutParams as LinearLayout.LayoutParams).marginEnd
         val constrainedRowWidth = nameWidth + naturalDividerWidth / 2
         val headerWidth = fixedWidth + constrainedRowWidth

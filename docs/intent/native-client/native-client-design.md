@@ -1037,13 +1037,16 @@ behavior rather than exiting the activity or navigating the hidden Digital
 Fortress webview. Returning retains the embedded cookie session for later
 visits; Digital Fortress sign-out still clears it under CLIENT-053.
 
-**[owner-approved behavior 2026-12-05; issue #202]** The trusted frame also
-provides icon-only Home and Close actions, aligned to the right of the header.
-Home clears the embedded webview's navigation history and loads the original
-site URL resolved from the active manifest. A site redirect may determine the
-final displayed page, but Home leaves no earlier embedded page reachable with
-Back and does not clear the embedded cookie session. Close exits the embedded
-view and restores the screen that launched it, regardless of remote history.
+**[owner-requested; issue #202]** The trusted frame also provides icon-only
+Home and Close actions, aligned to the right of the header. Close exits the
+embedded view and restores the screen that launched it, regardless of remote
+history.
+
+**[inferred; issue #202]** Home clears the embedded webview's navigation
+history and loads the original site URL resolved from the active manifest. A
+site redirect may determine the final displayed page, but Home leaves no
+earlier embedded page reachable with Back and does not clear the embedded
+cookie session.
 
 The page title is shown only for the authorized site's origin. A redirect to
 the configured identity provider is represented by the generic label

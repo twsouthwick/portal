@@ -149,6 +149,7 @@ object EmbeddedFrame {
 
         fun navigate() {
             try {
+                if (frame.resetHistoryOnFinish) return
                 if (webView.canGoBack()) webView.goBack()
                 else returnToDigitalFortress()
             } catch (error: Exception) {
@@ -180,20 +181,32 @@ object EmbeddedFrame {
         val frame = webView.parent?.parent as? DigitalFortressFrame
             ?: error("No embedded site is open.")
         require(siteUrl == frame.siteUrl) { "The home URL does not match the embedded site." }
-        frame.resetHistoryOnFinish = true
         try {
+            webView.stopLoading()
+            frame.resetHistoryOnFinish = true
+            frame.homeNavigationUrl = null
             webView.clearHistory()
             webView.loadUrl(siteUrl)
         } catch (error: Exception) {
             frame.resetHistoryOnFinish = false
+            frame.homeNavigationUrl = null
             throw error
         }
     }
 
+    @JvmStatic
+    fun isHomePending(webView: WebView): Boolean =
+        (webView.parent?.parent as? DigitalFortressFrame)?.resetHistoryOnFinish == true
+
     // @spec CLIENT-095 CLIENT-096
     @JvmStatic
-    fun loadStarted(webView: WebView) {
+    fun loadStarted(webView: WebView, url: String? = null) {
         val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
+        if (frame.resetHistoryOnFinish && url != null &&
+            (frame.homeNavigationUrl != null || url == frame.siteUrl)
+        ) {
+            frame.homeNavigationUrl = url
+        }
         frame.titlePending = true
         if (webView.visibility == View.VISIBLE) {
             frame.findViewWithTag<ProgressBar>("embedded-progress")?.visibility = View.VISIBLE
@@ -202,11 +215,14 @@ object EmbeddedFrame {
 
     // @spec CLIENT-095 CLIENT-096
     @JvmStatic
-    fun loadFinished(webView: WebView) {
+    fun loadFinished(webView: WebView, url: String? = null) {
         val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
-        if (frame.resetHistoryOnFinish) {
+        if (frame.resetHistoryOnFinish && url != null &&
+            url == frame.homeNavigationUrl && url == webView.url
+        ) {
             webView.clearHistory()
             frame.resetHistoryOnFinish = false
+            frame.homeNavigationUrl = null
         }
         if (frame.titlePending) frame.rawTitle = null
         frame.titlePending = false
@@ -267,6 +283,7 @@ object EmbeddedFrame {
     }
 
     private class FrameActionIcon(private val home: Boolean) : Drawable() {
+        private var tint: ColorStateList? = null
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 1.8f
@@ -317,6 +334,21 @@ object EmbeddedFrame {
             invalidateSelf()
         }
 
+        override fun setTintList(tint: ColorStateList?) {
+            this.tint = tint
+            onStateChange(state)
+        }
+
+        override fun onStateChange(state: IntArray): Boolean {
+            val color = tint?.getColorForState(state, tint!!.defaultColor) ?: Color.BLACK
+            if (paint.color == color) return false
+            paint.color = color
+            invalidateSelf()
+            return true
+        }
+
+        override fun isStateful(): Boolean = tint?.isStateful == true || super.isStateful()
+
         @Deprecated("Deprecated in Java")
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
@@ -330,6 +362,7 @@ object EmbeddedFrame {
         var rawTitle: String? = null
         var titlePending = false
         var resetHistoryOnFinish = false
+        var homeNavigationUrl: String? = null
 
         init { orientation = VERTICAL }
 

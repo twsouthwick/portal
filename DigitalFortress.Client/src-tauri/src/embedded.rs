@@ -385,6 +385,14 @@ fn close_active_view<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<bool, Stri
     Ok(false)
 }
 
+#[cfg(not(target_os = "android"))]
+fn close_active_view_for_home<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    if !close_active_view(app)? {
+        return Err("No embedded site is open.".to_owned());
+    }
+    Ok(())
+}
+
 fn require_frame<R: tauri::Runtime>(caller: &tauri::Webview<R>) -> Result<(), String> {
     if caller.label() != FRAME_LABEL || caller.window().label() != FRAME_LABEL {
         return Err(
@@ -557,6 +565,22 @@ mod frame_tests {
         assert!(app.get_webview_window(FRAME_LABEL).is_none());
         assert!(close_active_view(app.handle()).unwrap());
     }
+
+    // @spec CLIENT-122
+    #[test]
+    fn home_requires_an_active_frame_after_teardown() {
+        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+        assert!(close_active_view_for_home(app.handle()).is_err());
+        WebviewWindowBuilder::new(
+            &app,
+            FRAME_LABEL,
+            WebviewUrl::App("embedded-frame.html".into()),
+        )
+        .build()
+        .unwrap();
+        assert!(close_active_view_for_home(app.handle()).is_ok());
+        assert!(close_active_view_for_home(app.handle()).is_err());
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -682,7 +706,7 @@ pub async fn embedded_site_home(
 
     #[cfg(not(target_os = "android"))]
     {
-        close_active_view(&app)?;
+        close_active_view_for_home(&app)?;
         let navigation = NavigationPolicy::new(site.site_url.as_str(), &site.issuer_origin)?;
         *embedded
             .navigation
@@ -704,6 +728,7 @@ pub async fn embedded_site_home(
             embedded.title.clone(),
         ) {
             let _ = close_and_restore_digital_fortress(&app);
+            report_open_error(&app, &error);
             return Err(error);
         }
         Ok(())
@@ -799,7 +824,7 @@ fn profile_directory(app: &AppHandle) -> Result<std::path::PathBuf, String> {
 }
 
 #[cfg(not(target_os = "android"))]
-fn report_open_error(app: &AppHandle, message: &'static str) {
+fn report_open_error(app: &AppHandle, message: &str) {
     if let Err(emit_error) = app.emit("embedded-site-error", message) {
         eprintln!("{message}; could not notify the Digital Fortress window: {emit_error}");
     }
