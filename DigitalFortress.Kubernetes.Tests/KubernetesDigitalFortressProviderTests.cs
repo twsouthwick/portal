@@ -620,6 +620,52 @@ public class KubernetesDigitalFortressProviderTests
         });
     }
 
+    // @spec SITE-046 K8S-031
+    [Fact]
+    public async Task ResourceClient_ListsAndWatchesProfilesOnlyInTheSelectedNamespace()
+    {
+        var handler = new KubernetesHandler();
+        handler.Responses.Enqueue("""{"metadata":{"resourceVersion":"11","continue":"next"},"items":[]}""");
+        handler.Responses.Enqueue("{\"type\":\"BOOKMARK\",\"object\":{\"metadata\":{\"resourceVersion\":\"12\"}}}\n");
+        using var kubernetes = CreateClient(handler);
+        var client = new KubernetesResourceClient(kubernetes);
+        var key = new KubernetesResourceKey(KubernetesResourceKind.UserProfile, "profiles");
+
+        var page = await client.ListAsync(key, "prior", default);
+        var connected = false;
+        var changes = new List<KubernetesResourceEvent>();
+        await foreach (var change in client.WatchAsync(key, "11", 30, default, () => connected = true))
+            changes.Add(change);
+
+        Assert.Equal("11", page.ResourceVersion);
+        Assert.True(connected);
+        Assert.Single(changes);
+        Assert.Equal(WatchEventType.Bookmark, changes[0].Type);
+        Assert.All(handler.Requests, request =>
+            Assert.Equal("/apis/digitalfortress.swick.app/v1alpha1/namespaces/profiles/digitalfortressuserprofiles", request.AbsolutePath));
+        Assert.Contains("continue=prior", handler.Requests[0].Query);
+        Assert.Contains("limit=50", handler.Requests[0].Query);
+        Assert.Contains("watch=true", handler.Requests[1].Query);
+        Assert.Contains("resourceVersion=11", handler.Requests[1].Query);
+    }
+
+    // @spec SITE-047 K8S-031
+    [Fact]
+    public async Task ResourceClient_DoesNotReportProfileWatchConnectedWhenAccessIsDenied()
+    {
+        var handler = new KubernetesHandler { Status = HttpStatusCode.Forbidden };
+        using var kubernetes = CreateClient(handler);
+        var client = new KubernetesResourceClient(kubernetes);
+        var key = new KubernetesResourceKey(KubernetesResourceKind.UserProfile, "profiles");
+        var connected = false;
+
+        await Assert.ThrowsAnyAsync<Exception>(async () =>
+        {
+            await foreach (var _ in client.WatchAsync(key, "11", 30, default, () => connected = true)) { }
+        });
+        Assert.False(connected);
+    }
+
     private static async Task<TInner> AssertUnavailableAsync<TInner>(IDigitalFortressProvider provider) where TInner : Exception
     {
         var error = await Assert.ThrowsAsync<DigitalFortressCatalogUnavailableException>(async () => await provider.GetSiteDetailsAsync());
@@ -781,7 +827,8 @@ public class KubernetesDigitalFortressProviderTests
 
         public async IAsyncEnumerable<KubernetesResourceEvent> WatchAsync(
             KubernetesResourceKey key, string resourceVersion, int timeoutSeconds,
-            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken,
+            Action? onConnected = null)
         {
             if (WatchFailure?.Invoke(key) is { } failure)
             {
@@ -792,6 +839,7 @@ public class KubernetesDigitalFortressProviderTests
             {
                 _active[key] = _active.GetValueOrDefault(key) + 1;
             }
+            onConnected?.Invoke();
             try
             {
                 while (true)

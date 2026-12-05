@@ -102,10 +102,12 @@ release namespace. Without an instance ID, profile storage remains
 unconfigured; the provider does not use in-memory or other ephemeral storage.
 
 With `rbac.create=true`, the chart creates a separate Role and RoleBinding in
-the profile namespace, granting only `get`, `create`, and `update` on
-`digitalfortressuserprofiles`. It does not add profile access to the
+the profile namespace, granting only `get`, `create`, `update`, `list`, and
+`watch` on `digitalfortressuserprofiles`. It does not add profile access to the
 cluster-wide catalog role. If `rbac.create=false`, provide equivalent
-namespaced permissions yourself.
+namespaced permissions yourself before upgrading. The profile namespace is
+independent of `rbac.namespaces`, which controls managed-catalog dependencies.
+List/watch access permits reading all profiles in that namespace.
 
 Profiles contain private site URLs and preferences. Before storing production
 profiles, configure and verify Kubernetes API-server encryption at rest for

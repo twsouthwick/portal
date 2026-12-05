@@ -311,6 +311,9 @@ public sealed class BrowserOfflinePreferenceTests
 
     internal sealed class MemoryProfiles : IUserProfileProvider
     {
+        public UserProfileChangeSubscription Subscribe(UserProfileIdentity identity) =>
+            throw new UserProfileUnavailableException("Profile notifications are not configured in this test.");
+
         public Dictionary<UserProfileIdentity, UserProfileRecord> Records { get; } = [];
         public int Writes { get; private set; }
         public bool Unavailable { get; set; }

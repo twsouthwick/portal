@@ -31,10 +31,12 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Web.Tests/SiteContentTests.cs`
 - `DigitalFortress.Web.Tests/KubernetesUserProfileProviderTests.cs`
 - `DigitalFortress.Web.Tests/UserProfileEndpointTests.cs`
+- `DigitalFortress.Web.Tests/UserProfileChangeTests.cs`
 
 ### Code
 - `DigitalFortress.Web/Services/`
 - `DigitalFortress.Web/Services/UserProfileProvider.cs`
+- `DigitalFortress.Web/Services/UserProfileChangeNotifications.cs`
 - `DigitalFortress.Web/Services/UserProfileService.cs`
 - `DigitalFortress.Web/Services/UserProfileValidation.cs`
 - `DigitalFortress.Web/Program.cs`
@@ -64,7 +66,7 @@ Running, Ready=True, and a missing deletion timestamp.
 | Home-network manifest configuration | SITE-027, SITE-028, SITE-029 |
 | Live snapshots and change tokens | SITE-030, SITE-031, SITE-032, SITE-033, SITE-034, SITE-035, SITE-036 |
 | Retained offline sites and additive availability | SITE-037 |
-| User profile contract and provider | SITE-038–SITE-044 |
+| User profile contract and provider | SITE-038–SITE-048 |
 
 ## Key Findings
 

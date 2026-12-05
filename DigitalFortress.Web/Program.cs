@@ -141,6 +141,8 @@ builder.Services.AddOpenApi(options =>
     {
         if (context.Description.RelativePath?.StartsWith("api/profile", StringComparison.Ordinal) == true)
         {
+            if (context.Description.RelativePath == "api/profile/changes")
+                return Task.CompletedTask;
             operation.RequestBody?.Content?.Remove("*/*");
             if (context.Description.HttpMethod != "GET")
             {

@@ -11,11 +11,12 @@ public enum KubernetesResourceKind
 {
     DigitalFortressSite,
     ConfigMap,
-    Pod
+    Pod,
+    UserProfile
 }
 
 /// <summary>
-/// Identifies a site, named ConfigMap, or label-selected pod list/watch subscription.
+/// Identifies a site, named ConfigMap, label-selected pod, or namespaced profile list/watch subscription.
 /// </summary>
 public readonly record struct KubernetesResourceKey(KubernetesResourceKind Kind, string? Namespace = null, string? Name = null)
 {
@@ -29,7 +30,7 @@ public sealed record KubernetesResourcePage(IReadOnlyList<JsonElement> Items, st
 public readonly record struct KubernetesResourceEvent(WatchEventType Type, JsonElement Object);
 
 /// <summary>
-/// Lists and watches the raw Kubernetes resources used by the live catalog.
+/// Lists and watches the raw Kubernetes resources used by the live catalog and profiles.
 /// </summary>
 public interface IKubernetesResourceClient
 {
@@ -37,7 +38,8 @@ public interface IKubernetesResourceClient
         KubernetesResourceKey key, string? continueToken, CancellationToken cancellationToken);
 
     IAsyncEnumerable<KubernetesResourceEvent> WatchAsync(
-        KubernetesResourceKey key, string resourceVersion, int timeoutSeconds, CancellationToken cancellationToken);
+        KubernetesResourceKey key, string resourceVersion, int timeoutSeconds, CancellationToken cancellationToken,
+        Action? onConnected = null);
 }
 
 /// <summary>
@@ -50,13 +52,15 @@ public sealed class KubernetesWatchException(string message) : Exception(message
 /// </summary>
 public sealed class KubernetesResourceExpiredException(string message) : Exception(message);
 
-// @spec SITE-031 SITE-032 SITE-033
+// @spec SITE-031 SITE-032 SITE-033 K8S-031
 public sealed class KubernetesResourceClient : IKubernetesResourceClient
 {
     internal const string Group = "digitalfortress.swick.app";
     internal const string Version = "v1alpha1";
     internal const string Plural = "digitalfortresssites";
+    internal const string ProfilePlural = "digitalfortressuserprofiles";
     private const int PageSize = 500;
+    private const int ProfilePageSize = 50;
     private readonly object _clientLock = new();
     private readonly Func<IKubernetes> _kubernetesFactory;
     private IKubernetes? _kubernetes;
@@ -80,6 +84,10 @@ public sealed class KubernetesResourceClient : IKubernetesResourceClient
                 await kubernetes.CustomObjects.ListClusterCustomObjectAsync<JsonElement>(
                     Group, Version, Plural,
                     continueParameter: continueToken, limit: PageSize, cancellationToken: cancellationToken),
+            KubernetesResourceKind.UserProfile =>
+                await kubernetes.CustomObjects.ListNamespacedCustomObjectAsync<JsonElement>(
+                    Group, Version, key.Namespace, ProfilePlural,
+                    continueParameter: continueToken, limit: ProfilePageSize, cancellationToken: cancellationToken),
             KubernetesResourceKind.ConfigMap => JsonDocument.Parse(KubernetesJson.Serialize(
                 await kubernetes.CoreV1.ListNamespacedConfigMapAsync(
                     key.Namespace, continueParameter: continueToken, fieldSelector: FieldSelector(key),
@@ -94,7 +102,7 @@ public sealed class KubernetesResourceClient : IKubernetesResourceClient
         if (list.ValueKind != JsonValueKind.Object ||
             !list.TryGetProperty("items", out var items) ||
             items.ValueKind is not (JsonValueKind.Array or JsonValueKind.Null) ||
-            key.Kind == KubernetesResourceKind.Pod && items.ValueKind != JsonValueKind.Array)
+            key.Kind is KubernetesResourceKind.Pod or KubernetesResourceKind.UserProfile && items.ValueKind != JsonValueKind.Array)
         {
             throw new InvalidDataException($"Kubernetes returned an invalid {key.Kind} list.");
         }
@@ -114,7 +122,7 @@ public sealed class KubernetesResourceClient : IKubernetesResourceClient
 
     public async IAsyncEnumerable<KubernetesResourceEvent> WatchAsync(
         KubernetesResourceKey key, string resourceVersion, int timeoutSeconds,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+        [EnumeratorCancellation] CancellationToken cancellationToken, Action? onConnected = null)
     {
         var kubernetes = GetClient();
         IAsyncEnumerable<(WatchEventType, JsonElement)> events;
@@ -125,22 +133,25 @@ public sealed class KubernetesResourceClient : IKubernetesResourceClient
             events = key.Kind switch
             {
                 KubernetesResourceKind.DigitalFortressSite =>
-                    kubernetes.CustomObjects.ListClusterCustomObjectWithHttpMessagesAsync<object>(
+                    await OpenWatchAsync(kubernetes.CustomObjects.ListClusterCustomObjectWithHttpMessagesAsync<object>(
                         Group, Version, Plural, allowWatchBookmarks: true, resourceVersion: resourceVersion,
-                        timeoutSeconds: timeoutSeconds, watch: true, cancellationToken: cancellationToken)
-                    .WatchAsync<JsonElement, object>(OnError, cancellationToken),
+                        timeoutSeconds: timeoutSeconds, watch: true, cancellationToken: cancellationToken),
+                        OnError, onConnected, cancellationToken),
+                KubernetesResourceKind.UserProfile =>
+                    await OpenWatchAsync(kubernetes.CustomObjects.ListNamespacedCustomObjectWithHttpMessagesAsync<object>(
+                        Group, Version, key.Namespace, ProfilePlural, allowWatchBookmarks: true,
+                        resourceVersion: resourceVersion, timeoutSeconds: timeoutSeconds, watch: true,
+                        cancellationToken: cancellationToken), OnError, onConnected, cancellationToken),
                 KubernetesResourceKind.ConfigMap =>
-                    kubernetes.CoreV1.ListNamespacedConfigMapWithHttpMessagesAsync(
+                    await OpenWatchAsync(kubernetes.CoreV1.ListNamespacedConfigMapWithHttpMessagesAsync(
                         key.Namespace, allowWatchBookmarks: true, fieldSelector: FieldSelector(key),
                         resourceVersion: resourceVersion, timeoutSeconds: timeoutSeconds, watch: true,
-                        cancellationToken: cancellationToken)
-                    .WatchAsync<JsonElement, k8s.Models.V1ConfigMapList>(OnError, cancellationToken),
+                        cancellationToken: cancellationToken), OnError, onConnected, cancellationToken),
                 KubernetesResourceKind.Pod =>
-                    kubernetes.CoreV1.ListNamespacedPodWithHttpMessagesAsync(
+                    await OpenWatchAsync(kubernetes.CoreV1.ListNamespacedPodWithHttpMessagesAsync(
                         key.Namespace, allowWatchBookmarks: true, labelSelector: key.Name,
                         resourceVersion: resourceVersion, timeoutSeconds: timeoutSeconds, watch: true,
-                        cancellationToken: cancellationToken)
-                    .WatchAsync<JsonElement, k8s.Models.V1PodList>(OnError, cancellationToken),
+                        cancellationToken: cancellationToken), OnError, onConnected, cancellationToken),
                 _ => throw new ArgumentOutOfRangeException(nameof(key), key, null)
             };
         }
@@ -182,6 +193,15 @@ public sealed class KubernetesResourceClient : IKubernetesResourceClient
         {
             await enumerator.DisposeAsync();
         }
+    }
+
+    private static async Task<IAsyncEnumerable<(WatchEventType, JsonElement)>> OpenWatchAsync<T>(
+        Task<HttpOperationResponse<T>> request, Action<Exception> onError, Action? onConnected,
+        CancellationToken cancellationToken)
+    {
+        var response = await request;
+        onConnected?.Invoke();
+        return Task.FromResult(response).WatchAsync<JsonElement, T>(onError, cancellationToken);
     }
 
     private static string FieldSelector(KubernetesResourceKey key) => $"metadata.name={key.Name}";

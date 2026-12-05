@@ -192,6 +192,30 @@ provider where possible. Providers that issue pairwise subjects separately
 for the web and native clients require an operator-compatible OIDC
 configuration; never join the differing subjects by email or display name.
 
+## Live Profile Notifications (approved for issue #129)
+
+`GET /api/profile/changes` uses the existing profile API's bearer-only
+authorization and derives its account from the validated principal and
+configured instance. Neither a URL parameter nor an event supplies an account
+selector or profile data. The separate SSE stream sends an initial generic
+`changed` when profile monitoring is synchronized or `unavailable` while it
+is not, followed by coalesced notifications and heartbeat comments. Here
+`unavailable` means that notification delivery cannot be guaranteed; profile
+reads and the managed catalog have their own availability outcomes. A
+recovered monitor emits `changed` for every active profile subscription so
+clients re-fetch, even if no profile changed during the outage. Unconfigured
+profile storage returns a `503` problem before starting a stream.
+
+The stream disables caching and proxy buffering. Clients establish it before
+their initial profile read. It closes at the validated bearer token's expiry
+and releases the subscription on request cancellation or host shutdown.
+Clients refresh tokens and reconnect without putting credentials in URLs;
+reconnection starts from current state instead of replaying private events.
+The existing `/api/manifest/changes` carries only AUTH-025's generic managed
+catalog state and does not receive profile invalidations. Blazor circuits
+subscribe in process under their authenticated principal; no new SignalR hub
+is introduced. The Development OpenAPI document describes the new stream.
+
 ## Live Manifest Notifications (owner-approved design, 2026-11-30)
 
 For the owner-selected native live updates, the approved

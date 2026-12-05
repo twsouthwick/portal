@@ -194,7 +194,12 @@ its authenticated principal; native HTTP calls use the existing validated
 bearer-token boundary. Both resolve the same server-side identity and enforce
 the same profile validation and concurrency rules. Profile notifications are
 generic account-scoped invalidations, separate from the managed-catalog change
-stream; native SSE and Blazor in-process delivery are detailed in #129.
+stream. The approved #129 delivery uses a bearer-authenticated SSE stream for
+native clients and the same account-scoped in-process subscription for Blazor
+circuits, without a new SignalR hub. A namespaced Kubernetes profile watch
+notifies all connected server instances; clients re-read the profile and use
+its existing conditional-write validators rather than receiving profile data
+in events. Watch failure and recovery are independent of catalog availability.
 
 The affected component designs keep the boundaries separate: Identity and
 Access owns validated account scope and endpoint authentication; Site Catalog

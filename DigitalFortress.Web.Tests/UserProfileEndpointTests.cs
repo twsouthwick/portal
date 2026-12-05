@@ -13,8 +13,10 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -25,6 +27,169 @@ namespace DigitalFortress.Web.Tests;
 
 public sealed class UserProfileEndpointTests
 {
+    // @spec AUTH-038 AUTH-039
+    [Fact]
+    public async Task ProfileChangesRequiresBearerAndValidatedAccount()
+    {
+        using var factory = new ProfileFactory();
+        using var client = factory.CreateClient();
+
+        using var anonymous = await client.GetAsync("/api/profile/changes");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        Assert.Contains(anonymous.Headers.WwwAuthenticate, value => value.Scheme == "Bearer");
+        Assert.True(anonymous.Headers.CacheControl?.NoStore);
+
+        var cookieOptions = factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(CookieAuthenticationDefaults.AuthenticationScheme);
+        var ticket = new AuthenticationTicket(Principal("alice"), CookieAuthenticationDefaults.AuthenticationScheme);
+        using var cookieRequest = new HttpRequestMessage(HttpMethod.Get, "/api/profile/changes");
+        cookieRequest.Headers.Add("Cookie", $"digital-fortress.session={cookieOptions.TicketDataFormat.Protect(ticket)}");
+        using var cookie = await client.SendAsync(cookieRequest);
+        Assert.Equal(HttpStatusCode.Unauthorized, cookie.StatusCode);
+
+        using var invalidRequest = new HttpRequestMessage(HttpMethod.Get, "/api/profile/changes");
+        invalidRequest.Headers.Authorization = new("Bearer", Token(null));
+        using var invalid = await client.SendAsync(invalidRequest);
+        Assert.Equal(HttpStatusCode.Forbidden, invalid.StatusCode);
+
+        using var expiredRequest = new HttpRequestMessage(HttpMethod.Get, "/api/profile/changes");
+        expiredRequest.Headers.Authorization = new("Bearer", Token("alice", expires: DateTime.UtcNow.AddSeconds(-1)));
+        using var expired = await client.SendAsync(expiredRequest);
+        Assert.Equal(HttpStatusCode.Unauthorized, expired.StatusCode);
+    }
+
+    // @spec AUTH-038 AUTH-039 AUTH-040 SITE-045 SITE-047
+    [Fact]
+    public async Task ProfileChangesArePrivateAndDoNotInvalidateOtherAccountsOrTheCatalog()
+    {
+        using var source = new TestCatalog();
+        using var factory = new ProfileFactory(catalog: source);
+        factory.Notifications.SetAvailable(true);
+        using var client = factory.CreateClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var aliceRequest = new HttpRequestMessage(HttpMethod.Get, "/api/profile/changes?subject=bob&instanceId=other");
+        aliceRequest.Headers.Authorization = new("Bearer", Token("alice"));
+        using var aliceResponse = await client.SendAsync(aliceRequest, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        Assert.Equal(HttpStatusCode.OK, aliceResponse.StatusCode);
+        Assert.Equal("text/event-stream", aliceResponse.Content.Headers.ContentType?.MediaType);
+        Assert.True(aliceResponse.Headers.CacheControl?.Private);
+        Assert.True(aliceResponse.Headers.CacheControl?.NoStore);
+        Assert.Equal("no", aliceResponse.Headers.GetValues("X-Accel-Buffering").Single());
+        using var alice = new StreamReader(await aliceResponse.Content.ReadAsStreamAsync(timeout.Token));
+        Assert.Equal("event: changed", await alice.ReadLineAsync(timeout.Token));
+        Assert.Equal("data: changed", await alice.ReadLineAsync(timeout.Token));
+        Assert.Equal("", await alice.ReadLineAsync(timeout.Token));
+
+        using var bobRequest = new HttpRequestMessage(HttpMethod.Get, "/api/profile/changes");
+        bobRequest.Headers.Authorization = new("Bearer", Token("bob"));
+        using var bobResponse = await client.SendAsync(bobRequest, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        using var bob = new StreamReader(await bobResponse.Content.ReadAsStreamAsync(timeout.Token));
+        Assert.Equal("event: changed", await ReadEvent(bob, timeout.Token));
+
+        using var catalogRequest = new HttpRequestMessage(HttpMethod.Get, "/api/manifest/changes");
+        catalogRequest.Headers.Authorization = new("Bearer", Token("alice"));
+        using var catalogResponse = await client.SendAsync(catalogRequest, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        using var catalog = new StreamReader(await catalogResponse.Content.ReadAsStreamAsync(timeout.Token));
+        Assert.Equal("event: changed", await ReadEvent(catalog, timeout.Token));
+
+        var initial = await Send(client, HttpMethod.Get);
+        var saved = await Send(client, HttpMethod.Patch, """{"settings":{"hideOfflineApps":true}}""", Tag(initial));
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var resourceName = factory.Resources.Resources.Keys.Single().Split('/')[1];
+        factory.Notifications.Notify(resourceName);
+        Assert.Equal("event: changed", await ReadEvent(alice, timeout.Token));
+        var bobNext = ReadEvent(bob, timeout.Token);
+        var catalogNext = ReadEvent(catalog, timeout.Token);
+        await AssertPending(bobNext);
+        await AssertPending(catalogNext);
+
+        factory.Notifications.SetAvailable(false);
+        Assert.Equal("event: unavailable", await ReadEvent(alice, timeout.Token));
+        Assert.Equal("event: unavailable", await bobNext);
+        await AssertPending(catalogNext);
+        factory.Notifications.SetAvailable(true);
+        Assert.Equal("event: changed", await ReadEvent(alice, timeout.Token));
+        Assert.Equal("event: changed", await ReadEvent(bob, timeout.Token));
+
+        source.SetUnavailable();
+        Assert.Equal("event: unavailable", await catalogNext);
+        using var noProfileOutage = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ReadEvent(alice, noProfileOutage.Token));
+    }
+
+    // @spec AUTH-038 AUTH-039 SITE-047
+    [Fact]
+    public async Task ProfileChangesReportsMonitorRecoveryAndExpiresWithTheBearerToken()
+    {
+        using var factory = new ProfileFactory();
+        using var configured = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.PostConfigure<JwtBearerOptions>(ClientManifestEndpointExtensions.AuthenticationScheme, options =>
+                options.Events.OnTokenValidated = context =>
+                {
+                    context.Properties.ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(5);
+                    return Task.CompletedTask;
+                })));
+        using var client = configured.CreateClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/profile/changes");
+        request.Headers.Authorization = new("Bearer", Token("alice", expires: DateTime.UtcNow.AddSeconds(3)));
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(timeout.Token));
+        Assert.Equal("event: unavailable", await ReadEvent(reader, timeout.Token));
+        factory.Notifications.SetAvailable(true);
+        Assert.Equal("event: changed", await ReadEvent(reader, timeout.Token));
+        Assert.Null(await ReadEvent(reader, timeout.Token));
+
+        using var unconfigured = new ProfileFactory(instance: "");
+        using var unconfiguredClient = unconfigured.CreateClient();
+        using var failedRequest = new HttpRequestMessage(HttpMethod.Get, "/api/profile/changes");
+        failedRequest.Headers.Authorization = new("Bearer", Token("alice"));
+        using var failed = await unconfiguredClient.SendAsync(failedRequest, timeout.Token);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, failed.StatusCode);
+        Assert.Equal("application/problem+json", failed.Content.Headers.ContentType?.MediaType);
+    }
+
+    // @spec AUTH-039
+    [Fact]
+    public async Task ProfileChangesClosesWhenTheHostStops()
+    {
+        using var factory = new ProfileFactory();
+        factory.Notifications.SetAvailable(true);
+        using var client = factory.CreateClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/profile/changes");
+        request.Headers.Authorization = new("Bearer", Token("alice"));
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(timeout.Token));
+        Assert.Equal("event: changed", await ReadEvent(reader, timeout.Token));
+        factory.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+        Assert.Null(await ReadEvent(reader, timeout.Token));
+    }
+
+    // @spec AUTH-039
+    [Fact]
+    public async Task ProfileChangesSendsHeartbeatCommentsWithoutInvalidations()
+    {
+        using var factory = new ProfileFactory();
+        factory.Notifications.SetAvailable(true);
+        using var configured = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.Configure<UserProfileChangeStreamOptions>(options => options.HeartbeatInterval = TimeSpan.FromMilliseconds(50))));
+        using var client = configured.CreateClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/profile/changes");
+        request.Headers.Authorization = new("Bearer", Token("alice"));
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(timeout.Token));
+        Assert.Equal("event: changed", await reader.ReadLineAsync(timeout.Token));
+        Assert.Equal("data: changed", await reader.ReadLineAsync(timeout.Token));
+        Assert.Equal("", await reader.ReadLineAsync(timeout.Token));
+        for (var index = 0; index < 3; index++)
+        {
+            Assert.Equal(": heartbeat", await reader.ReadLineAsync(timeout.Token));
+            Assert.Equal("", await reader.ReadLineAsync(timeout.Token));
+        }
+    }
+
     // @spec CLIENT-099 CLIENT-111 CLIENT-107 AUTH-031 AUTH-032 UX-028
     [Fact]
     public async Task BrowserAndNativeProfileApiSharePreferencesAndResolveStaleWrites()
@@ -507,10 +672,11 @@ public sealed class UserProfileEndpointTests
 
     private static readonly SymmetricSecurityKey Key = new(RandomNumberGenerator.GetBytes(32));
 
-    private static string Token(string? subject, string audience = "digital-fortress-api", string issuer = "https://identity.test") =>
+    private static string Token(string? subject, string audience = "digital-fortress-api",
+        string issuer = "https://identity.test", DateTime? expires = null) =>
         new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
-            Issuer = issuer, Audience = audience, Expires = DateTime.UtcNow.AddMinutes(5),
+            Issuer = issuer, Audience = audience, Expires = expires ?? DateTime.UtcNow.AddMinutes(5),
             Claims = subject is null ? new Dictionary<string, object>() : new Dictionary<string, object> { ["sub"] = subject },
             SigningCredentials = new(Key, SecurityAlgorithms.HmacSha256)
         });
@@ -529,11 +695,20 @@ public sealed class UserProfileEndpointTests
     private static string Tag(HttpResponseMessage response) => Assert.IsType<EntityTagHeaderValue>(response.Headers.ETag).ToString();
     private static async Task<JsonObject> Body(HttpResponseMessage response) =>
         JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
+    private static async Task<string?> ReadEvent(StreamReader reader, CancellationToken cancellationToken)
+    {
+        while (await reader.ReadLineAsync(cancellationToken) is { } line)
+            if (line.StartsWith("event: ", StringComparison.Ordinal)) return line;
+        return null;
+    }
+    private static async Task AssertPending(Task task) =>
+        Assert.NotSame(task, await Task.WhenAny(task, Task.Delay(350)));
 
-    private sealed class ProfileFactory(ProfileResources? resources = null, string instance = "instance-a")
+    private sealed class ProfileFactory(ProfileResources? resources = null, string instance = "instance-a", TestCatalog? catalog = null)
         : WebApplicationFactory<Program>
     {
         public ProfileResources Resources { get; } = resources ?? new();
+        public UserProfileChangeHub Notifications { get; } = new();
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
@@ -546,7 +721,12 @@ public sealed class UserProfileEndpointTests
                 services.RemoveAll<UserProfileStoreOptions>();
                 var options = new UserProfileStoreOptions { InstanceId = instance, Namespace = "profiles" };
                 services.AddSingleton(options);
-                services.AddSingleton<IUserProfileProvider>(new KubernetesUserProfileProvider(options, Resources));
+                services.AddSingleton<IUserProfileProvider>(new KubernetesUserProfileProvider(options, Resources, Notifications));
+                if (catalog is not null)
+                {
+                    services.RemoveAll<IDigitalFortressProvider>();
+                    services.AddSingleton<IDigitalFortressProvider>(catalog);
+                }
                 services.PostConfigure<JwtBearerOptions>(ClientManifestEndpointExtensions.AuthenticationScheme, options =>
                 {
                     var configuration = new OpenIdConnectConfiguration { Issuer = "https://identity.test" };
@@ -555,6 +735,27 @@ public sealed class UserProfileEndpointTests
                 });
             });
         }
+    }
+
+    private sealed class TestCatalog : IDigitalFortressProvider, IDisposable
+    {
+        private CancellationTokenSource _changes = new();
+        private bool _unavailable;
+
+        public IChangeToken GetChangeToken() => new CancellationChangeToken(_changes.Token);
+        public ValueTask<DigitalFortressDetails> GetSiteDetailsAsync(CancellationToken cancellationToken = default) =>
+            _unavailable
+                ? ValueTask.FromException<DigitalFortressDetails>(new DigitalFortressCatalogUnavailableException("Catalog unavailable."))
+                : ValueTask.FromResult(new DigitalFortressDetails("Test"));
+
+        public void SetUnavailable()
+        {
+            _unavailable = true;
+            using var previous = Interlocked.Exchange(ref _changes, new CancellationTokenSource());
+            previous.Cancel();
+        }
+
+        public void Dispose() => _changes.Dispose();
     }
 
     private sealed class ProfileResources : IUserProfileResourceClient

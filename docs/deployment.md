@@ -321,11 +321,43 @@ instance ID unset to run without profile storage; profile API calls then
 return `503` while catalog and sign-in behavior remain independent.
 
 With `rbac.create=true`, the chart creates a separate namespaced Role and
-RoleBinding limited to `get`, `create`, and `update` on
+RoleBinding limited to `get`, `create`, `update`, `list`, and `watch` on
 `digitalfortressuserprofiles`. It does not grant profile access through the
 cluster-wide catalog role. With `rbac.create=false`, supply equivalent
-permissions in the selected namespace. `crds.install=false` also requires the
-profile CRD to be managed externally.
+permissions in the selected profile namespace, independently of the
+`rbac.namespaces` used for managed-catalog dependencies. For example, replace
+the namespace and service-account values below with those for your deployment:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: digital-fortress-user-profiles
+  namespace: digital-fortress-profiles
+rules:
+  - apiGroups: ["digitalfortress.swick.app"]
+    resources: ["digitalfortressuserprofiles"]
+    verbs: ["get", "create", "update", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: digital-fortress-user-profiles
+  namespace: digital-fortress-profiles
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: digital-fortress-user-profiles
+subjects:
+  - kind: ServiceAccount
+    name: digital-fortress-digital-fortress
+    namespace: digital-fortress
+```
+
+List/watch permission allows the application to read every profile in that
+namespace. Monitor permission or connectivity failures make profile change
+notifications unavailable; the managed catalog remains independent.
+`crds.install=false` also requires the profile CRD to be managed externally.
 
 Profiles contain personal URLs and preferences. Before using profile storage
 in production, configure and verify Kubernetes API-server encryption at rest

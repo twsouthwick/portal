@@ -25,6 +25,7 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Web.Tests/SiteContentTests.cs`
 - `DigitalFortress.Web.Tests/ClientManifestEndpointTests.cs`
 - `DigitalFortress.Web.Tests/UserProfileEndpointTests.cs`
+- `DigitalFortress.Web.Tests/UserProfileChangeTests.cs`
 
 ### Code
 - `DigitalFortress.Web/Program.cs`
@@ -59,7 +60,7 @@ endpoint in `SiteDetailsExtensions.cs`; role-aware UI filtering in
 | Development OpenAPI (#7) | AUTH-017, AUTH-018, AUTH-019 |
 | Native OIDC discovery (#12) | AUTH-020, AUTH-021, AUTH-022 |
 | Live manifest notifications | AUTH-024, AUTH-025, AUTH-026, AUTH-027, AUTH-028 |
-| User profile authentication and API | AUTH-029–AUTH-037 |
+| User profile authentication and API | AUTH-029–AUTH-041 |
 
 ## Key Findings
 
