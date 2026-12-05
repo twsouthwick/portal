@@ -311,7 +311,7 @@ public sealed class KubernetesUserProfileProvider(
             !site.TryGetProperty("name", out var name) ||
             name.ValueKind != JsonValueKind.String ||
             string.IsNullOrWhiteSpace(name.GetString()) ||
-            name.GetString()!.Length > 120 ||
+            CountRunes(name.GetString()!) > 120 ||
             !site.TryGetProperty("url", out var url) ||
             url.ValueKind != JsonValueKind.String ||
             Encoding.UTF8.GetByteCount(url.GetString()!) > 2048 ||
@@ -332,7 +332,7 @@ public sealed class KubernetesUserProfileProvider(
         if (site.TryGetProperty("icon", out var icon) &&
             (icon.ValueKind != JsonValueKind.String ||
              Encoding.UTF8.GetByteCount(icon.GetString()!) > 64 ||
-             !Regex.IsMatch(icon.GetString()!, "^bi bi-[a-z0-9-]+$", RegexOptions.CultureInvariant)))
+             !Regex.IsMatch(icon.GetString()!, @"\Abi bi-[a-z0-9-]+\z", RegexOptions.CultureInvariant)))
         {
             throw new UserProfileDataException($"Personal site '{id}' has an invalid icon.");
         }
@@ -376,6 +376,14 @@ public sealed class KubernetesUserProfileProvider(
     }
 
     private static string NewGeneration() => Guid.NewGuid().ToString("N");
+
+    private static int CountRunes(string value)
+    {
+        var count = 0;
+        foreach (var _ in value.EnumerateRunes())
+            count++;
+        return count;
+    }
 
     private static void ValidateMigrationState(JsonElement? migrationState)
     {
@@ -523,16 +531,48 @@ public sealed class KubernetesUserProfileResourceClient(Func<IKubernetes> kubern
         }
     }
 
-    private static bool IsMissingProfile(HttpOperationException exception, string name) =>
-        exception.Response?.StatusCode == HttpStatusCode.NotFound &&
-        exception.Body is k8s.Models.V1Status
+    private static bool IsMissingProfile(HttpOperationException exception, string name)
+    {
+        if (exception.Response?.StatusCode != HttpStatusCode.NotFound)
+            return false;
+
+        string? reason = null;
+        string? message = null;
+        if (exception.Body is k8s.Models.V1Status body)
         {
-            Reason: "NotFound",
-            Message: { } message
-        } &&
-        message.Contains(KubernetesUserProfileProvider.Plural, StringComparison.Ordinal) &&
-        message.Contains(name, StringComparison.Ordinal) &&
-        message.Contains("not found", StringComparison.OrdinalIgnoreCase);
+            reason = body.Reason;
+            message = body.Message;
+        }
+        else if (!string.IsNullOrEmpty(exception.Response.Content))
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(exception.Response.Content);
+                var response = document.RootElement;
+                if (response.ValueKind == JsonValueKind.Object)
+                {
+                    reason = response.TryGetProperty("reason", out var reasonValue) &&
+                        reasonValue.ValueKind == JsonValueKind.String
+                            ? reasonValue.GetString()
+                            : null;
+                    message = response.TryGetProperty("message", out var messageValue) &&
+                        messageValue.ValueKind == JsonValueKind.String
+                            ? messageValue.GetString()
+                            : null;
+                }
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+        }
+
+        return reason == "NotFound" &&
+            message is not null &&
+            message.Contains(KubernetesUserProfileProvider.Plural, StringComparison.Ordinal) &&
+            message.Contains(name, StringComparison.Ordinal) &&
+            message.Contains("not found", StringComparison.OrdinalIgnoreCase);
+    }
 }
 
 public static class UserProfileProviderExtensions
@@ -565,10 +605,17 @@ public static class UserProfileProviderExtensions
 
     private static IKubernetes CreateKubernetesClient()
     {
-        var configuration = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KUBERNETES_SERVICE_HOST"))
-            ? KubernetesClientConfiguration.InClusterConfig()
-            : KubernetesClientConfiguration.BuildDefaultConfig();
-        return new k8s.Kubernetes(configuration);
+        try
+        {
+            var configuration = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KUBERNETES_SERVICE_HOST"))
+                ? KubernetesClientConfiguration.InClusterConfig()
+                : KubernetesClientConfiguration.BuildDefaultConfig();
+            return new k8s.Kubernetes(configuration);
+        }
+        catch (k8s.Exceptions.KubeConfigException exception)
+        {
+            throw new UserProfileUnavailableException("Could not configure Kubernetes profile storage.", exception);
+        }
     }
 
     private sealed class UnavailableUserProfileProvider : IUserProfileProvider

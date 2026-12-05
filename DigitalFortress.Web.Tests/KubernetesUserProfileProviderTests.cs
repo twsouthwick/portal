@@ -4,6 +4,8 @@ using System.Net;
 using System.Text;
 using DigitalFortress.Web.Services;
 using k8s;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace DigitalFortress.Web.Tests;
@@ -245,6 +247,42 @@ public sealed class KubernetesUserProfileProviderTests
         Assert.Equal(profile.GetRawText(), created.Profile.GetRawText());
     }
 
+    // @spec SITE-039 K8S-024
+    [Fact]
+    public async Task NameLengthMatchesCrdsUnicodeCharacterLimit()
+    {
+        var client = new FakeResourceClient();
+        var provider = new KubernetesUserProfileProvider(Options, client);
+        var name = string.Concat(Enumerable.Repeat("\U0001F600", 61));
+        var profile = Json(JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1,
+            settings = new { },
+            sites = new Dictionary<string, object>
+            {
+                ["f8a4508b-e0b7-4b24-a52d-3d0c65d31a81"] = new { name, url = "https://site.example" }
+            }
+        }));
+
+        var created = await provider.CreateAsync(new("https://identity.example", "alice"), profile);
+
+        Assert.Equal(name, created.Profile.GetProperty("sites")
+            .GetProperty("f8a4508b-e0b7-4b24-a52d-3d0c65d31a81").GetProperty("name").GetString());
+    }
+
+    // @spec SITE-039 K8S-024
+    [Fact]
+    public async Task IconPatternRejectsFinalNewlineLikeTheCrdsPattern()
+    {
+        var client = new FakeResourceClient();
+        var provider = new KubernetesUserProfileProvider(Options, client);
+        var profile = Json("""{"schemaVersion":1,"settings":{},"sites":{"f8a4508b-e0b7-4b24-a52d-3d0c65d31a81":{"name":"Site","url":"https://site.example","icon":"bi bi-globe\n"}}}""");
+
+        await Assert.ThrowsAsync<UserProfileDataException>(
+            () => provider.CreateAsync(new("https://identity.example", "alice"), profile));
+        Assert.Empty(client.CreatedNames);
+    }
+
     // @spec SITE-042 K8S-024
     [Theory]
     [InlineData(HttpStatusCode.Conflict)]
@@ -268,6 +306,55 @@ public sealed class KubernetesUserProfileProviderTests
         }
     }
 
+    // @spec K8S-024 K8S-029
+    [Fact]
+    public async Task KubernetesNotFoundBodyDistinguishesMissingProfileFromMissingCrd()
+    {
+        using var missingProfile = CreateKubernetesClient(HttpStatusCode.NotFound, "NotFound",
+            "digitalfortressuserprofiles \"profile-test\" not found");
+        var profileClient = new KubernetesUserProfileResourceClient(() => missingProfile);
+
+        Assert.Null(await profileClient.GetAsync("profiles", "profile-test", default));
+        await Assert.ThrowsAsync<UserProfileConflictException>(() =>
+            profileClient.ReplaceAsync("profiles", "profile-test", Json("{}"), default));
+
+        using var missingCrd = CreateKubernetesClient(HttpStatusCode.NotFound, "NotFound",
+            "the server could not find the requested resource");
+        var crdClient = new KubernetesUserProfileResourceClient(() => missingCrd);
+        await Assert.ThrowsAsync<UserProfileUnavailableException>(() =>
+            crdClient.GetAsync("profiles", "profile-test", default));
+    }
+
+    // @spec K8S-025 K8S-029
+    [Fact]
+    public async Task InvalidKubeconfigReportsProfileStorageUnavailable()
+    {
+        var originalKubeconfig = Environment.GetEnvironmentVariable("KUBECONFIG");
+        var originalInClusterHost = Environment.GetEnvironmentVariable("KUBERNETES_SERVICE_HOST");
+        try
+        {
+            Environment.SetEnvironmentVariable("KUBECONFIG", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            Environment.SetEnvironmentVariable("KUBERNETES_SERVICE_HOST", null);
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["UserProfile:InstanceId"] = Options.InstanceId,
+                ["UserProfile:Namespace"] = Options.Namespace
+            }).Build();
+            var services = new ServiceCollection();
+            services.AddKubernetesUserProfiles(configuration);
+            using var providerServices = services.BuildServiceProvider();
+            var provider = providerServices.GetRequiredService<IUserProfileProvider>();
+
+            await Assert.ThrowsAsync<UserProfileUnavailableException>(() =>
+                provider.GetAsync(new("https://identity.example", "alice")));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("KUBECONFIG", originalKubeconfig);
+            Environment.SetEnvironmentVariable("KUBERNETES_SERVICE_HOST", originalInClusterHost);
+        }
+    }
+
     // @spec K8S-025 K8S-029
     [Fact]
     public async Task MissingInstanceConfigurationFailsExplicitly()
@@ -283,17 +370,30 @@ public sealed class KubernetesUserProfileProviderTests
     private static JsonElement Json(string json) =>
         JsonDocument.Parse(json).RootElement.Clone();
 
-    private sealed class StatusHandler(HttpStatusCode status) : DelegatingHandler
+    private sealed class StatusHandler(
+        HttpStatusCode status,
+        string reason = "Invalid",
+        string message = "invalid profile resource") : DelegatingHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(status)
             {
                 RequestMessage = request,
-                Content = new StringContent(
-                    $$"""{"apiVersion":"v1","kind":"Status","status":"Failure","reason":"Invalid","code":{{(int)status}}}""",
-                    Encoding.UTF8, "application/json")
+                Content = new StringContent(JsonSerializer.Serialize(new
+                {
+                    apiVersion = "v1",
+                    kind = "Status",
+                    status = "Failure",
+                    reason,
+                    message,
+                    code = (int)status
+                }), Encoding.UTF8, "application/json")
             });
     }
+
+    private static k8s.Kubernetes CreateKubernetesClient(HttpStatusCode status, string reason, string message) =>
+        new(new KubernetesClientConfiguration { Host = "http://localhost" },
+            new StatusHandler(status, reason, message));
 
     private sealed class FakeResourceClient : IUserProfileResourceClient
     {
