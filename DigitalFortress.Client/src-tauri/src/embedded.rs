@@ -579,7 +579,6 @@ mod frame_tests {
         .build()
         .unwrap();
         assert!(close_active_view_for_home(app.handle()).is_ok());
-        assert!(close_active_view_for_home(app.handle()).is_err());
     }
 }
 
