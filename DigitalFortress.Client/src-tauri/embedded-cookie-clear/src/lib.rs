@@ -22,6 +22,13 @@ struct OpenSiteArgs<'a> {
 }
 
 #[cfg(target_os = "android")]
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HomeSiteArgs<'a> {
+    site_url: &'a str,
+}
+
+#[cfg(target_os = "android")]
 /// @spec CLIENT-051 CLIENT-066 CLIENT-070
 pub async fn open_site<R: Runtime>(
     app: &AppHandle<R>,
@@ -57,6 +64,19 @@ pub async fn close_site<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     .await
     .map_err(|_| "Timed out closing the embedded site.".to_owned())?
     .map_err(|error| format!("Could not close the embedded site: {error}"))
+}
+
+#[cfg(target_os = "android")]
+/// @spec CLIENT-122
+pub async fn home_site<R: Runtime>(app: &AppHandle<R>, site_url: &str) -> Result<(), String> {
+    let plugin = app.state::<CookieClearer<R>>();
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        plugin.handle.run_mobile_plugin_async::<()>("homeSite", HomeSiteArgs { site_url }),
+    )
+    .await
+    .map_err(|_| "Timed out returning to the embedded site's home page.".to_owned())?
+    .map_err(|error| format!("Could not return to the embedded site's home page: {error}"))
 }
 
 #[cfg(target_os = "android")]

@@ -75,17 +75,17 @@ class EmbeddedSiteActivity : AppCompatActivity() {
                 // @spec CLIENT-095 CLIENT-096
                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                     if (allowed(url)) {
-                        EmbeddedFrame.loadStarted(view)
+                        EmbeddedFrame.loadStarted(view, url)
                         return
                     }
                     view.stopLoading()
                     EmbeddedFrame.loadFinished(view)
-                    if (view.canGoBack()) view.goBack()
+                    if (!EmbeddedFrame.isHomePending(view) && view.canGoBack()) view.goBack()
                     Toast.makeText(this@EmbeddedSiteActivity, "Blocked navigation outside this site.", Toast.LENGTH_LONG).show()
                 }
 
                 override fun onPageFinished(view: WebView, url: String) {
-                    EmbeddedFrame.loadFinished(view)
+                    EmbeddedFrame.loadFinished(view, url)
                     EmbeddedFrame.updateTitle(view, url, view.title)
                 }
 
@@ -233,6 +233,16 @@ class EmbeddedSiteActivity : AppCompatActivity() {
                 it.release()
                 it.finish()
             }
+        }
+
+        // @spec CLIENT-122
+        fun home(siteUrl: String) {
+            val activity = active?.get() ?: error("No embedded site is open.")
+            require(activity.intent.getStringExtra("siteUrl") == siteUrl) {
+                "The requested home URL does not match the active embedded site."
+            }
+            val view = activity.siteView ?: error("No embedded site is open.")
+            EmbeddedFrame.home(view, siteUrl)
         }
     }
 }

@@ -4,6 +4,8 @@ const tauri = window.__TAURI__!;
 const invoke = tauri.core.invoke;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const back = $<HTMLButtonElement>('frame-back');
+const home = $<HTMLButtonElement>('frame-home');
+const close = $<HTMLButtonElement>('frame-close');
 const divider = $('frame-divider');
 const pageTitle = $('page-title');
 const error = $('frame-error');
@@ -29,19 +31,21 @@ function showTitle(title: string | null | undefined) {
   divider.hidden = !shown;
 }
 
-/** @spec CLIENT-064 CLIENT-065 CLIENT-066 */
-async function navigate(command: string) {
-  back.disabled = true;
+/** @spec CLIENT-064 CLIENT-065 CLIENT-066 CLIENT-122 */
+async function navigate(button: HTMLButtonElement, command: string) {
+  button.disabled = true;
   error.hidden = true;
   try {
     await invoke(command);
   } catch (cause) {
     report(cause);
   } finally {
-    back.disabled = false;
+    button.disabled = false;
   }
 }
-back.addEventListener('click', () => navigate('embedded_site_back'));
+back.addEventListener('click', () => navigate(back, 'embedded_site_back'));
+home.addEventListener('click', () => navigate(home, 'embedded_site_home'));
+close.addEventListener('click', () => navigate(close, 'close_embedded_site'));
 
 /** @spec CLIENT-063 CLIENT-066 */
 async function resize() {

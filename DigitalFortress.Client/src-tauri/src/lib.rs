@@ -522,6 +522,7 @@ pub fn run() {
             embedded::embedded_frame_info,
             embedded::resize_embedded_site,
             embedded::embedded_site_back,
+            embedded::embedded_site_home,
             embedded::close_embedded_site
         ])
         .run(tauri::generate_context!())

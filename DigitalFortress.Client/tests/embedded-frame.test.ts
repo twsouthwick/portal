@@ -12,7 +12,7 @@ interface FramePageOptions {
 
 async function framePage({ failure = null, listenFailure = false, loadState = { loading: true, loaded: false } }: FramePageOptions = {}) {
   const calls: { command: string; args: any }[] = [];
-  const nodes: Record<string, any> = Object.fromEntries(['site-name', 'frame-divider', 'page-title', 'frame-back', 'frame-error', 'frame-header', 'frame-loading', 'frame-progress']
+  const nodes: Record<string, any> = Object.fromEntries(['site-name', 'frame-divider', 'page-title', 'frame-back', 'frame-home', 'frame-close', 'frame-error', 'frame-header', 'frame-loading', 'frame-progress']
     .map(id => [id, {
       textContent: '', hidden: true, disabled: false, listeners: {} as Record<string, any>, children: [] as unknown[],
       addEventListener(event: string, handler: unknown) { this.listeners[event] = handler; },
@@ -110,6 +110,16 @@ it('shows the host-resolved name and sends Back to the host history action', asy
   assert.ok(page.calls.every(call => call.command === 'resize_embedded_site' || call.args === undefined));
 });
 
+// @spec CLIENT-122
+it('sends Home and Close to their host actions', async () => {
+  const page = await framePage();
+  await page.nodes['frame-home'].click();
+  await page.nodes['frame-close'].click();
+  assert.deepEqual(page.calls.slice(-2).map(call => call.command), [
+    'embedded_site_home', 'close_embedded_site',
+  ]);
+});
+
 // @spec CLIENT-087 CLIENT-088 CLIENT-097
 it('shows pushed page titles as plain text and hides the divider without a title', async () => {
   const page = await framePage();
@@ -147,12 +157,16 @@ it('renders a compact header with a borderless icon-only Back, the site name, an
   const html = await readFile(new URL('../embedded-frame.html', import.meta.url), 'utf8');
   const css = await readFile(new URL('../src/embedded-frame.css', import.meta.url), 'utf8');
   assert.match(html, /<button id="frame-back"[^>]*aria-label="Back"/);
+  assert.match(html, /<button id="frame-home"[^>]*aria-label="Home"/);
+  assert.match(html, /<button id="frame-close"[^>]*aria-label="Close"/);
+  assert.match(html, /id="frame-actions"/);
   assert.doesNotMatch(html, /<button id="frame-back"[^>]*>\s*Back\s*</);
   assert.match(html, /id="frame-divider"[^>]*aria-hidden="true"[^>]*>·</);
   assert.doesNotMatch(html, /breadcrumbs/);
   const rule = (selector: string) => css.match(new RegExp(`${selector}\\s*\\{([^}]*)\\}`))![1];
-  assert.match(rule('#frame-back'), /border:\s*1px solid transparent/);
-  assert.match(rule('#frame-back'), /background:\s*transparent/);
+  assert.match(rule('#frame-back, #frame-actions button'), /border:\s*1px solid transparent/);
+  assert.match(rule('#frame-back, #frame-actions button'), /background:\s*transparent/);
+  assert.match(rule('#frame-actions'), /justify-self:\s*end/);
   assert.match(rule('#frame-location'), /display:\s*flex/);
   assert.match(rule('#site-name'), /flex:\s*0 0 auto/);
   assert.match(rule('#site-name'), /max-width:\s*100%/);
