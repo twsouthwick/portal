@@ -7,7 +7,7 @@ import { allSites, appsFor, categoriesForSave, badges, categoryTone, composeSite
 const settle = () => new Promise(resolve => setTimeout(resolve));
 const site = (id, categories = [], extra = {}) => ({ id, name: id, categories, apps: [], ...extra });
 const profileView = (value = false, extra = {}) => ({
-  scope: 'account-instance-scope', status: 'upToDate', hideOfflineApps: value,
+  session: 1, scope: 'account-instance-scope', status: 'upToDate', hideOfflineApps: value,
   isSet: true, canWrite: true, error: null, outcome: null, ...extra,
 });
 
@@ -323,6 +323,218 @@ it('shares successful personal-site saves and edits with the profile and keeps t
   assert.equal(page.calls.at(-1).args.id, id);
   assert.equal(Object.hasOwn(page.calls.at(-1).args.fields, 'description'), false);
   assert.match(elements['site-groups'].textContent, /Edited personal/);
+});
+
+// @spec CLIENT-121
+it('applies pushed profile views in place while keeping same-scope drafts and ignoring older revisions', async () => {
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  const other = '223e4567-e89b-42d3-a456-426614174000';
+  const sites = { [id]: { name: 'Mine', url: 'https://mine.test' } };
+  const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
+    profile_startup: () => profileView(false, { sites }), refresh_profile: () => profileView(false, { sites }),
+  } });
+  const { elements } = page;
+  await elements['personal-add'].click();
+  elements['personal-name'].value = 'Draft';
+  elements['personal-url'].value = 'https://draft.test';
+  await page.emit('profile-view', profileView(true, { revision: 1000, sites: {
+    ...sites, [other]: { name: 'From another device', url: 'https://other.test' },
+  } }));
+  assert.equal(elements['hide-offline-apps'].checked, true);
+  assert.match(elements['site-groups'].textContent, /From another device/);
+  assert.equal(elements['personal-editor'].hidden, false);
+  assert.equal(elements['personal-name'].value, 'Draft');
+  assert.equal(elements['personal-url'].value, 'https://draft.test');
+  assert.match(elements['personal-status'].textContent, /Unsaved/);
+
+  await page.emit('profile-view', profileView(false, { revision: 999, sites: {} }));
+  assert.equal(elements['hide-offline-apps'].checked, true);
+  assert.match(elements['site-groups'].textContent, /From another device/);
+
+  // A view queued by a replaced session is rejected even with a newer revision.
+  await page.emit('profile-view', profileView(false, { revision: 2000, session: 2, sites: {} }));
+  await page.emit('profile-view', profileView(false, { revision: 2001, session: undefined, sites: {} }));
+  assert.equal(elements['hide-offline-apps'].checked, true);
+  assert.match(elements['site-groups'].textContent, /From another device/);
+});
+
+// @spec CLIENT-121
+it('keeps applying pushed profile views after a session-less failed save response', async () => {
+  const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
+    profile_startup: () => profileView(false, { sites: {} }), refresh_profile: () => profileView(false, { sites: {} }),
+    save_hide_offline_apps: () => profileView(false, { session: undefined, scope: undefined, status: 'failed',
+      canWrite: false, outcome: 'failed', error: 'The account profile changed or is not connected.', sites: {} }),
+  } });
+  const { elements } = page;
+  await elements['hide-offline-apps'].change(true);
+  await settle();
+  await page.emit('profile-view', profileView(true, { revision: 1000, sites: {
+    '123e4567-e89b-42d3-a456-426614174000': { name: 'Recovered', url: 'https://recovered.test' },
+  } }));
+  assert.match(elements['site-groups'].textContent, /Recovered/);
+  assert.equal(elements['personal-add'].disabled, false);
+});
+
+// @spec CLIENT-121
+it('closes details for a personal site removed by a pushed profile view', async () => {
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  const sites = { [id]: { name: 'Mine', url: 'https://mine.test' } };
+  const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
+    profile_startup: () => profileView(false, { sites }), refresh_profile: () => profileView(false, { sites }),
+  } });
+  const { elements } = page;
+  await elements['site-groups'].querySelectorAll('.site-details-action')
+    .find(entry => entry.dataset.siteId === `personal:${id}`).click();
+  assert.equal(elements['site-details'].hidden, false);
+  await page.emit('profile-view', profileView(false, { revision: 1000, sites: {} }));
+  assert.equal(elements['site-details'].hidden, true);
+  assert.doesNotMatch(elements['site-groups'].textContent, /Mine/);
+  assert.match(elements['site-groups'].textContent, /managed/);
+});
+
+// @spec CLIENT-119 CLIENT-121
+it('identifies a reconnecting profile connection in Settings', async () => {
+  const page = await catalogPage({ sites: [site('managed')] });
+  const status = page.elements['offline-filter-status'];
+  await page.emit('profile-connection', 'reconnecting');
+  assert.equal(status.hidden, false);
+  assert.match(status.textContent, /may not update automatically/);
+  await page.emit('profile-connection', 'connected');
+  assert.doesNotMatch(status.textContent, /may not update automatically/);
+  await page.emit('profile-connection', 'reconnecting');
+  await page.elements['signout-button'].click();
+  await page.emit('profile-view', profileView(true, { revision: 1000 }));
+  assert.equal(page.elements['signin-panel'].hidden, false);
+  assert.doesNotMatch(status.textContent, /may not update automatically/);
+  assert.equal(page.elements['hide-offline-apps'].checked, false);
+});
+
+// @spec CLIENT-121
+it('clears confirmed save drafts even when a pushed view supersedes the response', async () => {
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  let finishPreference;
+  let finishSite;
+  const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
+    profile_startup: () => profileView(false, { sites: {} }), refresh_profile: () => profileView(false, { sites: {} }),
+    save_hide_offline_apps: () => new Promise(resolve => { finishPreference = resolve; }),
+    save_personal_site: () => new Promise(resolve => { finishSite = resolve; }),
+  } });
+  const { elements } = page;
+  const savingPreference = elements['hide-offline-apps'].change(true);
+  await settle();
+  await page.emit('profile-view', profileView(true, { revision: 1000, sites: {} }));
+  finishPreference(profileView(true, { outcome: 'saved', sites: {} }));
+  await savingPreference;
+  await settle();
+  assert.doesNotMatch(elements['offline-filter-status'].textContent, /Unsaved/);
+  assert.equal(elements['hide-offline-apps'].checked, true);
+
+  await elements['personal-add'].click();
+  elements['personal-name'].value = 'Mine';
+  elements['personal-url'].value = 'https://mine.test';
+  const savingSite = elements['personal-save'].click();
+  await settle();
+  const sites = { [id]: { name: 'Mine', url: 'https://mine.test' } };
+  await page.emit('profile-view', profileView(true, { revision: 1001, sites }));
+  finishSite(profileView(true, { outcome: 'saved', sites }));
+  await savingSite;
+  await settle();
+  assert.equal(elements['personal-editor'].hidden, true);
+  assert.doesNotMatch(elements['personal-status'].textContent, /Unsaved/);
+  assert.match(elements['site-groups'].textContent, /Mine/);
+});
+
+// @spec CLIENT-121
+it('saves an edited personal site against the version it started from and retries explicitly after a conflict', async () => {
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  const original = { name: 'Mine', url: 'https://mine.test' };
+  const pushed = { name: 'Mine', url: 'https://moved.test' };
+  let conflicted = false;
+  const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
+    profile_startup: () => profileView(false, { sites: { [id]: original } }),
+    refresh_profile: () => profileView(false, { sites: { [id]: original } }),
+    save_personal_site: ({ expected, fields }) => {
+      if (JSON.stringify(expected) !== JSON.stringify(pushed)) {
+        conflicted = true;
+        return profileView(false, { sites: { [id]: pushed }, outcome: 'conflict', error: 'This personal site changed in another session.' });
+      }
+      return profileView(false, { sites: { [id]: fields }, outcome: 'saved' });
+    },
+  } });
+  const { elements } = page;
+  await elements['site-groups'].querySelectorAll('.site-details-action')
+    .find(entry => entry.dataset.siteId === `personal:${id}`).click();
+  await elements['site-details'].querySelectorAll('.personal-edit-action')[0].click();
+  elements['personal-name'].value = 'Renamed';
+  await page.emit('profile-view', profileView(false, { revision: 1000, sites: { [id]: pushed } }));
+  await elements['personal-save'].click();
+  const saves = page.calls.filter(call => call.command === 'save_personal_site');
+  assert.deepEqual(saves[0].args.expected, original);
+  assert.ok(conflicted);
+  assert.equal(elements['personal-editor'].hidden, false);
+  assert.equal(elements['personal-name'].value, 'Renamed');
+  assert.match(elements['personal-status'].textContent, /changed in another session/);
+
+  await elements['personal-save'].click();
+  assert.deepEqual(page.calls.filter(call => call.command === 'save_personal_site')[1].args.expected, pushed);
+  assert.equal(elements['personal-editor'].hidden, true);
+});
+
+// @spec CLIENT-108 CLIENT-121
+it('shows a failed save outcome even when a pushed view supersedes the response', async () => {
+  let finishPreference;
+  let finishSite;
+  const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
+    profile_startup: () => profileView(false, { sites: {} }), refresh_profile: () => profileView(false, { sites: {} }),
+    save_hide_offline_apps: () => new Promise(resolve => { finishPreference = resolve; }),
+    save_personal_site: () => new Promise(resolve => { finishSite = resolve; }),
+  } });
+  const { elements } = page;
+  const savingPreference = elements['hide-offline-apps'].change(true);
+  await settle();
+  await page.emit('profile-view', profileView(false, { revision: 1000, sites: {} }));
+  finishPreference(profileView(false, { outcome: 'conflict', error: 'Preference conflict. Review and retry.', sites: {} }));
+  await savingPreference;
+  await settle();
+  assert.match(elements['offline-filter-status'].textContent, /Unsaved/);
+  assert.match(elements['offline-filter-status'].textContent, /Preference conflict/);
+
+  await elements['personal-add'].click();
+  elements['personal-name'].value = 'Mine';
+  elements['personal-url'].value = 'https://mine.test';
+  const savingSite = elements['personal-save'].click();
+  await settle();
+  await page.emit('profile-view', profileView(false, { revision: 1001, sites: {} }));
+  finishSite(profileView(false, { outcome: 'failed', error: 'The server rejected the profile fields.', sites: {} }));
+  await savingSite;
+  await settle();
+  assert.equal(elements['personal-editor'].hidden, false);
+  assert.match(elements['personal-status'].textContent, /server rejected the profile fields/);
+});
+
+// @spec CLIENT-121
+it('keeps an accepted failed save outcome with its draft after later pushed views', async () => {
+  const count = (text, pattern) => text.split(pattern).length - 1;
+  const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
+    profile_startup: () => profileView(false, { sites: {} }), refresh_profile: () => profileView(false, { sites: {} }),
+    save_hide_offline_apps: () => profileView(false, { outcome: 'conflict', error: 'Preference conflict.', sites: {} }),
+    save_personal_site: () => profileView(false, { outcome: 'failed', error: 'Fields rejected.', sites: {} }),
+  } });
+  const { elements } = page;
+  await elements['hide-offline-apps'].change(true);
+  await elements['personal-add'].click();
+  elements['personal-name'].value = 'Mine';
+  elements['personal-url'].value = 'https://mine.test';
+  await elements['personal-save'].click();
+  await settle();
+  assert.equal(count(elements['offline-filter-status'].textContent, 'Preference conflict.'), 1);
+  assert.equal(count(elements['personal-status'].textContent, 'Fields rejected.'), 1);
+
+  await page.emit('profile-view', profileView(false, { revision: 1000, sites: {} }));
+  assert.match(elements['offline-filter-status'].textContent, /Unsaved/);
+  assert.equal(count(elements['offline-filter-status'].textContent, 'Preference conflict.'), 1);
+  assert.equal(elements['personal-editor'].hidden, false);
+  assert.equal(count(elements['personal-status'].textContent, 'Fields rejected.'), 1);
 });
 
 // @spec CLIENT-108 CLIENT-114
@@ -736,6 +948,51 @@ it('does not remove a changed legacy value after a migration response', async ()
   await page.elements['refresh-button'].click();
   assert.equal(storage.get('hideOfflineApps'), 'false');
   assert.match(page.elements['offline-filter-status'].textContent, /retained/i);
+});
+
+// @spec CLIENT-111 CLIENT-119
+it('still migrates a legacy value when a pushed profile view supersedes the refresh response', async () => {
+  const storage = new Map([['hideOfflineApps', 'true']]);
+  let resolveRefresh;
+  const page = await catalogPage({ sites: [] }, {
+    storage,
+    waitForStartup: false,
+    commands: {
+      refresh_profile: () => new Promise(resolve => { resolveRefresh = resolve; }),
+      migrate_hide_offline_apps: ({ value }) => profileView(value, { revision: 2000, outcome: 'imported' }),
+    },
+  });
+  for (let attempt = 0; attempt < 10 && !resolveRefresh; attempt++) await settle();
+  assert.ok(resolveRefresh, 'refresh was started');
+  await page.emit('profile-view', profileView(false, { revision: 1000, isSet: false }));
+  resolveRefresh(profileView(false, { isSet: false }));
+  await page.startup;
+  const migration = page.calls.find(call => call.command === 'migrate_hide_offline_apps');
+  assert.equal(migration?.args.value, true);
+  assert.equal(storage.has('hideOfflineApps'), false);
+  assert.equal(page.elements['hide-offline-apps'].checked, true);
+});
+
+// @spec CLIENT-111 CLIENT-121
+it('completes a confirmed legacy migration when a pushed profile view supersedes its response', async () => {
+  const storage = new Map([['hideOfflineApps', 'true']]);
+  let resolveMigration;
+  const page = await catalogPage({ sites: [] }, {
+    storage,
+    waitForStartup: false,
+    commands: {
+      refresh_profile: () => profileView(false, { isSet: false }),
+      migrate_hide_offline_apps: () => new Promise(resolve => { resolveMigration = resolve; }),
+    },
+  });
+  for (let attempt = 0; attempt < 10 && !resolveMigration; attempt++) await settle();
+  assert.ok(resolveMigration, 'migration was started');
+  await page.emit('profile-view', profileView(true, { revision: 1000 }));
+  resolveMigration(profileView(true, { outcome: 'imported' }));
+  await page.startup;
+  assert.equal(storage.has('hideOfflineApps'), false);
+  assert.equal(JSON.parse(storage.get('hideOfflineApps.accountMigration.v1')).status, 'complete');
+  assert.doesNotMatch(page.elements['offline-filter-status'].textContent, /migration/i);
 });
 
 // @spec CLIENT-111 CLIENT-108 CLIENT-109

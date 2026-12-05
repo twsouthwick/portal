@@ -73,6 +73,8 @@ struct Active {
     profile_cache_error: Option<String>,
     /// Set after confirmed server unavailability so the on-disk cache is never reused.
     invalidated: bool,
+    /// `State::generation` when this session became active.
+    generation: u64,
 }
 
 impl Active {
@@ -299,6 +301,7 @@ impl SessionManager {
                 profile_persisted,
                 profile_cache_error,
                 invalidated: false,
+                generation: state.generation,
             });
         }
     }
@@ -386,6 +389,7 @@ impl SessionManager {
     fn empty_profile_view(&self, status: ProfileStatus, error: Option<String>, outcome: Option<ProfileOutcome>) -> ProfileView {
         ProfileView {
             revision: self.next_view_revision(),
+            session: None,
             scope: None,
             status,
             hide_offline_apps: false,
@@ -405,6 +409,7 @@ impl SessionManager {
         let value = cached.and_then(|cached| cached.profile.hide_offline_apps());
         ProfileView {
             revision: self.next_view_revision(),
+            session: Some(active.generation),
             scope: cached.map(|cached| profile_scope(&cached.account, &cached.instance_id)),
             status,
             hide_offline_apps: value.unwrap_or(false),
@@ -558,7 +563,50 @@ impl SessionManager {
         if !state.active.as_ref().is_some_and(|active| active.stored.account.origin == origin.as_str()) {
             return self.empty_profile_view(ProfileStatus::SignedOut, None, None);
         }
-        match self.call_profile(&mut state, origin, ProfileCall::Get).await {
+        self.refresh_profile_locked(&mut state, origin).await
+    }
+
+    /// Re-reads the profile only while `generation` is still the active session.
+    /// @spec CLIENT-118 CLIENT-120
+    pub async fn refresh_profile_if_current(
+        &self,
+        origin: &DigitalFortressOrigin,
+        generation: u64,
+    ) -> Option<ProfileView> {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        if !Self::is_current(&state, origin, generation) {
+            return None;
+        }
+        Some(self.refresh_profile_locked(&mut state, origin).await)
+    }
+
+    /// Requires a new sign-in for the profile after its stream rejects the refreshed
+    /// token, keeping the last valid profile visible.
+    /// @spec CLIENT-119 CLIENT-120
+    pub async fn profile_sign_in_required_if_current(
+        &self,
+        origin: &DigitalFortressOrigin,
+        generation: u64,
+    ) -> Option<ProfileView> {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        if !Self::is_current(&state, origin, generation) {
+            return None;
+        }
+        let active = state.active.as_mut().expect("active session");
+        active.access_token = None;
+        active.profile_ready = false;
+        Some(self.profile_view(
+            active,
+            ProfileStatus::SignInRequired,
+            Some("Sign in again to keep personal customizations up to date.".into()),
+            None,
+        ))
+    }
+
+    async fn refresh_profile_locked(&self, state: &mut State, origin: &DigitalFortressOrigin) -> ProfileView {
+        match self.call_profile(state, origin, ProfileCall::Get).await {
             Ok((snapshot, _)) => {
                 let active = state.active.as_mut().expect("active session");
                 match self.install_profile(active, snapshot) {
@@ -620,9 +668,12 @@ impl SessionManager {
         }
     }
 
-    /// @spec CLIENT-113 CLIENT-114 CLIENT-108 CLIENT-109
+    /// @spec CLIENT-113 CLIENT-114 CLIENT-108 CLIENT-109 CLIENT-121
+    /// `expected` is the site the draft was based on; a different cached site is a conflict
+    /// because live updates may have advanced the cached validator since the draft started.
     pub async fn save_personal_site(
-        &self, origin: &DigitalFortressOrigin, scope: &str, id: Option<&str>, fields: Option<serde_json::Value>,
+        &self, origin: &DigitalFortressOrigin, scope: &str, id: Option<&str>, expected: Option<&serde_json::Value>,
+        fields: Option<serde_json::Value>,
     ) -> ProfileView {
         let mut state = self.state.lock().await;
         self.load(&mut state);
@@ -642,6 +693,11 @@ impl SessionManager {
         let cached = active.cached_profile.as_ref().expect("ready profile");
         if id.is_some_and(|id| !cached.profile.sites().contains_key(id)) {
             return self.profile_view(active, ProfileStatus::UpToDate, Some(ProfileFailure::MissingSite.message()), Some(ProfileOutcome::Conflict));
+        }
+        if let (Some(id), Some(expected)) = (id, expected) && cached.profile.sites().get(id) != Some(expected) {
+            return self.profile_view(active, ProfileStatus::UpToDate,
+                Some("This personal site changed in another session. Review your draft and explicitly retry.".into()),
+                Some(ProfileOutcome::Conflict));
         }
         let previous = ProfileSnapshot { profile: cached.profile.clone(), etag: cached.etag.clone() };
         let result = self.call_profile(&mut state, origin, ProfileCall::Site { previous: &previous, id, fields: fields.as_ref() }).await;
@@ -952,6 +1008,7 @@ impl SessionManager {
                 cleanup_warning = Some(format!("Could not remove the previous account's profile cache: {error}"));
             }
         }
+        let generation = state.generation.wrapping_add(1);
         state.active = Some(Active {
             stored,
             access_token: Some(tokens.access_token),
@@ -964,8 +1021,9 @@ impl SessionManager {
             profile_persisted: persisted && profile_persisted,
             profile_cache_error,
             invalidated,
+            generation,
         });
-        state.generation = state.generation.wrapping_add(1);
+        state.generation = generation;
         let active = state.active.as_ref().expect("active session");
         let mut view = self.view(active, SessionStatus::Refreshing, self.read(active));
         if cleanup_warning.is_some() {
@@ -1157,6 +1215,7 @@ mod tests {
         manifest: Arc<StdMutex<String>>,
         changes: Arc<StdMutex<Vec<crate::test_server::Response>>>,
         profiles: Arc<StdMutex<Vec<crate::test_server::Response>>>,
+        profile_changes: Arc<StdMutex<Vec<crate::test_server::Response>>>,
     }
 
     async fn digital_fortress(idp: &MockIdp, script: Script) -> DigitalFortress {
@@ -1174,6 +1233,8 @@ mod tests {
         let change_script = changes.clone();
         let profiles = Arc::new(StdMutex::new(Vec::new()));
         let profile_script = profiles.clone();
+        let profile_changes = Arc::new(StdMutex::new(Vec::new()));
+        let profile_change_script = profile_changes.clone();
         let server = TestServer::start(move |request| match request.path.as_str() {
             "/.well-known/digital-fortress-native-oidc" => json(
                 200,
@@ -1196,6 +1257,10 @@ mod tests {
                 let mut script = change_script.lock().unwrap();
                 if script.is_empty() { (404, vec![], String::new()) } else { script.remove(0) }
             }
+            "/api/profile/changes" => {
+                let mut script = profile_change_script.lock().unwrap();
+                if script.is_empty() { (404, vec![], String::new()) } else { script.remove(0) }
+            }
             "/api/profile" | "/api/profile/sites" | "/api/profile/migrations/hide-offline-apps" => {
                 let mut script = profile_script.lock().unwrap();
                 if script.is_empty() { (503, vec![], String::new()) } else { script.remove(0) }
@@ -1203,7 +1268,7 @@ mod tests {
             _ => (404, vec![], String::new()),
         })
         .await;
-        DigitalFortress { server, script, issuer, manifest, changes, profiles }
+        DigitalFortress { server, script, issuer, manifest, changes, profiles, profile_changes }
     }
 
     impl DigitalFortress {
@@ -1220,7 +1285,15 @@ mod tests {
         }
 
         fn profile_requests(&self) -> Vec<crate::test_server::Request> {
-            self.server.requests().into_iter().filter(|r| r.path.starts_with("/api/profile")).collect()
+            self.server
+                .requests()
+                .into_iter()
+                .filter(|r| r.path.starts_with("/api/profile") && r.path != crate::live::PROFILE_CHANGES_PATH)
+                .collect()
+        }
+
+        fn profile_change_requests(&self) -> Vec<crate::test_server::Request> {
+            self.server.requests().into_iter().filter(|r| r.path == crate::live::PROFILE_CHANGES_PATH).collect()
         }
     }
 
@@ -1261,7 +1334,7 @@ mod tests {
         sign_in(&session, &origin).await;
         let initial = session.refresh_profile(&origin).await;
         let scope = initial.scope.unwrap();
-        let saved = session.save_personal_site(&origin, &scope, None, Some(fields.clone())).await;
+        let saved = session.save_personal_site(&origin, &scope, None, None, Some(fields.clone())).await;
         assert_eq!(saved.outcome, Some(ProfileOutcome::Saved));
         assert_eq!(saved.sites[id], fields);
         assert!(saved.hide_offline_apps);
@@ -1275,10 +1348,10 @@ mod tests {
         let restored = manager(dir.path(), store).profile_startup(&origin).await;
         assert_eq!(restored.sites, saved.sites);
         assert!(!restored.can_write);
-        let conflict = session.save_personal_site(&origin, &scope, Some(id), Some(fields)).await;
+        let conflict = session.save_personal_site(&origin, &scope, Some(id), None, Some(fields)).await;
         assert_eq!(conflict.outcome, Some(ProfileOutcome::Conflict));
         assert!(conflict.can_write);
-        let deleted = session.save_personal_site(&origin, &scope, Some(id), None).await;
+        let deleted = session.save_personal_site(&origin, &scope, Some(id), None, None).await;
         assert_eq!(deleted.outcome, Some(ProfileOutcome::Saved));
         assert!(deleted.sites.is_empty());
         let requests = fortress.profile_requests();
@@ -1333,12 +1406,21 @@ mod tests {
             serde_json::json!({"name":"Bad","url":"javascript:alert(1)"}),
             serde_json::json!({"name":"Bad","url":"https://same.test","roles":["admin"]}),
         ] {
-            let rejected = session.save_personal_site(&origin, &scope, Some(id), Some(invalid)).await;
+            let rejected = session.save_personal_site(&origin, &scope, Some(id), None, Some(invalid)).await;
             assert_eq!(rejected.outcome, Some(ProfileOutcome::Failed));
             assert_eq!(rejected.sites[id], initial["sites"][id]);
         }
         assert_eq!(fortress.profile_requests().len(), 1);
-        let saved = session.save_personal_site(&origin, &scope, Some(id), Some(serde_json::json!({
+        // @spec CLIENT-121: a draft based on an older version of the site is not saved over a pushed change.
+        let changed_basis = serde_json::json!({"name":"Before another session's edit","url":"https://mine.test"});
+        let stale = session.save_personal_site(&origin, &scope, Some(id), Some(&changed_basis), Some(serde_json::json!({
+            "name":"Edited","url":"http://plain.test"
+        }))).await;
+        assert_eq!(stale.outcome, Some(ProfileOutcome::Conflict));
+        assert!(stale.error.unwrap().contains("changed in another session"));
+        assert_eq!(stale.sites[id], initial["sites"][id]);
+        assert_eq!(fortress.profile_requests().len(), 1);
+        let saved = session.save_personal_site(&origin, &scope, Some(id), Some(&initial["sites"][id]), Some(serde_json::json!({
             "name":" Edited ","url":" http://plain.test "
         }))).await;
         assert_eq!(saved.outcome, Some(ProfileOutcome::Saved));
@@ -1352,20 +1434,20 @@ mod tests {
         assert_eq!(serde_json::from_str::<serde_json::Value>(&requests[1].body).unwrap(), serde_json::json!({
             "sites":{id:{"name":"Edited","url":"http://plain.test","description":null,"icon":null,"categories":null}}
         }));
-        let conflict = session.save_personal_site(&origin, &scope, Some(id), None).await;
+        let conflict = session.save_personal_site(&origin, &scope, Some(id), None, None).await;
         assert_eq!(conflict.outcome, Some(ProfileOutcome::Conflict));
         assert_eq!(fortress.profile_requests().len(), 4);
-        let failed = session.save_personal_site(&origin, &scope, Some(id), None).await;
+        let failed = session.save_personal_site(&origin, &scope, Some(id), None, None).await;
         assert_eq!(failed.status, ProfileStatus::Stale);
         assert!(!failed.can_write);
         assert_eq!(failed.sites, conflict.sites);
-        session.save_personal_site(&origin, &scope, Some(id), None).await;
+        session.save_personal_site(&origin, &scope, Some(id), None, None).await;
         assert_eq!(fortress.profile_requests().len(), 5);
         idp.behavior.lock().unwrap().subject_override = Some("another-account".into());
         sign_in(&session, &origin).await;
         assert!(session.embedded_site(&origin, &format!("personal:{other_id}")).await.is_none());
         assert!(session.profile_startup(&origin).await.sites.is_empty());
-        session.save_personal_site(&origin, &scope, None, Some(fields)).await;
+        session.save_personal_site(&origin, &scope, None, None, Some(fields)).await;
         assert_eq!(fortress.profile_requests().len(), 5);
     }
 
@@ -1843,6 +1925,26 @@ mod tests {
         assert_eq!(store.load().unwrap().unwrap().refresh_token, None);
     }
 
+    // @spec CLIENT-121
+    #[tokio::test]
+    async fn profile_views_identify_the_session_they_belong_to() {
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = fortress.server.origin();
+
+        assert_eq!(manager.profile_startup(&origin).await.session, None);
+        sign_in(&manager, &origin).await;
+        let first = manager.refresh_profile(&origin).await.session;
+        assert_eq!(first, manager.live_generation(&origin).await);
+        sign_in(&manager, &origin).await;
+        let second = manager.refresh_profile(&origin).await.session;
+
+        assert!(first.is_some() && second.is_some() && first != second);
+        assert_eq!(second, manager.live_generation(&origin).await);
+    }
+
     // @spec CLIENT-084
     #[tokio::test]
     async fn session_views_have_increasing_revisions() {
@@ -2273,6 +2375,210 @@ mod tests {
             })
         )));
         assert!(updates.contains(&LiveUpdate::Connection(LiveConnection::Stopped)));
+    }
+
+    fn profile_views(updates: &[crate::live::ProfileLiveUpdate]) -> Vec<crate::profile::ProfileView> {
+        updates
+            .iter()
+            .filter_map(|update| match update {
+                crate::live::ProfileLiveUpdate::View(view) => Some(view.clone()),
+                crate::live::ProfileLiveUpdate::Connection(_) => None,
+            })
+            .collect()
+    }
+
+    // @spec CLIENT-117 CLIENT-118 CLIENT-119
+    #[tokio::test]
+    async fn profile_live_updates_reread_on_changes_and_keep_state_when_unavailable() {
+        use crate::live::{LiveConnection, ProfileLiveUpdate, live_client, run_profile_updates};
+        use crate::profile::ProfileStatus;
+
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = fortress.server.origin();
+        sign_in(&manager, &origin).await;
+        let manifest_reads = fortress.manifest_requests().len();
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"p1\"", profile_json("instance-a", Some(false))),
+            profile_response(200, "\"p2\"", profile_json("instance-a", Some(true))),
+            profile_response(200, "\"p3\"", profile_json("instance-a", Some(true))),
+        ]);
+        fortress.profile_changes.lock().unwrap().extend([
+            (401, vec![], String::new()),
+            sse(": heartbeat\n\nevent: changed\ndata: changed\n\n: heartbeat\n\nevent: changed\ndata: changed\n\n"),
+            sse("event: unavailable\ndata: unavailable\n\n"),
+        ]);
+        let generation = manager.live_generation(&origin).await.unwrap();
+        let updates = Arc::new(StdMutex::new(Vec::new()));
+        let published = updates.clone();
+
+        let _ = tokio::time::timeout(
+            Duration::from_millis(800),
+            run_profile_updates(&manager, &live_client().unwrap(), &origin, generation, live_options(), move |update| {
+                published.lock().unwrap().push(update)
+            }),
+        )
+        .await;
+
+        let changes = fortress.profile_change_requests();
+        assert_eq!(changes[0].header("authorization"), Some("Bearer access-1"));
+        assert_eq!(changes[1].header("authorization"), Some("Bearer access-2"), "401 renews the token");
+        assert_eq!(changes[1].header("accept"), Some("text/event-stream"));
+        assert!(changes.iter().all(|request| request.query.is_empty()));
+        assert!(fortress.change_requests().is_empty(), "the catalog stream is separate");
+        // Connect + one coalesced change, then the reconnect re-read.
+        assert_eq!(fortress.profile_requests().len(), 3);
+        assert_eq!(fortress.manifest_requests().len(), manifest_reads, "profile events never touch the catalog");
+
+        let updates = updates.lock().unwrap().clone();
+        let views = profile_views(&updates);
+        assert_eq!(views.len(), 3);
+        assert!(views.iter().all(|view| view.status == ProfileStatus::UpToDate));
+        assert!(views.windows(2).all(|pair| pair[0].revision < pair[1].revision));
+        assert!(views[2].hide_offline_apps);
+        let unavailable = updates
+            .iter()
+            .rposition(|update| *update == ProfileLiveUpdate::Connection(LiveConnection::Reconnecting))
+            .unwrap();
+        assert!(updates[..unavailable].contains(&ProfileLiveUpdate::Connection(LiveConnection::Connected)));
+        let current = manager.profile_startup(&origin).await;
+        assert!(current.hide_offline_apps, "unavailable keeps the last valid profile");
+        assert_eq!(current.sites, views[2].sites);
+        assert!(manager.embedded_site(&origin, "media").await.is_some(), "unavailable keeps the catalog");
+    }
+
+    // @spec CLIENT-119
+    #[tokio::test]
+    async fn second_profile_stream_unauthorized_requires_sign_in_and_keeps_profile() {
+        use crate::live::{LiveConnection, ProfileLiveUpdate, live_client, run_profile_updates};
+        use crate::profile::ProfileStatus;
+
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = fortress.server.origin();
+        sign_in(&manager, &origin).await;
+        fortress
+            .profiles
+            .lock()
+            .unwrap()
+            .push(profile_response(200, "\"p1\"", profile_json("instance-a", Some(true))));
+        assert_eq!(manager.refresh_profile(&origin).await.status, ProfileStatus::UpToDate);
+        fortress.profile_changes.lock().unwrap().extend([
+            (401, vec![], String::new()),
+            (401, vec![], String::new()),
+            sse("event: changed\ndata: changed\n\n"),
+        ]);
+        let generation = manager.live_generation(&origin).await.unwrap();
+        let updates = Arc::new(StdMutex::new(Vec::new()));
+        let published = updates.clone();
+
+        tokio::time::timeout(
+            Duration::from_millis(500),
+            run_profile_updates(&manager, &live_client().unwrap(), &origin, generation, live_options(), move |update| {
+                published.lock().unwrap().push(update)
+            }),
+        )
+        .await
+        .expect("the profile subscription stops");
+
+        assert_eq!(fortress.profile_change_requests().len(), 2);
+        let updates = updates.lock().unwrap();
+        let views = profile_views(&updates);
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].status, ProfileStatus::SignInRequired);
+        assert!(views[0].hide_offline_apps, "the last valid profile remains visible");
+        assert!(!views[0].can_write);
+        assert_eq!(updates.last(), Some(&ProfileLiveUpdate::Connection(LiveConnection::Stopped)));
+    }
+
+    // @spec CLIENT-119
+    #[tokio::test]
+    async fn profile_stream_reconnects_after_unavailable_or_failed_read_on_an_open_stream() {
+        use crate::live::{LiveConnection, ProfileLiveUpdate, live_client, run_profile_updates};
+        use crate::profile::ProfileStatus;
+        use crate::test_server::HOLD_OPEN;
+
+        let held = |body: &str| {
+            let (status, mut headers, body) = sse(body);
+            headers.push((HOLD_OPEN.into(), "1".into()));
+            (status, headers, body)
+        };
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = fortress.server.origin();
+        sign_in(&manager, &origin).await;
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"p1\"", profile_json("instance-a", Some(true))),
+            (500, vec![], String::new()),
+            profile_response(200, "\"p2\"", profile_json("instance-a", Some(true))),
+        ]);
+        fortress.profile_changes.lock().unwrap().extend([
+            held("event: unavailable\ndata: unavailable\n\n: heartbeat\n\n"),
+            held(": heartbeat\n\n"),
+            held(": heartbeat\n\n"),
+        ]);
+        let generation = manager.live_generation(&origin).await.unwrap();
+        let updates = Arc::new(StdMutex::new(Vec::new()));
+        let published = updates.clone();
+
+        let _ = tokio::time::timeout(
+            Duration::from_millis(600),
+            run_profile_updates(&manager, &live_client().unwrap(), &origin, generation, live_options(), move |update| {
+                published.lock().unwrap().push(update)
+            }),
+        )
+        .await;
+
+        // unavailable and the failed re-read each close the open stream and reconnect.
+        assert_eq!(fortress.profile_change_requests().len(), 3);
+        let updates = updates.lock().unwrap().clone();
+        let views = profile_views(&updates);
+        assert_eq!(views.iter().map(|view| view.status).collect::<Vec<_>>(),
+            [ProfileStatus::UpToDate, ProfileStatus::Stale, ProfileStatus::UpToDate]);
+        assert!(views.iter().all(|view| view.hide_offline_apps), "a failed read keeps the last valid profile");
+        let last_connection = updates.iter().rev().find(|update| matches!(update, ProfileLiveUpdate::Connection(_)));
+        assert_eq!(last_connection, Some(&ProfileLiveUpdate::Connection(LiveConnection::Connected)));
+    }
+
+    // @spec CLIENT-120
+    #[tokio::test]
+    async fn profile_live_updates_stop_and_reject_reads_after_sign_out() {
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = fortress.server.origin();
+        sign_in(&manager, &origin).await;
+        let generation = manager.live_generation(&origin).await.unwrap();
+        manager.sign_out().await.unwrap();
+
+        let updates = Arc::new(StdMutex::new(Vec::new()));
+        let published = updates.clone();
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            crate::live::run_profile_updates(
+                &manager,
+                &crate::live::live_client().unwrap(),
+                &origin,
+                generation,
+                live_options(),
+                move |update| published.lock().unwrap().push(update),
+            ),
+        )
+        .await
+        .expect("a stale subscription ends immediately");
+
+        assert!(updates.lock().unwrap().is_empty());
+        assert!(fortress.profile_change_requests().is_empty());
+        assert!(fortress.profile_requests().is_empty());
+        assert_eq!(manager.refresh_profile_if_current(&origin, generation).await, None);
+        assert_eq!(manager.profile_sign_in_required_if_current(&origin, generation).await, None);
     }
 
     // @spec CLIENT-081

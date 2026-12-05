@@ -71,6 +71,7 @@ let preferenceEpoch = 0;
 let preferenceBusy = false;
 let preferenceRefreshPending = false;
 let preferenceDraft = null;
+let profileConnection = null;
 let migrationError = null;
 let scopeWarning = null;
 let browsePreference = 'automatic';
@@ -93,8 +94,10 @@ function clearPersonalDraft() {
 /** @spec CLIENT-113 CLIENT-114 */
 function editPersonalSite(site = null, deleting = false) {
   if (personalDraft || preferenceBusy || signingIn || !preferenceView?.canWrite) return;
-  personalDraft = { scope: preferenceView.scope, id: site?.personalId ?? null, deleting, confirmed: true,
-    categories: site?.categories ?? [] };
+  const id = site?.personalId ?? null;
+  // basis is the saved site the draft started from, so a pushed change to it is reported as a conflict.
+  personalDraft = { scope: preferenceView.scope, id, deleting, confirmed: true,
+    categories: site?.categories ?? [], basis: id ? preferenceView.sites?.[id] ?? null : null, error: null };
   for (const [key, field] of Object.entries(personalFields)) {
     field.value = key === 'categories' ? (site?.categories ?? []).join(', ') : site?.[key] ?? '';
   }
@@ -121,9 +124,17 @@ function renderPersonalSites() {
   if (!preferenceView?.canWrite) messages.push('Personal sites are read-only. Connect, sign in and Refresh before making changes.');
   if (preferenceView?.status === 'stale') messages.push('Last saved personal sites are stale.');
   if (preferenceView?.error) messages.push(preferenceView.error);
+  if (personalDraft?.error) messages.push(personalDraft.error);
   if (scopeWarning) messages.push(scopeWarning);
   $('personal-status').textContent = messages.join(' ');
   $('personal-status').hidden = !messages.length;
+}
+
+/** A failed or conflicting save explanation stays with its draft so later profile views cannot clear it.
+ * @spec CLIENT-121 */
+function keepOutcomeOnDraft(draft, result, accepted) {
+  draft.error = result.error ?? null;
+  if (accepted && draft.error && preferenceView?.error === draft.error) preferenceView = { ...preferenceView, error: null };
 }
 
 /** @spec CLIENT-113 CLIENT-114 CLIENT-108 */
@@ -136,11 +147,19 @@ async function savePersonalSite() {
     .map(([key, field]) => [key, key === 'categories'
       ? categoriesForSave(field.value, draft.categories) : field.value]));
   preferenceBusy = true;
+  draft.error = null;
   render();
   try {
-    const result = await invoke('save_personal_site', { scope: draft.scope, id: draft.id, fields });
-    if (!setPreference(result, epoch)) return;
-    if (result.scope === draft.scope && result.outcome === 'saved') clearPersonalDraft();
+    const result = await invoke('save_personal_site', { scope: draft.scope, id: draft.id, expected: draft.basis, fields });
+    const accepted = setPreference(result, epoch);
+    // A newer pushed view may supersede the response; its outcome still applies to this draft.
+    if (epoch === preferenceEpoch && personalDraft === draft && result?.scope === draft.scope) {
+      if (result.outcome === 'saved') clearPersonalDraft();
+      else {
+        if (result.outcome === 'conflict' && draft.id) draft.basis = preferenceView?.sites?.[draft.id] ?? null;
+        keepOutcomeOnDraft(draft, result, accepted);
+      }
+    }
   } catch (error) {
     if (epoch === preferenceEpoch) {
       preferenceView = { ...preferenceView, status: 'stale', canWrite: false,
@@ -204,6 +223,7 @@ function resetPreference({ keepDraft = false } = {}) {
   preferenceRevision = -1;
   preferenceBusy = false;
   preferenceRefreshPending = false;
+  profileConnection = null;
   migrationError = null;
   scopeWarning = null;
   if (!keepDraft) preferenceDraft = null;
@@ -230,11 +250,15 @@ function setPreference(next, epoch) {
     preferenceDraft = null;
     scopeWarning = 'The account or instance changed; the previous unsaved preference was not transferred.';
   }
+  // A session-less error view within the epoch keeps the established session so live pushes still apply.
+  if (next.session == null && next.status !== 'signedOut' && preferenceView?.session != null) {
+    next = { ...next, session: preferenceView.session };
+  }
   preferenceView = next;
   return true;
 }
 
-/** @spec CLIENT-110 CLIENT-107 CLIENT-109 */
+/** @spec CLIENT-110 CLIENT-107 CLIENT-109 CLIENT-121 */
 function renderPreference() {
   const draft = preferenceDraft?.scope === preferenceView?.scope ? preferenceDraft : null;
   hideOffline = draft?.value ?? preferenceView?.hideOfflineApps ?? false;
@@ -246,6 +270,10 @@ function renderPreference() {
   else if (preferenceView?.status === 'signInRequired') messages.push('Sign in again to edit your account preference.');
   else if (preferenceView?.status === 'loading') messages.push('Loading your account preference.');
   if (preferenceView?.error) messages.push(preferenceView.error);
+  if (draft?.error) messages.push(draft.error);
+  if (profileConnection === 'reconnecting') {
+    messages.push('Personal customizations may not update automatically until the connection recovers.');
+  }
   if (migrationError) messages.push(migrationError);
   if (scopeWarning) messages.push(scopeWarning);
   offlineFilterStatus.textContent = messages.join(' ');
@@ -345,9 +373,12 @@ async function refreshPreference(epoch = preferenceEpoch) {
   let migrationPending = false;
   try {
     const loaded = await invoke('refresh_profile');
-    if (!setPreference(loaded, epoch) || loaded.status !== 'upToDate' || !loaded.canWrite || !loaded.scope) return;
+    // A pushed profile view may supersede this response; migrate against it when it is for the same scope.
+    const current = setPreference(loaded, epoch) ? loaded
+      : epoch === preferenceEpoch && preferenceView?.scope === loaded.scope ? preferenceView : null;
+    if (!current || current.status !== 'upToDate' || !current.canWrite || !current.scope) return;
     profileLoaded = true;
-    const entry = claimMigration(loaded.scope);
+    const entry = claimMigration(current.scope);
     if (!entry) {
       migrationError = null;
       return;
@@ -355,7 +386,9 @@ async function refreshPreference(epoch = preferenceEpoch) {
     migrationPending = true;
     const result = await invoke('migrate_hide_offline_apps', { scope: entry.scope, id: entry.id, value: entry.value });
     migrationPending = false;
-    if (!setPreference(result, epoch)) return;
+    // A newer pushed view may supersede the response; a confirmed outcome still completes the journal.
+    setPreference(result, epoch);
+    if (epoch !== preferenceEpoch) return;
     if (result.scope === entry.scope && (result.outcome === 'imported' || result.outcome === 'skipped')) {
       completeMigration(entry);
       migrationError = null;
@@ -380,11 +413,16 @@ async function savePreference() {
   const epoch = preferenceEpoch;
   if (!draft || preferenceBusy || !preferenceView?.canWrite || preferenceView.scope !== draft.scope) return;
   preferenceBusy = true;
+  draft.error = null;
   if (view) render();
   try {
     const result = await invoke('save_hide_offline_apps', { scope: draft.scope, value: draft.value });
-    if (!setPreference(result, epoch)) return;
-    if (result.scope === draft.scope && result.outcome === 'saved') preferenceDraft = null;
+    const accepted = setPreference(result, epoch);
+    // A newer pushed view may supersede the response; its outcome still applies to this draft.
+    if (epoch === preferenceEpoch && preferenceDraft === draft && result?.scope === draft.scope) {
+      if (result.outcome === 'saved') preferenceDraft = null;
+      else keepOutcomeOnDraft(draft, result, accepted);
+    }
   } catch (error) {
     if (epoch === preferenceEpoch) {
       preferenceView = { ...preferenceView, status: 'stale', canWrite: false, error: `Could not save your preference: ${String(error)}` };
@@ -1150,12 +1188,32 @@ function applyLiveConnection(state) {
   if (view && !digitalFortressView.hidden && signinPanel.hidden) renderHeader();
 }
 
+/** Applies a host-pushed profile view; same-scope drafts are kept and `render`
+ * reconciles navigation to sites that are no longer visible.
+ * @spec CLIENT-121 */
+function applyLiveProfile(next) {
+  if (view === null || view.status === 'signedOut' || !next) return;
+  // An event queued before sign-in replaced the account must not survive the epoch reset.
+  if (next.session == null || next.session !== preferenceView?.session) return;
+  if (!setPreference(next, preferenceEpoch)) return;
+  if (digitalFortressView.hidden) return;
+  render();
+}
+
+/** @spec CLIENT-119 CLIENT-121 */
+function applyLiveProfileConnection(state) {
+  profileConnection = state === 'stopped' ? null : state;
+  if (view && !digitalFortressView.hidden) renderPreference();
+}
+
 const tauriEvents = window.__TAURI__?.event;
 if (tauriEvents?.listen) {
   const reportError = error => showBanner(String(error), { state: 'error' });
   tauriEvents.listen('embedded-site-error', event => showBanner(String(event.payload), { state: 'error' })).catch(reportError);
   tauriEvents.listen('session-view', event => applyLiveView(event.payload)).catch(reportError);
   tauriEvents.listen('session-connection', event => applyLiveConnection(event.payload)).catch(reportError);
+  tauriEvents.listen('profile-view', event => applyLiveProfile(event.payload)).catch(reportError);
+  tauriEvents.listen('profile-connection', event => applyLiveProfileConnection(event.payload)).catch(reportError);
 }
 
 window.digitalFortressApp = { showDigitalFortress };

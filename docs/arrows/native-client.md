@@ -109,6 +109,7 @@ smoke scripts.
 | Connectivity banner and home-network context | CLIENT-101 to CLIENT-104 |
 | Native session continuity | CLIENT-105, CLIENT-106 |
 | Server-backed user profile | CLIENT-098 to CLIENT-100, CLIENT-107 to CLIENT-116 |
+| Live profile subscription | CLIENT-117 to CLIENT-121 |
 
 ## Key Findings
 
