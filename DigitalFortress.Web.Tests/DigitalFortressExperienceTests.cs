@@ -702,6 +702,29 @@ public sealed class DigitalFortressExperienceTests
         Assert.DoesNotContain("Admin", renderer.Text());
     }
 
+    // @spec UX-020 UX-035
+    [Fact]
+    public async Task SiteProvider_DoesNotReportAnEmptyCatalogWhenBothSourcesAreUnavailable()
+    {
+        var catalog = new LiveProvider();
+        catalog.Fail();
+        await using var provider = HomeServices(catalog);
+        var store = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
+        store.Unavailable = true;
+        await using var renderer = new SiteProviderRenderer(provider);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.WaitFor(() => renderer.State() == "unavailable");
+        Assert.DoesNotContain("No Sites Available", await renderer.Dispatcher.InvokeAsync(renderer.Text));
+        Assert.DoesNotContain("no sites configured", await renderer.Dispatcher.InvokeAsync(renderer.Text));
+
+        store.Unavailable = false;
+        catalog.Update();
+        store.Notify(new("https://identity.test", "alice"));
+        await renderer.WaitFor(() => renderer.State() is null &&
+            provider.GetRequiredService<BrowserPersonalSites>().IsLoaded &&
+            renderer.Text().Contains("No Sites Available"));
+    }
+
     // @spec UX-025 UX-027 SITE-040 SITE-043
     [Fact]
     public async Task PersonalSites_KeepSourceQualifiedIdentityCategoriesAndNoClickCounts()

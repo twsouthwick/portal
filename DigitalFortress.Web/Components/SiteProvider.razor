@@ -34,7 +34,7 @@ else if (_unavailable && ChildContent is { } unavailableContent && _browserInfo 
 {
     var empty = new DigitalFortressDetails("Digital Fortress");
     <CascadingValue TValue="BrowserInfo" Value="unavailableBrowserInfo">
-        <CascadingValue TValue="bool" Name="ManagedCatalogUnavailable" Value="false">
+        <CascadingValue TValue="bool" Name="ManagedCatalogUnavailable" Value="_managedFailed">
             <CascadingValue TValue="DigitalFortressDetails" Value="empty">
                 @unavailableContent(empty)
             </CascadingValue>

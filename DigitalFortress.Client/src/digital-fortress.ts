@@ -141,7 +141,6 @@ function editPersonalSite(site: Site | null = null, deleting = false) {
   $('personal-editor').hidden = deleting;
   $('personal-delete').hidden = !deleting;
   $('personal-cancel').hidden = false;
-  openSiteId = null;
   render();
   (deleting ? $('personal-confirm-delete') : personalFields.name).focus();
   resetScroll();
@@ -164,14 +163,23 @@ function renderPersonalSites() {
   if (scopeWarning) messages.push(scopeWarning);
   $('personal-status').textContent = messages.join(' ');
   $('personal-status').hidden = !messages.length;
+  const focused = ['edit', 'delete'].flatMap(action =>
+    Array.from(personalSiteList.querySelectorAll<HTMLElement>(`.personal-${action}-action`))
+      .filter(button => button === document.activeElement)
+      .map(button => ({ action, id: button.dataset.personalId })));
   personalSiteList.replaceChildren(...visibleSites().filter(site => site.source === 'personal').map(site =>
     h('li', { class: 'personal-site-item' },
       h('span', { class: 'personal-site-name' }, site.name ?? ''),
       h('div', { class: 'personal-site-actions' },
         h('button', { class: 'chip-button personal-edit-action', type: 'button', disabled: disabled || !!personalDraft,
-          'aria-label': `Edit ${site.name}`, onclick: () => editPersonalSite(site) }, 'Edit'),
+          'data-personal-id': site.personalId, 'aria-label': `Edit ${site.name}`, onclick: () => editPersonalSite(site) }, 'Edit'),
         h('button', { class: 'chip-button personal-delete-action', type: 'button', disabled: disabled || !!personalDraft,
-          'aria-label': `Delete ${site.name}`, onclick: () => editPersonalSite(site, true) }, 'Delete')))));
+          'data-personal-id': site.personalId, 'aria-label': `Delete ${site.name}`, onclick: () => editPersonalSite(site, true) }, 'Delete')))));
+  if (focused[0]) {
+    const { action, id } = focused[0];
+    Array.from(personalSiteList.querySelectorAll<HTMLButtonElement>(`.personal-${action}-action`))
+      .find(button => button.dataset.personalId === id && !button.disabled)?.focus();
+  }
 }
 
 /** A failed or conflicting save explanation stays with its draft so later profile views cannot clear it.

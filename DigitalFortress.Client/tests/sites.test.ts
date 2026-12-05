@@ -719,6 +719,52 @@ it('opens Settings from the gear and returns to the same catalog view with in-ap
   assert.equal(await page.platformBack(), false);
 });
 
+// @spec CLIENT-049 CLIENT-086 CLIENT-122
+it('retains the open details after cancelling each personal-site action in Settings', async () => {
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  const sites = { [id]: { name: 'Personal', url: 'https://personal.test', categories: ['Media'] } };
+  const loaded = () => profileView(false, { sites });
+  const page = await catalogPage({ name: 'Fortress', sites: [site('one', ['Media'])] }, {
+    commands: { profile_startup: loaded, refresh_profile: loaded },
+  });
+  const { elements } = page;
+  elements['site-groups'].querySelectorAll('.category-card')[0].click();
+  elements['site-groups'].querySelectorAll('.site-details-action')[0].click();
+  for (const action of ['add', 'edit', 'delete']) {
+    for (const platform of [false, true]) {
+      await elements['settings-button'].click();
+      const button = action === 'add' ? elements['personal-add']
+        : elements['personal-site-list'].querySelectorAll(`.personal-${action}-action`)[0];
+      await button.click();
+      await elements['personal-cancel'].click();
+      if (platform) await page.platformBack();
+      else { await elements['settings-back'].click(); await settle(); }
+      assert.equal(elements['site-details'].hidden, false, `${action} preserves details`);
+      assert.match(elements['site-details'].textContent, /one/);
+    }
+  }
+});
+
+// @spec CLIENT-086 CLIENT-121 CLIENT-122
+it('retains the focused personal-site action across live profile and catalog updates', async () => {
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  const sites = { [id]: { name: 'Personal', url: 'https://personal.test' } };
+  const loaded = () => profileView(false, { sites });
+  const manifest = { name: 'Fortress', sites: [] };
+  const page = await catalogPage(manifest, { commands: { profile_startup: loaded, refresh_profile: loaded } });
+  const { elements } = page;
+  await elements['settings-button'].click();
+  for (const [action, event, payload] of [
+    ['edit', 'profile-view', profileView(false, { revision: 1000, sites })],
+    ['delete', 'session-view', { revision: 1001, status: 'upToDate', manifest }],
+  ] as const) {
+    const selector = `.personal-${action}-action`;
+    elements['personal-site-list'].querySelectorAll(selector)[0].focus();
+    await page.emit(event, payload);
+    assert.equal(page.activeElement, elements['personal-site-list'].querySelectorAll(selector)[0]);
+  }
+});
+
 // @spec CLIENT-040 CLIENT-086
 it('updates Settings while open and shows sign-in after signing out from it', async () => {
   const page = await catalogPage({ name: 'Family Fortress', sites: [] });
