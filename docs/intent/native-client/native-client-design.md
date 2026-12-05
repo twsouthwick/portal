@@ -142,9 +142,53 @@ Without a protected credential-store key the profile stays in memory only.
 Account/instance changes and sign-out isolate profile state and reject late
 results; a refresh does not silently discard a same-scope unsaved draft.
 
-This initial work uses explicit refresh/startup fetches. Automatic cross-device
-profile invalidation through account-scoped SSE is a separate follow-up (#130);
-it must remain separate from the global managed-catalog stream.
+Startup and manual Refresh still read the profile explicitly. Open sessions
+also follow the account-scoped profile stream described below.
+
+### Live profile subscription (issue #130)
+
+While an account session is active, the Rust host maintains one
+authenticated `GET /api/profile/changes` subscription beside, and independent
+of, the managed-catalog subscription. It reuses the catalog stream's bounded
+incremental parser, Authorization-header bearer token, header timeout, bounded
+backoff, single token refresh after a `401`, and session generation guard.
+Notification payloads carry no profile data and are never trusted as such.
+
+On connect, reconnect, and each `changed` notification the host re-reads the
+complete profile through the existing validated read, commits it to the
+separate profile cache, and publishes the resulting `ProfileView` as a
+`profile-view` event. Notifications in a burst coalesce from the first pending
+notification. The stream is not read while a re-read runs, so a notification
+that arrives during a read is processed afterwards and causes another read.
+Profile views use the same monotonic revision sequence as command responses,
+so the frontend discards a delayed command response or push that a newer view
+superseded.
+
+A profile `unavailable` event means that notification delivery cannot be
+guaranteed; it does not mean the profile is invalid. Unlike the catalog
+stream, it therefore keeps the current profile, its cache, and the managed
+catalog unchanged and reports the profile connection as reconnecting through a
+`profile-connection` event. A `503`, disconnect, or failed read does the same
+and reconnects with bounded backoff; the next successful connect re-reads and
+reports the profile connection as connected. When the refreshed token is also
+rejected, or no refresh credential remains, the host publishes a
+sign-in-required profile view that keeps the last valid profile visible and
+stops only the profile subscription; the catalog stream decides catalog state
+independently. Sign-out, origin change, account replacement, and shutdown
+stop both subscriptions, and the generation guard rejects late events and
+reads.
+
+The frontend applies a pushed profile view only for the current account epoch
+and when its revision is newer. It updates the preference and the composed
+personal sites in place, keeps same-scope unsaved preference and personal-site
+input, and lets the existing navigation reconciliation return to the nearest
+still-visible parent when a removed site was selected. An edited site deleted
+elsewhere keeps its draft; the existing conflict handling requires an explicit
+retry. A save that the server confirmed clears its draft even when a newer
+pushed view supersedes the response. Embedded and external personal-site
+launches continue to resolve only against the Rust host's current profile.
+While the profile connection is reconnecting, Settings states that personal
+customizations may not update automatically.
 
 ### Personal-site management (issue #95)
 

@@ -325,6 +325,102 @@ it('shares successful personal-site saves and edits with the profile and keeps t
   assert.match(elements['site-groups'].textContent, /Edited personal/);
 });
 
+// @spec CLIENT-119
+it('applies pushed profile views in place while keeping same-scope drafts and ignoring older revisions', async () => {
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  const other = '223e4567-e89b-42d3-a456-426614174000';
+  const sites = { [id]: { name: 'Mine', url: 'https://mine.test' } };
+  const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
+    profile_startup: () => profileView(false, { sites }), refresh_profile: () => profileView(false, { sites }),
+  } });
+  const { elements } = page;
+  await elements['personal-add'].click();
+  elements['personal-name'].value = 'Draft';
+  elements['personal-url'].value = 'https://draft.test';
+  await page.emit('profile-view', profileView(true, { revision: 1000, sites: {
+    ...sites, [other]: { name: 'From another device', url: 'https://other.test' },
+  } }));
+  assert.equal(elements['hide-offline-apps'].checked, true);
+  assert.match(elements['site-groups'].textContent, /From another device/);
+  assert.equal(elements['personal-editor'].hidden, false);
+  assert.equal(elements['personal-name'].value, 'Draft');
+  assert.equal(elements['personal-url'].value, 'https://draft.test');
+  assert.match(elements['personal-status'].textContent, /Unsaved/);
+
+  await page.emit('profile-view', profileView(false, { revision: 999, sites: {} }));
+  assert.equal(elements['hide-offline-apps'].checked, true);
+  assert.match(elements['site-groups'].textContent, /From another device/);
+});
+
+// @spec CLIENT-119
+it('closes details for a personal site removed by a pushed profile view', async () => {
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  const sites = { [id]: { name: 'Mine', url: 'https://mine.test' } };
+  const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
+    profile_startup: () => profileView(false, { sites }), refresh_profile: () => profileView(false, { sites }),
+  } });
+  const { elements } = page;
+  await elements['site-groups'].querySelectorAll('.site-details-action')
+    .find(entry => entry.dataset.siteId === `personal:${id}`).click();
+  assert.equal(elements['site-details'].hidden, false);
+  await page.emit('profile-view', profileView(false, { revision: 1000, sites: {} }));
+  assert.equal(elements['site-details'].hidden, true);
+  assert.doesNotMatch(elements['site-groups'].textContent, /Mine/);
+  assert.match(elements['site-groups'].textContent, /managed/);
+});
+
+// @spec CLIENT-117 CLIENT-119
+it('identifies a reconnecting profile connection in Settings', async () => {
+  const page = await catalogPage({ sites: [site('managed')] });
+  const status = page.elements['offline-filter-status'];
+  await page.emit('profile-connection', 'reconnecting');
+  assert.equal(status.hidden, false);
+  assert.match(status.textContent, /may not update automatically/);
+  await page.emit('profile-connection', 'connected');
+  assert.doesNotMatch(status.textContent, /may not update automatically/);
+  await page.emit('profile-connection', 'reconnecting');
+  await page.elements['signout-button'].click();
+  await page.emit('profile-view', profileView(true, { revision: 1000 }));
+  assert.equal(page.elements['signin-panel'].hidden, false);
+  assert.doesNotMatch(status.textContent, /may not update automatically/);
+  assert.equal(page.elements['hide-offline-apps'].checked, false);
+});
+
+// @spec CLIENT-119
+it('clears confirmed save drafts even when a pushed view supersedes the response', async () => {
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  let finishPreference;
+  let finishSite;
+  const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
+    profile_startup: () => profileView(false, { sites: {} }), refresh_profile: () => profileView(false, { sites: {} }),
+    save_hide_offline_apps: () => new Promise(resolve => { finishPreference = resolve; }),
+    save_personal_site: () => new Promise(resolve => { finishSite = resolve; }),
+  } });
+  const { elements } = page;
+  const savingPreference = elements['hide-offline-apps'].change(true);
+  await settle();
+  await page.emit('profile-view', profileView(true, { revision: 1000, sites: {} }));
+  finishPreference(profileView(true, { outcome: 'saved', sites: {} }));
+  await savingPreference;
+  await settle();
+  assert.doesNotMatch(elements['offline-filter-status'].textContent, /Unsaved/);
+  assert.equal(elements['hide-offline-apps'].checked, true);
+
+  await elements['personal-add'].click();
+  elements['personal-name'].value = 'Mine';
+  elements['personal-url'].value = 'https://mine.test';
+  const savingSite = elements['personal-save'].click();
+  await settle();
+  const sites = { [id]: { name: 'Mine', url: 'https://mine.test' } };
+  await page.emit('profile-view', profileView(true, { revision: 1001, sites }));
+  finishSite(profileView(true, { outcome: 'saved', sites }));
+  await savingSite;
+  await settle();
+  assert.equal(elements['personal-editor'].hidden, true);
+  assert.doesNotMatch(elements['personal-status'].textContent, /Unsaved/);
+  assert.match(elements['site-groups'].textContent, /Mine/);
+});
+
 // @spec CLIENT-108 CLIENT-114
 it('rejects a late personal-site save after sign-out without restoring the old account', async () => {
   let finishSave;

@@ -71,6 +71,7 @@ let preferenceEpoch = 0;
 let preferenceBusy = false;
 let preferenceRefreshPending = false;
 let preferenceDraft = null;
+let profileConnection = null;
 let migrationError = null;
 let scopeWarning = null;
 let browsePreference = 'automatic';
@@ -139,8 +140,10 @@ async function savePersonalSite() {
   render();
   try {
     const result = await invoke('save_personal_site', { scope: draft.scope, id: draft.id, fields });
-    if (!setPreference(result, epoch)) return;
-    if (result.scope === draft.scope && result.outcome === 'saved') clearPersonalDraft();
+    setPreference(result, epoch);
+    // A newer pushed view may supersede the response; the confirmed save still ends the draft.
+    if (epoch === preferenceEpoch && personalDraft === draft && result?.scope === draft.scope &&
+        result.outcome === 'saved') clearPersonalDraft();
   } catch (error) {
     if (epoch === preferenceEpoch) {
       preferenceView = { ...preferenceView, status: 'stale', canWrite: false,
@@ -204,6 +207,7 @@ function resetPreference({ keepDraft = false } = {}) {
   preferenceRevision = -1;
   preferenceBusy = false;
   preferenceRefreshPending = false;
+  profileConnection = null;
   migrationError = null;
   scopeWarning = null;
   if (!keepDraft) preferenceDraft = null;
@@ -234,7 +238,7 @@ function setPreference(next, epoch) {
   return true;
 }
 
-/** @spec CLIENT-110 CLIENT-107 CLIENT-109 */
+/** @spec CLIENT-110 CLIENT-107 CLIENT-109 CLIENT-119 */
 function renderPreference() {
   const draft = preferenceDraft?.scope === preferenceView?.scope ? preferenceDraft : null;
   hideOffline = draft?.value ?? preferenceView?.hideOfflineApps ?? false;
@@ -246,6 +250,9 @@ function renderPreference() {
   else if (preferenceView?.status === 'signInRequired') messages.push('Sign in again to edit your account preference.');
   else if (preferenceView?.status === 'loading') messages.push('Loading your account preference.');
   if (preferenceView?.error) messages.push(preferenceView.error);
+  if (profileConnection === 'reconnecting') {
+    messages.push('Personal customizations may not update automatically until the connection recovers.');
+  }
   if (migrationError) messages.push(migrationError);
   if (scopeWarning) messages.push(scopeWarning);
   offlineFilterStatus.textContent = messages.join(' ');
@@ -383,8 +390,10 @@ async function savePreference() {
   if (view) render();
   try {
     const result = await invoke('save_hide_offline_apps', { scope: draft.scope, value: draft.value });
-    if (!setPreference(result, epoch)) return;
-    if (result.scope === draft.scope && result.outcome === 'saved') preferenceDraft = null;
+    setPreference(result, epoch);
+    // A newer pushed view may supersede the response; the confirmed save still ends the draft.
+    if (epoch === preferenceEpoch && preferenceDraft === draft && result?.scope === draft.scope &&
+        result.outcome === 'saved') preferenceDraft = null;
   } catch (error) {
     if (epoch === preferenceEpoch) {
       preferenceView = { ...preferenceView, status: 'stale', canWrite: false, error: `Could not save your preference: ${String(error)}` };
@@ -1150,12 +1159,30 @@ function applyLiveConnection(state) {
   if (view && !digitalFortressView.hidden && signinPanel.hidden) renderHeader();
 }
 
+/** Applies a host-pushed profile view; same-scope drafts are kept and `render`
+ * reconciles navigation to sites that are no longer visible.
+ * @spec CLIENT-119 */
+function applyLiveProfile(next) {
+  if (view === null || view.status === 'signedOut' || !next) return;
+  if (!setPreference(next, preferenceEpoch)) return;
+  if (digitalFortressView.hidden) return;
+  render();
+}
+
+/** @spec CLIENT-117 CLIENT-119 */
+function applyLiveProfileConnection(state) {
+  profileConnection = state === 'stopped' ? null : state;
+  if (view && !digitalFortressView.hidden) renderPreference();
+}
+
 const tauriEvents = window.__TAURI__?.event;
 if (tauriEvents?.listen) {
   const reportError = error => showBanner(String(error), { state: 'error' });
   tauriEvents.listen('embedded-site-error', event => showBanner(String(event.payload), { state: 'error' })).catch(reportError);
   tauriEvents.listen('session-view', event => applyLiveView(event.payload)).catch(reportError);
   tauriEvents.listen('session-connection', event => applyLiveConnection(event.payload)).catch(reportError);
+  tauriEvents.listen('profile-view', event => applyLiveProfile(event.payload)).catch(reportError);
+  tauriEvents.listen('profile-connection', event => applyLiveProfileConnection(event.payload)).catch(reportError);
 }
 
 window.digitalFortressApp = { showDigitalFortress };

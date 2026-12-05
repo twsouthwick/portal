@@ -21,7 +21,9 @@ pub use home_network::{home_network_status, matches_home_network};
 pub use credentials::{
     Account, CredentialError, CredentialStore, KeyringCredentialStore, MemoryCredentialStore, StoredSession,
 };
-pub use live::{LiveConnection, LiveOptions, LiveUpdate, live_client, run_live_updates};
+pub use live::{
+    LiveConnection, LiveOptions, LiveUpdate, ProfileLiveUpdate, live_client, run_live_updates, run_profile_updates,
+};
 pub use loopback::CallbackListener;
 pub use manifest::{Manifest, Site, SiteApp};
 pub use oidc::{ANDROID_REDIRECT_URI, DESKTOP_REDIRECT_URI, SIGN_IN_TIMEOUT, SignInError};

@@ -1,4 +1,5 @@
-//! Live catalog updates from the authenticated `/api/manifest/changes` SSE stream.
+//! Live catalog and profile updates from the authenticated `/api/manifest/changes`
+//! and `/api/profile/changes` SSE streams.
 
 use std::time::Duration;
 use tokio::time::Instant;
@@ -9,6 +10,7 @@ use serde::Serialize;
 
 use digital_fortress_onboarding::{DigitalFortressOrigin, PROBE_TIMEOUT};
 
+use crate::profile::{ProfileStatus, ProfileView};
 use crate::session::{LiveToken, SessionManager, SessionView};
 
 pub const CHANGES_PATH: &str = "/api/manifest/changes";
@@ -133,13 +135,14 @@ enum Connect {
 async fn connect(
     client: &Client,
     origin: &DigitalFortressOrigin,
+    path: &str,
     token: &str,
     header_timeout: Duration,
 ) -> Connect {
     let response = match tokio::time::timeout(
         header_timeout,
         client
-            .get(origin.join(CHANGES_PATH))
+            .get(origin.join(path))
             .header(ACCEPT, "text/event-stream")
             .header(AUTHORIZATION, format!("Bearer {token}"))
             .send(),
@@ -163,7 +166,7 @@ async fn connect(
     if is_event_stream { Connect::Stream(response) } else { Connect::Failed }
 }
 
-// @spec CLIENT-079
+// @spec CLIENT-079 CLIENT-116
 fn queue_changed(
     pending: &mut Option<ChangeEvent>,
     flush_deadline: &mut Option<Instant>,
@@ -175,40 +178,220 @@ fn queue_changed(
     *pending = Some(ChangeEvent::Changed);
 }
 
-/// Applies the latest notification of a burst; `false` means the session is no longer current.
-async fn apply(
+/// What the subscription does after applying a notification.
+enum Flow {
+    Continue,
+    /// The session generation changed; end silently.
+    Stale,
+    /// Sign-in is required; the feed already published its final view.
+    Stop,
+}
+
+/// A notification stream whose events trigger session reads; only event types are trusted.
+trait Feed {
+    type Update;
+    const PATH: &'static str;
+
+    fn connection(&mut self, state: LiveConnection) -> Self::Update;
+
+    async fn changed(
+        &mut self,
+        manager: &SessionManager,
+        origin: &DigitalFortressOrigin,
+        generation: u64,
+        publish: &impl Fn(Self::Update),
+    ) -> Flow;
+
+    async fn unavailable(
+        &mut self,
+        manager: &SessionManager,
+        origin: &DigitalFortressOrigin,
+        generation: u64,
+        publish: &impl Fn(Self::Update),
+    ) -> Flow;
+
+    /// The view to publish before stopping when sign-in is required; `None` if stale.
+    async fn sign_in_required(
+        &mut self,
+        manager: &SessionManager,
+        origin: &DigitalFortressOrigin,
+        generation: u64,
+        token_unavailable: bool,
+    ) -> Option<Self::Update>;
+}
+
+struct CatalogFeed;
+
+impl Feed for CatalogFeed {
+    type Update = LiveUpdate;
+    const PATH: &'static str = CHANGES_PATH;
+
+    fn connection(&mut self, state: LiveConnection) -> LiveUpdate {
+        LiveUpdate::Connection(state)
+    }
+
+    async fn changed(
+        &mut self,
+        manager: &SessionManager,
+        origin: &DigitalFortressOrigin,
+        generation: u64,
+        publish: &impl Fn(LiveUpdate),
+    ) -> Flow {
+        match manager.refresh_if_current(origin, generation).await {
+            Some(view) => {
+                publish(LiveUpdate::View(view));
+                Flow::Continue
+            }
+            None => Flow::Stale,
+        }
+    }
+
+    async fn unavailable(
+        &mut self,
+        manager: &SessionManager,
+        origin: &DigitalFortressOrigin,
+        generation: u64,
+        publish: &impl Fn(LiveUpdate),
+    ) -> Flow {
+        match manager.invalidate_if_current(origin, generation).await {
+            Some(view) => {
+                publish(LiveUpdate::View(view));
+                Flow::Continue
+            }
+            None => Flow::Stale,
+        }
+    }
+
+    async fn sign_in_required(
+        &mut self,
+        manager: &SessionManager,
+        origin: &DigitalFortressOrigin,
+        generation: u64,
+        token_unavailable: bool,
+    ) -> Option<LiveUpdate> {
+        let view = if token_unavailable {
+            manager.refresh_if_current(origin, generation).await
+        } else {
+            manager.require_sign_in_if_current(origin, generation).await
+        };
+        view.map(LiveUpdate::View)
+    }
+}
+
+pub const PROFILE_CHANGES_PATH: &str = "/api/profile/changes";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProfileLiveUpdate {
+    View(ProfileView),
+    Connection(LiveConnection),
+}
+
+/// Profile notifications never invalidate state; `degraded` tracks whether
+/// delivery is currently unreliable so recovery can be reported.
+#[derive(Default)]
+struct ProfileFeed {
+    degraded: bool,
+}
+
+impl ProfileFeed {
+    fn degrade(&mut self, publish: &impl Fn(ProfileLiveUpdate)) {
+        if !self.degraded {
+            self.degraded = true;
+            publish(ProfileLiveUpdate::Connection(LiveConnection::Reconnecting));
+        }
+    }
+}
+
+impl Feed for ProfileFeed {
+    type Update = ProfileLiveUpdate;
+    const PATH: &'static str = PROFILE_CHANGES_PATH;
+
+    fn connection(&mut self, state: LiveConnection) -> ProfileLiveUpdate {
+        self.degraded = state != LiveConnection::Connected;
+        ProfileLiveUpdate::Connection(state)
+    }
+
+    async fn changed(
+        &mut self,
+        manager: &SessionManager,
+        origin: &DigitalFortressOrigin,
+        generation: u64,
+        publish: &impl Fn(ProfileLiveUpdate),
+    ) -> Flow {
+        let Some(view) = manager.refresh_profile_if_current(origin, generation).await else {
+            return Flow::Stale;
+        };
+        let status = view.status;
+        publish(ProfileLiveUpdate::View(view));
+        match status {
+            ProfileStatus::UpToDate => {
+                if self.degraded {
+                    publish(self.connection(LiveConnection::Connected));
+                }
+                Flow::Continue
+            }
+            ProfileStatus::SignInRequired | ProfileStatus::SignedOut => {
+                publish(self.connection(LiveConnection::Stopped));
+                Flow::Stop
+            }
+            _ => {
+                self.degrade(publish);
+                Flow::Continue
+            }
+        }
+    }
+
+    async fn unavailable(
+        &mut self,
+        manager: &SessionManager,
+        origin: &DigitalFortressOrigin,
+        generation: u64,
+        publish: &impl Fn(ProfileLiveUpdate),
+    ) -> Flow {
+        if manager.live_generation(origin).await != Some(generation) {
+            return Flow::Stale;
+        }
+        self.degrade(publish);
+        Flow::Continue
+    }
+
+    async fn sign_in_required(
+        &mut self,
+        manager: &SessionManager,
+        origin: &DigitalFortressOrigin,
+        generation: u64,
+        _token_unavailable: bool,
+    ) -> Option<ProfileLiveUpdate> {
+        manager
+            .profile_sign_in_required_if_current(origin, generation)
+            .await
+            .map(ProfileLiveUpdate::View)
+    }
+}
+
+async fn apply<F: Feed>(
+    feed: &mut F,
     manager: &SessionManager,
     origin: &DigitalFortressOrigin,
     generation: u64,
     event: ChangeEvent,
-    publish: &impl Fn(LiveUpdate),
-) -> bool {
-    let view = match event {
-        ChangeEvent::Changed => manager.refresh_if_current(origin, generation).await,
-        ChangeEvent::Unavailable => manager.invalidate_if_current(origin, generation).await,
-    };
-    match view {
-        Some(view) => {
-            publish(LiveUpdate::View(view));
-            true
-        }
-        None => false,
+    publish: &impl Fn(F::Update),
+) -> Flow {
+    match event {
+        ChangeEvent::Changed => feed.changed(manager, origin, generation, publish).await,
+        ChangeEvent::Unavailable => feed.unavailable(manager, origin, generation, publish).await,
     }
 }
 
-enum StreamEnd {
-    Reconnect,
-    Stale,
-}
-
-async fn listen(
+async fn listen<F: Feed>(
+    feed: &mut F,
     manager: &SessionManager,
     origin: &DigitalFortressOrigin,
     generation: u64,
     options: &LiveOptions,
     mut response: reqwest::Response,
-    publish: &impl Fn(LiveUpdate),
-) -> StreamEnd {
+    publish: &impl Fn(F::Update),
+) -> Flow {
     let mut parser = SseParser::default();
     let mut pending: Option<ChangeEvent> = None;
     let mut flush_deadline: Option<Instant> = None;
@@ -221,19 +404,20 @@ async fn listen(
             Err(_) if pending.is_some() => {
                 let event = pending.take().expect("pending event");
                 flush_deadline = None;
-                if !apply(manager, origin, generation, event, publish).await {
-                    return StreamEnd::Stale;
+                match apply(feed, manager, origin, generation, event, publish).await {
+                    Flow::Continue => continue,
+                    end => return end,
                 }
-                continue;
             }
             Ok(Ok(Some(bytes))) => bytes,
             _ => {
-                if let Some(event) = pending.take()
-                    && !apply(manager, origin, generation, event, publish).await
-                {
-                    return StreamEnd::Stale;
+                if let Some(event) = pending.take() {
+                    match apply(feed, manager, origin, generation, event, publish).await {
+                        Flow::Continue => {}
+                        end => return end,
+                    }
                 }
-                return StreamEnd::Reconnect;
+                return Flow::Continue;
             }
         };
         match parser.push(&bytes) {
@@ -242,16 +426,89 @@ async fn listen(
                     if event == ChangeEvent::Unavailable {
                         pending = None;
                         flush_deadline = None;
-                        if !apply(manager, origin, generation, event, publish).await {
-                            return StreamEnd::Stale;
+                        match apply(feed, manager, origin, generation, event, publish).await {
+                            Flow::Continue => {}
+                            end => return end,
                         }
                     } else {
                         queue_changed(&mut pending, &mut flush_deadline, options.coalesce);
                     }
                 }
             }
-            Err(StreamTooLarge) => return StreamEnd::Reconnect,
+            Err(StreamTooLarge) => return Flow::Continue,
         }
+    }
+}
+
+async fn run<F: Feed>(
+    mut feed: F,
+    manager: &SessionManager,
+    client: &Client,
+    origin: &DigitalFortressOrigin,
+    generation: u64,
+    options: LiveOptions,
+    publish: impl Fn(F::Update),
+) {
+    let mut backoff = options.initial_backoff;
+    let mut force_token = false;
+    let mut retried_unauthorized = false;
+    loop {
+        let token = match manager.live_token(origin, generation, force_token).await {
+            LiveToken::Token(token) => token,
+            LiveToken::Stale => return,
+            LiveToken::SignInRequired => {
+                if let Some(view) = feed.sign_in_required(manager, origin, generation, true).await {
+                    publish(view);
+                }
+                publish(feed.connection(LiveConnection::Stopped));
+                return;
+            }
+            LiveToken::Retry => {
+                publish(feed.connection(LiveConnection::Reconnecting));
+                tokio::time::sleep(backoff).await;
+                backoff = (backoff * 2).min(options.max_backoff);
+                continue;
+            }
+        };
+        force_token = false;
+        match connect(client, origin, F::PATH, &token, PROBE_TIMEOUT).await {
+            Connect::Stream(response) => {
+                retried_unauthorized = false;
+                backoff = options.initial_backoff;
+                publish(feed.connection(LiveConnection::Connected));
+                match apply(&mut feed, manager, origin, generation, ChangeEvent::Changed, &publish).await {
+                    Flow::Continue => {}
+                    _ => return,
+                }
+                match listen(&mut feed, manager, origin, generation, &options, response, &publish).await {
+                    Flow::Continue => {}
+                    _ => return,
+                }
+            }
+            Connect::Unauthorized if !retried_unauthorized => {
+                retried_unauthorized = true;
+                force_token = true;
+                continue;
+            }
+            Connect::Unauthorized => {
+                let Some(view) = feed.sign_in_required(manager, origin, generation, false).await else {
+                    return;
+                };
+                publish(view);
+                publish(feed.connection(LiveConnection::Stopped));
+                return;
+            }
+            Connect::Unavailable => {
+                match apply(&mut feed, manager, origin, generation, ChangeEvent::Unavailable, &publish).await {
+                    Flow::Continue => {}
+                    _ => return,
+                }
+            }
+            Connect::Failed => {}
+        }
+        publish(feed.connection(LiveConnection::Reconnecting));
+        tokio::time::sleep(backoff).await;
+        backoff = (backoff * 2).min(options.max_backoff);
     }
 }
 
@@ -266,67 +523,22 @@ pub async fn run_live_updates(
     options: LiveOptions,
     publish: impl Fn(LiveUpdate),
 ) {
-    let mut backoff = options.initial_backoff;
-    let mut force_token = false;
-    let mut retried_unauthorized = false;
-    loop {
-        let token = match manager.live_token(origin, generation, force_token).await {
-            LiveToken::Token(token) => token,
-            LiveToken::Stale => return,
-            LiveToken::SignInRequired => {
-                if let Some(view) = manager.refresh_if_current(origin, generation).await {
-                    publish(LiveUpdate::View(view));
-                }
-                publish(LiveUpdate::Connection(LiveConnection::Stopped));
-                return;
-            }
-            LiveToken::Retry => {
-                publish(LiveUpdate::Connection(LiveConnection::Reconnecting));
-                tokio::time::sleep(backoff).await;
-                backoff = (backoff * 2).min(options.max_backoff);
-                continue;
-            }
-        };
-        force_token = false;
-        match connect(client, origin, &token, PROBE_TIMEOUT).await {
-            Connect::Stream(response) => {
-                retried_unauthorized = false;
-                backoff = options.initial_backoff;
-                publish(LiveUpdate::Connection(LiveConnection::Connected));
-                if !apply(manager, origin, generation, ChangeEvent::Changed, &publish).await {
-                    return;
-                }
-                if let StreamEnd::Stale = listen(manager, origin, generation, &options, response, &publish).await {
-                    return;
-                }
-            }
-            Connect::Unauthorized if !retried_unauthorized => {
-                retried_unauthorized = true;
-                force_token = true;
-                continue;
-            }
-            Connect::Unauthorized => {
-                let Some(view) = manager
-                    .require_sign_in_if_current(origin, generation)
-                    .await
-                else {
-                    return;
-                };
-                publish(LiveUpdate::View(view));
-                publish(LiveUpdate::Connection(LiveConnection::Stopped));
-                return;
-            }
-            Connect::Unavailable => {
-                if !apply(manager, origin, generation, ChangeEvent::Unavailable, &publish).await {
-                    return;
-                }
-            }
-            Connect::Failed => {}
-        }
-        publish(LiveUpdate::Connection(LiveConnection::Reconnecting));
-        tokio::time::sleep(backoff).await;
-        backoff = (backoff * 2).min(options.max_backoff);
-    }
+    run(CatalogFeed, manager, client, origin, generation, options, publish).await;
+}
+
+/// Maintains the account's profile subscription, separate from the catalog stream,
+/// until the session generation changes or sign-in is required. Profile
+/// `unavailable` keeps the current profile and only reports degraded delivery.
+/// @spec CLIENT-115 CLIENT-116 CLIENT-117 CLIENT-118
+pub async fn run_profile_updates(
+    manager: &SessionManager,
+    client: &Client,
+    origin: &DigitalFortressOrigin,
+    generation: u64,
+    options: LiveOptions,
+    publish: impl Fn(ProfileLiveUpdate),
+) {
+    run(ProfileFeed::default(), manager, client, origin, generation, options, publish).await;
 }
 
 #[cfg(test)]
@@ -400,6 +612,7 @@ mod tests {
         let result = connect(
             &live_client().unwrap(),
             &origin,
+            CHANGES_PATH,
             "access-token",
             Duration::from_millis(20),
         )

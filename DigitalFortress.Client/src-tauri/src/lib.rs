@@ -3,7 +3,7 @@ mod embedded;
 use digital_fortress_onboarding::{OriginPolicy, PROBE_TIMEOUT, PendingOrigin, DigitalFortressOrigin, ProbeOutcome};
 use digital_fortress_session::{
     CredentialStore, ExternalKind, KeyringCredentialStore, LiveOptions, LiveUpdate, MemoryCredentialStore,
-    ProfileView, SIGN_IN_TIMEOUT, SessionManager, SessionStatus, SessionView, SignInError,
+    ProfileLiveUpdate, ProfileView, SIGN_IN_TIMEOUT, SessionManager, SessionStatus, SessionView, SignInError,
 };
 use serde::Serialize;
 use std::path::PathBuf;
@@ -60,35 +60,37 @@ async fn check_digital_fortress_url(
     })
 }
 
-/// The single live catalog subscription; replacing or stopping it rejects its late events.
-/// @spec CLIENT-078 CLIENT-081
+/// The account's live catalog and profile subscriptions; replacing or stopping
+/// them rejects their late events.
+/// @spec CLIENT-078 CLIENT-081 CLIENT-115 CLIENT-118
 #[derive(Default)]
 struct LiveSubscription {
     current: Arc<AtomicU64>,
-    task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    tasks: Mutex<Vec<tauri::async_runtime::JoinHandle<()>>>,
 }
 
 impl LiveSubscription {
     fn stop(&self) {
-        let mut task = self.task.lock().unwrap();
+        let mut tasks = self.tasks.lock().unwrap();
         self.current.fetch_add(1, Ordering::SeqCst);
-        if let Some(task) = task.take() {
+        for task in tasks.drain(..) {
             task.abort();
         }
     }
 
     fn start(&self, app: &AppHandle, origin: DigitalFortressOrigin, generation: u64) {
-        let mut task = self.task.lock().unwrap();
+        let mut tasks = self.tasks.lock().unwrap();
         let id = self.current.fetch_add(1, Ordering::SeqCst) + 1;
-        if let Some(previous) = task.take() {
+        for previous in tasks.drain(..) {
             previous.abort();
         }
+        let Ok(client) = digital_fortress_session::live_client() else {
+            return;
+        };
         let current = self.current.clone();
-        let app = app.clone();
-        *task = Some(tauri::async_runtime::spawn(async move {
-            let Ok(client) = digital_fortress_session::live_client() else {
-                return;
-            };
+        let catalog = (app.clone(), origin.clone(), client.clone());
+        tasks.push(tauri::async_runtime::spawn(async move {
+            let (app, origin, client) = catalog;
             let session = app.state::<SessionManager>();
             digital_fortress_session::run_live_updates(&session, &client, &origin, generation, LiveOptions::default(), |update| {
                 if current.load(Ordering::SeqCst) != id {
@@ -97,6 +99,21 @@ impl LiveSubscription {
                 let _ = match update {
                     LiveUpdate::View(view) => app.emit("session-view", view),
                     LiveUpdate::Connection(state) => app.emit("session-connection", state),
+                };
+            })
+            .await;
+        }));
+        let current = self.current.clone();
+        let app = app.clone();
+        tasks.push(tauri::async_runtime::spawn(async move {
+            let session = app.state::<SessionManager>();
+            digital_fortress_session::run_profile_updates(&session, &client, &origin, generation, LiveOptions::default(), |update| {
+                if current.load(Ordering::SeqCst) != id {
+                    return;
+                }
+                let _ = match update {
+                    ProfileLiveUpdate::View(view) => app.emit("profile-view", view),
+                    ProfileLiveUpdate::Connection(state) => app.emit("profile-connection", state),
                 };
             })
             .await;
