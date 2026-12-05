@@ -17,7 +17,7 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 93 specs
+- `docs/intent/native-client/native-client-specs.md` — 99 specs
 
 ### Tests
 - `DigitalFortress.Client/tests/client.test.js`
@@ -106,6 +106,7 @@ smoke scripts.
 | Offline availability and persisted filtering | CLIENT-075 to CLIENT-077 |
 | One-action connection | CLIENT-071 to CLIENT-073 |
 | Live catalog subscription | CLIENT-078 to CLIENT-084 |
+| Server-backed user profile | CLIENT-093–CLIENT-098 |
 
 ## Key Findings
 

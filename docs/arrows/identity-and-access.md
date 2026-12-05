@@ -18,7 +18,7 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/identity-and-access/identity-and-access-design.md`
 
 ### EARS
-- `docs/intent/identity-and-access/identity-and-access-specs.md` — 27 implemented, 1 non-want
+- `docs/intent/identity-and-access/identity-and-access-specs.md`
 
 ### Tests
 - `DigitalFortress.Web.Tests/AuthenticationTests.cs`
@@ -56,6 +56,7 @@ endpoint in `SiteDetailsExtensions.cs`; role-aware UI filtering in
 | Development OpenAPI (#7) | AUTH-017, AUTH-018, AUTH-019 |
 | Native OIDC discovery (#12) | AUTH-020, AUTH-021, AUTH-022 |
 | Live manifest notifications | AUTH-024, AUTH-025, AUTH-026, AUTH-027, AUTH-028 |
+| User profile authentication and API | AUTH-029–AUTH-037 |
 
 ## Key Findings
 

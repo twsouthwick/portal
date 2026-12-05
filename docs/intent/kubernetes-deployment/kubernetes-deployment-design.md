@@ -48,6 +48,55 @@ namespace and name so identically named releases in different namespaces do
 not collide. The deployment no longer sets `DIGITAL_FORTRESS_KUBERNETES_NAMESPACE`.
 Operators disabling chart RBAC must supply equivalent permissions themselves.
 
+## User Profile Resource (proposed for issue #93)
+
+The initial durable profile provider uses a separate namespaced
+`DigitalFortressUserProfile` custom resource in the existing
+`digitalfortress.swick.app/v1alpha1` API group. It stores one versioned,
+account-private profile plus its opaque generation and migration-completion
+state. The profile's Kubernetes name is derived from the server-controlled
+instance ID and validated issuer-plus-subject without exposing raw identity
+values. The configured instance ID is stable across restarts and host-name
+changes. Changing it intentionally selects a different profile namespace of
+identities; existing resources remain in place and are not migrated or joined
+by email.
+
+The chart-managed profile CRD follows the current `crds.install` lifecycle:
+it is kept on Helm uninstall, can be omitted for an externally managed CRD,
+and must not be silently adopted or recreated when external management is
+selected. A profile namespace value defaults to the Helm release namespace;
+operators may select a dedicated namespace. Profile API access is granted by
+a namespaced Role and RoleBinding separate from the catalog ClusterRole. The
+initial provider requires only the verbs needed to read, create, and
+resource-version-conditional update one namespaced profile. It does not grant
+cluster-wide profile reads, broad Secret access, or profile writes to the
+managed-catalog identity. Any later watch permission belongs to #129 and must
+remain scoped to the configured profile namespace.
+
+The chart exposes a stable opaque `userProfile.instanceId` and optional
+`userProfile.namespace`; the application receives the instance ID and
+namespace through explicit configuration. An unset instance ID leaves profile
+storage unconfigured, so customization reports unavailable and profile API
+operations return `503` without an ephemeral fallback. The proposed default
+namespace is the Helm release namespace. With `crds.install=false` or
+`rbac.create=false`, operators must supply the matching namespaced CRD or
+permissions themselves. Changing the instance ID selects a new profile scope;
+the old profiles are retained and are not silently migrated. The initial
+feature includes no instance-ID migration operation; operators must restore
+the original configured ID to return to its existing profiles.
+
+Profiles contain personal URLs and preferences. Operators must explicitly
+configure and verify Kubernetes API-server encryption at rest for the
+`digitalfortressuserprofiles` resource; enabling encryption only for Secrets
+is insufficient. The application does not implement its own encryption keys
+for this resource. This requires Kubernetes 1.26 or later for custom-resource
+encryption. The operator documentation must explain CRD upgrades,
+externally managed installation, RBAC, backups and retention, encryption
+verification, and that deliberate CRD deletion deletes all stored profiles.
+If profile storage is unconfigured or unavailable, the profile provider
+reports unavailable and the API returns `503`; it does not switch to memory
+or other ephemeral storage and claim a write succeeded.
+
 ## Pod Selectors (Owner-approved 2026-11-30)
 
 Optional `spec.podSelector` contains required `matchLabels`, a nonempty map of

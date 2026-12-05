@@ -18,7 +18,7 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/kubernetes-deployment/kubernetes-deployment-design.md`
 
 ### EARS
-- `docs/intent/kubernetes-deployment/kubernetes-deployment-specs.md` — K8S-001–K8S-023
+- `docs/intent/kubernetes-deployment/kubernetes-deployment-specs.md` — K8S-001–K8S-030
 
 ### Tests
 - `DigitalFortress.Kubernetes.Tests/KubernetesDigitalFortressProviderTests.cs`
@@ -53,6 +53,7 @@ Operator guide: `docs/deployment.md`.
 | Operator configuration | K8S-012, K8S-013, K8S-014, K8S-015, K8S-016, K8S-017, K8S-018 |
 | Kubernetes provider activation and plain-manifest release policy | K8S-019, K8S-020 |
 | Scaling, Data Protection key storage, and image pulls | K8S-021, K8S-022, K8S-023 |
+| User profile storage | K8S-024–K8S-030 |
 
 ## Key Findings
 

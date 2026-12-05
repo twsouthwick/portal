@@ -54,6 +54,32 @@ subjects:
     name: {{ $.Release.Name }}-digital-fortress
     namespace: {{ $.Release.Namespace }}
 {{- end }}
+{{- if .Values.userProfile.instanceId }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ printf "%s-user-profiles" .Release.Name }}
+  namespace: {{ .Values.userProfile.namespace | default .Release.Namespace }}
+rules:
+  - apiGroups: ["digitalfortress.swick.app"]
+    resources: ["digitalfortressuserprofiles"]
+    verbs: ["get", "create", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ printf "%s-user-profiles" .Release.Name }}
+  namespace: {{ .Values.userProfile.namespace | default .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ printf "%s-user-profiles" .Release.Name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Release.Name }}-digital-fortress
+    namespace: {{ .Release.Namespace }}
+{{- end }}
 {{- if and $namespaced (or .Values.rbac.configMaps .Values.rbac.pods) }}
 {{- range .Values.rbac.namespaces }}
 ---

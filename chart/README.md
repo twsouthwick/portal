@@ -1,6 +1,7 @@
 # Digital Fortress Helm chart
 
-This chart installs the DigitalFortressSite CRD and optional example resources for the Digital Fortress.
+This chart installs the DigitalFortressSite and user profile CRDs plus optional
+example resources for Digital Fortress.
 For versions, registry access, installing without Helm, file-backed
 deployments, and migration, see the [deployment guide](../docs/deployment.md).
 
@@ -93,6 +94,26 @@ managed RBAC with the `list` and `watch` verbs before upgrading to a watching
 release, because missing permissions fail the catalog.
 `DIGITAL_FORTRESS_KUBERNETES_NAMESPACE` no longer limits discovery.
 
+## User profile storage
+
+Set a stable, opaque `userProfile.instanceId` to enable Kubernetes-backed
+profile storage. The optional `userProfile.namespace` defaults to the Helm
+release namespace. Without an instance ID, profile storage remains
+unconfigured; the provider does not use in-memory or other ephemeral storage.
+
+With `rbac.create=true`, the chart creates a separate Role and RoleBinding in
+the profile namespace, granting only `get`, `create`, and `update` on
+`digitalfortressuserprofiles`. It does not add profile access to the
+cluster-wide catalog role. If `rbac.create=false`, provide equivalent
+namespaced permissions yourself.
+
+Profiles contain private site URLs and preferences. Before storing production
+profiles, configure and verify Kubernetes API-server encryption at rest for
+the `digitalfortressuserprofiles` resource on Kubernetes 1.26 or later.
+Encrypting only Secrets does not protect this custom resource. The application
+does not encrypt profile CRs itself. Back up the custom resources and CRD
+schema through the cluster's normal backup process.
+
 ### Pod selectors
 
 Optionally track pods by labels in the DigitalFortressSite's namespace:
@@ -138,7 +159,9 @@ follow Kubernetes schema pruning; runtime validation rejects unsupported fields.
 | `dataProtection.enabled` | `true` | Use a shared Kubernetes Secret for the Data Protection key ring; disable for temporary-directory storage |
 | `dataProtection.existingSecret` | `""` | Optional externally managed Secret name; otherwise the chart uses a release-named Secret |
 | `image.pullPolicy` | `IfNotPresent` | Kubernetes image pull policy; override when required by the registry/tag strategy |
-| `crds.install` | `true` | Install and upgrade the CRD; set `false` when it is managed externally |
+| `crds.install` | `true` | Install and upgrade both CRDs; set `false` when they are managed externally |
+| `userProfile.instanceId` | `""` | Stable opaque instance scope; empty leaves profile storage unconfigured |
+| `userProfile.namespace` | `""` | Profile storage namespace; empty defaults to the Helm release namespace |
 | `oidc.nativeClientId`, `oidc.nativeScopes`, `oidc.apiAudience` | `""` | Native sign-in settings; empty keeps application defaults |
 | `extraEnv`, `extraVolumes`, `extraVolumeMounts` | `[]` | Appended verbatim, for example for `SITE_PATH` and root catalog metadata |
 | `podLabels`, `podAnnotations` | `{}` | Added to the pod; the `app` selector label cannot be overridden |
@@ -208,12 +231,14 @@ extraVolumeMounts:
 
 ## CRD lifecycle
 
-The chart installs and upgrades the CRD, annotated
-`helm.sh/resource-policy: keep`, so `helm uninstall` leaves the CRD and every
-DigitalFortressSite resource in place. Deleting the CRD by other means still
-deletes every site. Set `crds.install=false` to manage the CRD outside this
-release, including when reinstalling over a kept CRD. The chart cannot disable
-the Kubernetes provider; see the [deployment guide](../docs/deployment.md).
+The chart installs and upgrades both CRDs, annotated
+`helm.sh/resource-policy: keep`, so `helm uninstall` leaves the CRDs and their
+resources in place. Deleting the DigitalFortressSite CRD removes every site;
+deleting the profile CRD removes every stored profile. Set `crds.install=false`
+to manage the CRDs outside this release, including when reinstalling over
+kept CRDs. The chart does not silently adopt or recreate externally managed
+CRDs. See the [deployment guide](../docs/deployment.md) for profile encryption
+and backup requirements.
 
 ## OCI packaging
 

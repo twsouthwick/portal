@@ -1,4 +1,4 @@
-{{/* @spec K8S-002 K8S-007 K8S-008 K8S-013 K8S-014 K8S-015 K8S-016 K8S-017 K8S-019 K8S-021 K8S-022 */}}
+{{/* @spec K8S-002 K8S-007 K8S-008 K8S-013 K8S-014 K8S-015 K8S-016 K8S-017 K8S-019 K8S-021 K8S-022 K8S-025 */}}
 {{- $selectorLabels := dict "app" (printf "%s-digital-fortress" .Release.Name) }}
 {{- if lt (int .Values.replicaCount) 1 }}
 {{- fail "replicaCount must be greater than zero" }}
@@ -59,6 +59,12 @@ spec:
             {{- with .Values.oidc.apiAudience }}
             - name: Oidc__ApiAudience
               value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.userProfile.instanceId }}
+            - name: UserProfile__InstanceId
+              value: {{ . | quote }}
+            - name: UserProfile__Namespace
+              value: {{ $.Values.userProfile.namespace | default $.Release.Namespace | quote }}
             {{- end }}
             {{- if .Values.dataProtection.enabled }}
             - name: DataProtection__KeyRing__SecretName
