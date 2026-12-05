@@ -14,7 +14,7 @@ where they disagree.
 
 ## Build and Verification
 
-The .NET solution includes AppHost, ServiceDefaults, Core, Kubernetes, Web, Web.Tests, and Kubernetes.Tests. Shared target framework, language, and test-project settings live in `Directory.Build.props` and `Directory.Build.targets`.
+The .NET solution includes AppHost, ServiceDefaults, Core, Kubernetes, Web, Web.Tests, Kubernetes.Tests, and the Native AOT regression executable AotSmokeTests. Shared target framework, language, and test-project settings live in `Directory.Build.props` and `Directory.Build.targets`.
 Both frontends use Vite and strict TypeScript checking. They align their
 TypeScript and Node typings versions and common strict compiler settings,
 while retaining environment-specific browser and Node configurations.
@@ -69,11 +69,16 @@ delegate source generators.
   values without relying on the reflection fallback.
 - **Reflection fallback.** `JsonSerializerIsReflectionEnabledByDefault`
   remains enabled because KubernetesClient serializes with reflection.
-  Removing it is tracked in #146.
+  The watch adapter explicitly preserves the raw, generic Kubernetes-object,
+  and status event envelopes and the generic object's metadata, which the
+  compatibility watcher discovers through reflection. Removing the fallback
+  is tracked in #146.
 - **Framework trim gaps.** Blazor component registration and routed-component
   metadata gaps are suppressed at the narrowest member scope, with a
   justification. Routed pages and layouts are preserved with
-  `DynamicDependency`.
+  `DynamicDependency`. Blazor's antiforgery state's inherited persistent
+  token property and the token's JSON metadata are also preserved, so
+  interactive logout forms retain their prerendered antiforgery token.
 - **Library warnings.** Warnings from ASP.NET Core Components, JSInterop,
   Fluent UI, KubernetesClient, and YamlDotNet are collapsed into one summary
   warning per assembly (`TrimmerSingleWarn`).
@@ -95,6 +100,12 @@ delegate source generators.
 
   An authenticated Blazor circuit is out of scope because it requires an
   identity provider.
+
+  Both architecture jobs also publish and run `DigitalFortress.AotSmokeTests`
+  as a native executable. It exercises raw add/modify/delete events,
+  bookmarks, and Status errors through the production watch adapter for all
+  resource kinds, and restores Blazor's persisted antiforgery token through
+  the same preservation metadata used by the server.
 
 ### Android emulator resilience
 
@@ -180,7 +191,7 @@ whenever `server` is.
 | `docs/**`, `.github/skills/**`, `README.md`, `developer.md`, `AGENTS.md`, `CLAUDE.md`, `.devcontainer/**`, `.vscode/**`, `renovate.json` | None (no CI job validates them) |
 | `DigitalFortress.Web/DigitalFortress.Web.csproj` | `server`, `release-checks`, `release-info` |
 | `DigitalFortress.slnx`, other `*.csproj` | `server`, `release-info` |
-| `DigitalFortress.Web/**` (including `package*.json`, `ts/`, `css/`, `sites/`), `DigitalFortress.Web.Tests/**`, `DigitalFortress.Core/**`, `DigitalFortress.Kubernetes/**`, `DigitalFortress.Kubernetes.Tests/**`, `DigitalFortress.ServiceDefaults/**`, `DigitalFortress.AppHost/**`, `aspire.config.json` | `server` |
+| `DigitalFortress.Web/**` (including `package*.json`, `ts/`, `css/`, `sites/`), `DigitalFortress.Web.Tests/**`, `DigitalFortress.Core/**`, `DigitalFortress.Kubernetes/**`, `DigitalFortress.Kubernetes.Tests/**`, `DigitalFortress.AotSmokeTests/**`, `DigitalFortress.ServiceDefaults/**`, `DigitalFortress.AppHost/**`, `aspire.config.json` | `server` |
 | `chart/**` | `release-checks` |
 | `DigitalFortress.Client/smoke-windows.ps1`, `DigitalFortress.Client/setup-webdriver-windows.ps1`, `DigitalFortress.Client/tests/adapters/windows-tauri.ts` | `windows-client` |
 | `DigitalFortress.Client/smoke-linux.sh`, `DigitalFortress.Client/tests/adapters/linux-tauri.ts` | `linux-client`, `windows-client` (the Windows adapter imports the Linux adapter) |

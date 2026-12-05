@@ -18,5 +18,6 @@ internal static class ComponentRoots
     [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(DigitalFortress.Web.Components.Layout.SignedOutLayout))]
     internal static void PreserveRoutedComponents()
     {
+        AntiforgeryRoots.Preserve();
     }
 }

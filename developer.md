@@ -261,6 +261,20 @@ build, and installs npm dependencies if `node_modules` is absent. Debug builds
 use the frontend development build; non-Debug builds use the production build.
 The .NET tests are in `DigitalFortress.Web.Tests` and `DigitalFortress.Kubernetes.Tests`.
 
+`DigitalFortress.AotSmokeTests` is a separate native regression executable,
+not an xUnit project. On a Linux x64 host with Native AOT compiler prerequisites,
+run it with:
+
+```bash
+dotnet publish DigitalFortress.AotSmokeTests/DigitalFortress.AotSmokeTests.csproj -c Release -r linux-x64
+artifacts/publish/DigitalFortress.AotSmokeTests/release_linux-x64/DigitalFortress.AotSmokeTests
+```
+
+Use `linux-arm64` on an ARM64 host. CI runs both native variants before packing
+the server images. The harness checks production watch decoding, including
+bookmarks and Status errors, and Blazor antiforgery token restoration using
+the server's shared metadata roots.
+
 The native client has its own end-to-end tests, documented under
 [Native client](#native-client). CI runs the .NET tests, Helm chart lint, and
 native client smoke/UI checks. See [CI and contribution checks](#ci-and-contribution-checks)

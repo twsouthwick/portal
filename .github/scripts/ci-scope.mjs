@@ -38,6 +38,7 @@ const RULES = [
   [under('DigitalFortress.Core/'), ['server']],
   [under('DigitalFortress.Kubernetes/'), ['server']],
   [under('DigitalFortress.Kubernetes.Tests/'), ['server']],
+  [under('DigitalFortress.AotSmokeTests/'), ['server']],
   [under('DigitalFortress.ServiceDefaults/'), ['server']],
   [under('DigitalFortress.AppHost/'), ['server']],
   [exact(['aspire.config.json']), ['server']],

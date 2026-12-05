@@ -17,6 +17,7 @@ test('pull requests select only the jobs their paths can affect', () => {
     ['server libraries', ['DigitalFortress.Core/SiteInfo.cs', 'DigitalFortress.Kubernetes/KubernetesCatalogWatcher.cs'], ['server']],
     ['shared .NET project', ['DigitalFortress.ServiceDefaults/DigitalFortress.ServiceDefaults.csproj', 'DigitalFortress.slnx'], ['server', 'release-info']],
     ['tests and AppHost', ['DigitalFortress.Web.Tests/FooTests.cs', 'DigitalFortress.Kubernetes.Tests/FooTests.cs', 'DigitalFortress.AppHost/AppHost.cs', 'aspire.config.json'], ['server']],
+    ['Native AOT regressions', ['DigitalFortress.AotSmokeTests/Program.cs'], ['server']],
     ['chart-only', ['chart/values.yaml', 'chart/README.md'], ['release-checks']],
     ['client source', ['DigitalFortress.Client/src/main.ts'], client],
     ['client lockfile', ['DigitalFortress.Client/src-tauri/Cargo.lock'], client],
