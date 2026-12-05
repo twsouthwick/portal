@@ -101,6 +101,26 @@ class EmbeddedFrameTest {
         assertEquals("session=retained", cookies.getCookie("https://media.example.com"))
     }
 
+    // @spec CLIENT-122
+    @Test
+    fun homeLoadsTheOriginalSiteAndCloseReturnsToTheLaunchingScreen() {
+        val embedded = activity()
+        val view = WebView(embedded)
+        embedded.setContentView(view)
+        EmbeddedFrame.attach(
+            embedded, view, "Media",
+            "https://media.example.com/start", "https://login.example.com",
+        )
+        shadowOf(view).pushEntryToHistory("https://media.example.com/first")
+        shadowOf(view).pushEntryToHistory("https://media.example.com/second")
+
+        button(view, "Home").performClick()
+        assertEquals("https://media.example.com/start", view.url)
+
+        button(view, "Close").performClick()
+        assertTrue(embedded.isFinishing)
+    }
+
     // @spec CLIENT-087 CLIENT-088
     @Test
     fun pageTitleIsNormalizedAndDoesNotOutliveTheNextLoad() {
