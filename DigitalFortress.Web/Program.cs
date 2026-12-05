@@ -56,6 +56,8 @@ builder.Services
         options.ResponseType = "code";
         options.UsePkce = true;
         options.MapInboundClaims = false;
+        // @spec AUTH-029 Profile operations key cookie principals by the validated ID-token issuer.
+        options.ClaimActions.Remove("iss");
         options.SaveTokens = false;
         options.Scope.Add("groups");
         options.TokenValidationParameters = new TokenValidationParameters

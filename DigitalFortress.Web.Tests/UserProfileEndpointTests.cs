@@ -397,6 +397,37 @@ public sealed class UserProfileEndpointTests
         Assert.Empty((await service.GetAsync(otherIssuer)).Profile.GetProperty("sites").EnumerateObject());
     }
 
+    // @spec AUTH-029
+    [Fact]
+    public async Task OidcSignInPrincipalRetainsIssuerForProfileOperations()
+    {
+        using var factory = new ProfileFactory();
+        var oidc = factory.Services.GetRequiredService<IOptionsMonitor<Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectOptions>>()
+            .Get(Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectDefaults.AuthenticationScheme);
+        var handler = new JsonWebTokenHandler { MapInboundClaims = oidc.MapInboundClaims };
+        var token = handler.CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = "https://identity.test",
+            Claims = new Dictionary<string, object> { ["sub"] = "alice" },
+            SigningCredentials = new SigningCredentials(Key, SecurityAlgorithms.HmacSha256)
+        });
+        var validation = oidc.TokenValidationParameters.Clone();
+        validation.IssuerSigningKey = Key;
+        validation.ValidIssuer = "https://identity.test";
+        validation.ValidateAudience = false;
+        var result = await handler.ValidateTokenAsync(token, validation);
+        Assert.True(result.IsValid, result.Exception?.ToString());
+        // Mirror OpenIdConnectHandler, which runs claim actions when userinfo is not fetched.
+        using var userInfo = JsonDocument.Parse("{}");
+        foreach (var action in oidc.ClaimActions)
+            action.Run(userInfo.RootElement, result.ClaimsIdentity, "https://identity.test");
+
+        using var scope = factory.Services.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<UserProfileService>();
+        var snapshot = await service.GetAsync(new ClaimsPrincipal(result.ClaimsIdentity));
+        Assert.Equal("instance-a", snapshot.Profile.GetProperty("instanceId").GetString());
+    }
+
     // @spec SITE-039 SITE-041 SITE-043
     [Fact]
     public async Task CompleteRepresentationHonorsExactByteAndSiteCountLimits()

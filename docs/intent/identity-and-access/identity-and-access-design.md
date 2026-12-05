@@ -121,7 +121,9 @@ manifest authorization.
 The user profile is account-private and separate from the managed catalog.
 Identity is resolved server-side from the configured Digital Fortress
 instance ID plus the validated OIDC issuer and subject. Email and display name
-are not identity keys. The instance ID is operator-configured and stable
+are not identity keys. The web OIDC handler keeps the validated ID-token
+`iss` claim (removing the default claim action that deletes it) so cookie
+principals carry the issuer. The instance ID is operator-configured and stable
 across restarts and host-name changes. Neither a request parameter nor a
 profile body may choose an instance or another account.
 
