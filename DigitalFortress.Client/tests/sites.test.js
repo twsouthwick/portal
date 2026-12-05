@@ -6,13 +6,17 @@ import { allSites, appsFor, badges, categoryTone, connectivityBanner, groupSites
 
 const settle = () => new Promise(resolve => setTimeout(resolve));
 const site = (id, categories = [], extra = {}) => ({ id, name: id, categories, apps: [], ...extra });
+const profileView = (value = false, extra = {}) => ({
+  scope: 'account-instance-scope', status: 'upToDate', hideOfflineApps: value,
+  isSet: true, canWrite: true, error: null, outcome: null, ...extra,
+});
 
 // Most tests exercise category navigation with small catalogs, so they default to a saved Categories choice;
 // pass `browse: null` to start without a saved Browse sites preference.
 async function catalogPage(manifest, {
   windowsLineEndings = false, homeNetwork = true, waitForStartup = true,
   commands = {}, startDigitalFortress = true, nativeHost = true, withOnboarding = false,
-  storage = new Map(), storageError = null, browse = 'categories',
+  storage = new Map(), storageError = null, browse = 'categories', accountProfile = { value: false, isSet: false },
 } = {}) {
   if (browse !== null && !storage.has('browseSites')) storage.set('browseSites', browse);
   let activeElement;
@@ -35,7 +39,7 @@ async function catalogPage(manifest, {
       replaceChildren(...children) { this.children = []; this.append(...children); },
       focus() { if (!this.disabled) activeElement = this; },
       click() { if (!this.disabled) return this.listeners.click?.({ currentTarget: this }); },
-      change(checked) { this.checked = checked; return this.listeners.change?.({ currentTarget: this }); },
+      change(checked) { if (this.disabled) return; this.checked = checked; return this.listeners.change?.({ currentTarget: this }); },
       get textContent() { return this.text ?? this.children.map(child => typeof child === 'string' ? child : child.textContent).join(''); },
       set textContent(value) { this.text = value; this.children = []; },
       querySelectorAll(selector) {
@@ -63,7 +67,7 @@ async function catalogPage(manifest, {
     'signin-panel', 'signin-title', 'signin-origin', 'signin-button', 'change-address', 'sites-panel',
     'manifest-name', 'manifest-description', 'catalog-header-controls', 'refresh-status', 'refresh-button', 'header-signin',
     'signout-button', 'site-groups', 'site-details', 'network-status', 'bootstrap-view', 'digital-fortress-status',
-    'hide-offline-apps', 'offline-filter-status', 'settings-button', 'settings-panel', 'settings-back', 'settings-origin', 'app-chooser',
+    'hide-offline-apps', 'offline-filter-status', 'offline-filter-retry', 'settings-button', 'settings-panel', 'settings-back', 'settings-origin', 'app-chooser',
     'digital-fortress-url-form', 'digital-fortress-url', 'digital-fortress-connect', 'app-version', 'website-version',
     'browse-sites-automatic', 'browse-sites-categories', 'browse-sites-all', 'browse-sites-status',
     'connectivity-banner', 'connectivity-banner-text', 'connectivity-banner-action',
@@ -107,7 +111,9 @@ async function catalogPage(manifest, {
     localStorage: {
       getItem(key) { if (storageError) throw storageError; return storage.get(key) ?? null; },
       setItem(key, value) { if (storageError) throw storageError; storage.set(key, value); },
+      removeItem(key) { if (storageError) throw storageError; storage.delete(key); },
     },
+    crypto: { randomUUID: () => '123e4567-e89b-42d3-a456-426614174000' },
     digitalFortressOnboarding: { leave: () => true },
     addEventListener(name, handler) { listeners[name] = handler; },
     setInterval(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, delay }); return id; },
@@ -120,6 +126,19 @@ async function catalogPage(manifest, {
     if (command === 'app_version') return '1.2.3';
     if (command === 'platform') return 'android';
     if (command === 'sign_out') return withRevision({ status: 'signedOut', manifest: null });
+    if (command === 'profile_startup') return withRevision(profileView(accountProfile.value, { isSet: accountProfile.isSet, status: 'stale', canWrite: false }));
+    if (command === 'refresh_profile') return withRevision(profileView(accountProfile.value, { isSet: accountProfile.isSet }));
+    if (command === 'save_hide_offline_apps') {
+      accountProfile.value = args.value;
+      accountProfile.isSet = true;
+      return withRevision(profileView(accountProfile.value, { outcome: 'saved' }));
+    }
+    if (command === 'migrate_hide_offline_apps') {
+      const outcome = accountProfile.isSet ? 'skipped' : 'imported';
+      if (!accountProfile.isSet) accountProfile.value = args.value;
+      accountProfile.isSet = true;
+      return withRevision(profileView(accountProfile.value, { outcome }));
+    }
     if (command === 'launch_site_app' || command === 'open_site_in_browser') return undefined;
     if (command === 'open_site_in_app') return undefined;
     if (command === 'home_network_status') {
@@ -322,21 +341,24 @@ it('shows muted offline apps by default, keeps guides, and blocks launches', asy
   assert.equal(page.calls.some(call => call.command === 'open_external' || call.command === 'open_site_in_app'), false);
 });
 
-// @spec CLIENT-075 CLIENT-077
-it('persists hide-offline choice, updates categories, and restores an all-offline catalog', async () => {
+// @spec CLIENT-075 CLIENT-077 CLIENT-107
+it('saves the account preference, updates categories, and restores an all-offline catalog', async () => {
   const manifest = { sites: [
     site('offline', ['Offline category'], { isAvailable: false }),
     site('old-server', ['Online category']),
   ] };
-  const page = await catalogPage(manifest);
+  const accountProfile = { value: false, isSet: false };
+  const page = await catalogPage(manifest, { accountProfile });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
   groups.querySelectorAll('.site-details-action')[0].click();
   await page.elements['hide-offline-apps'].change(true);
+  assert.equal(page.calls.filter(call => call.command === 'save_hide_offline_apps').length, 1);
+  assert.equal(page.storage.has('hideOfflineApps'), false);
   assert.equal(page.elements['site-details'].hidden, true);
   assert.doesNotMatch(groups.textContent, /Offline category/);
   assert.match(groups.textContent, /Online category/);
-  const restored = await catalogPage(manifest, { storage: page.storage });
+  const restored = await catalogPage(manifest, { accountProfile });
   assert.equal(restored.elements['hide-offline-apps'].checked, true);
   assert.doesNotMatch(restored.elements['site-groups'].textContent, /Offline category/);
 
@@ -348,15 +370,208 @@ it('persists hide-offline choice, updates categories, and restores an all-offlin
   assert.match(groups.textContent, /Offline category/);
 });
 
-// @spec CLIENT-077
-it('reports preference storage failures without breaking in-memory filtering', async () => {
+// @spec CLIENT-105 CLIENT-109
+it('reports a legacy migration storage failure without claiming it was imported', async () => {
   const page = await catalogPage({ sites: [site('offline', ['Tools'], { isAvailable: false })] }, {
     storageError: new Error('Storage unavailable'),
   });
   assert.match(page.elements['offline-filter-status'].textContent, /Storage unavailable/);
+  assert.equal(page.calls.some(call => call.command === 'migrate_hide_offline_apps'), false);
+});
+
+// @spec CLIENT-077 CLIENT-105
+it('lets explicit server false win over an unowned legacy true value', async () => {
+  const storage = new Map([['hideOfflineApps', 'true']]);
+  const page = await catalogPage({ sites: [site('offline', ['Tools'], { isAvailable: false })] }, {
+    storage, accountProfile: { value: false, isSet: true },
+  });
+  assert.equal(page.elements['hide-offline-apps'].checked, false);
+  assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 1);
+  const migration = page.calls.find(call => call.command === 'migrate_hide_offline_apps');
+  assert.equal(migration.args.scope, 'account-instance-scope');
+  assert.equal(migration.args.value, true);
+  assert.equal(storage.has('hideOfflineApps'), false);
+});
+
+// @spec CLIENT-105
+it('imports legacy false instead of treating it as a missing preference', async () => {
+  const storage = new Map([['hideOfflineApps', 'false']]);
+  const accountProfile = { value: false, isSet: false };
+  const page = await catalogPage({ sites: [] }, { storage, accountProfile });
+  const migration = page.calls.find(call => call.command === 'migrate_hide_offline_apps');
+  assert.equal(migration.args.value, false);
+  assert.equal(accountProfile.isSet, true);
+  assert.equal(page.elements['hide-offline-apps'].checked, false);
+  assert.equal(storage.has('hideOfflineApps'), false);
+});
+
+// @spec CLIENT-104 CLIENT-107 CLIENT-109
+it('keeps a failed draft, shows the last saved value, and retries explicitly after a conflict', async () => {
+  let attempts = 0;
+  const page = await catalogPage({ sites: [site('offline', ['Tools'], { isAvailable: false })] }, {
+    commands: {
+      save_hide_offline_apps: ({ value }) => ++attempts === 1
+        ? profileView(false, { outcome: 'conflict', error: 'The profile changed in another session.' })
+        : profileView(value, { outcome: 'saved' }),
+    },
+  });
   await page.elements['hide-offline-apps'].change(true);
-  assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 0);
-  assert.match(page.elements['offline-filter-status'].textContent, /Storage unavailable/);
+  assert.equal(page.elements['hide-offline-apps'].checked, true);
+  assert.match(page.elements['offline-filter-status'].textContent, /unsaved/i);
+  assert.match(page.elements['offline-filter-status'].textContent, /last saved.*off/i);
+  assert.equal(page.elements['offline-filter-retry'].hidden, false);
+  assert.equal(attempts, 1);
+  await page.elements['offline-filter-retry'].click();
+  assert.equal(attempts, 2);
+  assert.equal(page.elements['offline-filter-status'].hidden, true);
+});
+
+// @spec CLIENT-100 CLIENT-104 CLIENT-109
+it('shows a cached preference as stale and forbids offline edits', async () => {
+  const page = await catalogPage({ sites: [site('offline', ['Tools'], { isAvailable: false })] }, {
+    commands: {
+      profile_startup: () => profileView(true, { status: 'stale', canWrite: false }),
+      refresh_profile: () => profileView(true, { status: 'stale', canWrite: false, error: 'Connection unavailable.' }),
+    },
+  });
+  assert.equal(page.elements['hide-offline-apps'].checked, true);
+  assert.equal(page.elements['hide-offline-apps'].disabled, true);
+  assert.match(page.elements['offline-filter-status'].textContent, /stale|out of date/i);
+  await page.elements['hide-offline-apps'].change(false);
+  assert.equal(page.calls.some(call => call.command === 'save_hide_offline_apps'), false);
+});
+
+// @spec CLIENT-105 CLIENT-108 CLIENT-109
+it('replays the same scoped legacy migration after an uncertain failure', async () => {
+  const storage = new Map([['hideOfflineApps', 'true']]);
+  let attempts = 0;
+  const page = await catalogPage({ sites: [] }, {
+    storage,
+    commands: {
+      migrate_hide_offline_apps: ({ value }) => ++attempts === 1
+        ? profileView(false, { status: 'stale', canWrite: false, outcome: 'failed', error: 'Connection unavailable.' })
+        : profileView(value, { outcome: 'imported' }),
+    },
+  });
+  assert.equal(storage.get('hideOfflineApps'), 'true');
+  assert.match(page.elements['offline-filter-status'].textContent, /migration/i);
+  await page.elements['refresh-button'].click();
+  const migrations = page.calls.filter(call => call.command === 'migrate_hide_offline_apps');
+  assert.equal(migrations.length, 2);
+  assert.equal(migrations[0].args.id, migrations[1].args.id);
+  assert.equal(migrations[0].args.scope, migrations[1].args.scope);
+  assert.equal(storage.has('hideOfflineApps'), false);
+  assert.equal(page.elements['hide-offline-apps'].checked, true);
+});
+
+// @spec CLIENT-105 CLIENT-108 CLIENT-109
+it('retains a legacy value if a completed migration belongs to another scope or value', async () => {
+  for (const [scope, value] of [['previous-account', true], ['account-instance-scope', false]]) {
+    const storage = new Map([
+      ['hideOfflineApps', 'true'],
+      ['hideOfflineApps.accountMigration.v1', JSON.stringify({
+        scope, value, id: '123e4567-e89b-42d3-a456-426614174000', status: 'complete',
+      })],
+    ]);
+    const page = await catalogPage({ sites: [] }, { storage });
+    assert.equal(storage.get('hideOfflineApps'), 'true');
+    assert.equal(page.calls.some(call => call.command === 'migrate_hide_offline_apps'), false);
+    assert.match(page.elements['offline-filter-status'].textContent, /retained/i);
+  }
+});
+
+// @spec CLIENT-105 CLIENT-108 CLIENT-109
+it('does not remove a changed legacy value after a migration response', async () => {
+  const storage = new Map([['hideOfflineApps', 'true']]);
+  let resolveMigration;
+  const page = await catalogPage({ sites: [] }, {
+    storage,
+    waitForStartup: false,
+    commands: {
+      migrate_hide_offline_apps: () => new Promise(resolve => { resolveMigration = resolve; }),
+    },
+  });
+  for (let attempt = 0; attempt < 10 && !resolveMigration; attempt++) await settle();
+  assert.ok(resolveMigration, 'migration was started');
+  storage.set('hideOfflineApps', 'false');
+  resolveMigration(profileView(true, { outcome: 'imported' }));
+  await page.startup;
+  assert.equal(storage.get('hideOfflineApps'), 'false');
+  assert.match(page.elements['offline-filter-status'].textContent, /retained/i);
+  await page.elements['refresh-button'].click();
+  assert.equal(storage.get('hideOfflineApps'), 'false');
+  assert.match(page.elements['offline-filter-status'].textContent, /retained/i);
+});
+
+// @spec CLIENT-105 CLIENT-108 CLIENT-109
+it('keeps an abandoned migration visible and never sends it to a new scope', async () => {
+  const storage = new Map([
+    ['hideOfflineApps', 'true'],
+    ['hideOfflineApps.accountMigration.v1', JSON.stringify({
+      scope: 'previous-account', value: true,
+      id: '123e4567-e89b-42d3-a456-426614174000', status: 'pending',
+    })],
+  ]);
+  const page = await catalogPage({ sites: [] }, { storage });
+  assert.equal(JSON.parse(storage.get('hideOfflineApps.accountMigration.v1')).status, 'abandoned');
+  assert.match(page.elements['offline-filter-status'].textContent, /retained/i);
+  await page.elements['refresh-button'].click();
+  assert.equal(storage.get('hideOfflineApps'), 'true');
+  assert.equal(page.calls.some(call => call.command === 'migrate_hide_offline_apps'), false);
+  assert.match(page.elements['offline-filter-status'].textContent, /retained/i);
+});
+
+// @spec CLIENT-107 CLIENT-108 CLIENT-109
+it('explains why an unsaved draft is discarded when the profile scope changes', async () => {
+  const page = await catalogPage({ sites: [] }, {
+    commands: {
+      save_hide_offline_apps: () => profileView(false, { outcome: 'conflict' }),
+    },
+  });
+  await page.elements['hide-offline-apps'].change(true);
+  assert.match(page.elements['offline-filter-status'].textContent, /unsaved/i);
+  page.setCommand('refresh_profile', () => profileView(false, { scope: 'another-account' }));
+  await page.elements['refresh-button'].click();
+  assert.equal(page.elements['hide-offline-apps'].checked, false);
+  assert.match(page.elements['offline-filter-status'].textContent, /previous unsaved preference/i);
+});
+
+// @spec CLIENT-107 CLIENT-108
+it('ignores a delayed save response after sign-out', async () => {
+  let resolveSave;
+  const page = await catalogPage({ sites: [] }, {
+    commands: {
+      save_hide_offline_apps: () => new Promise(resolve => { resolveSave = resolve; }),
+    },
+  });
+  const save = page.elements['hide-offline-apps'].change(true);
+  await page.elements['signout-button'].click();
+  resolveSave(profileView(true, { outcome: 'saved' }));
+  await save;
+  assert.equal(page.elements['hide-offline-apps'].checked, false);
+  assert.equal(page.elements['hide-offline-apps'].disabled, true);
+  assert.equal(page.elements['offline-filter-status'].hidden, true);
+});
+
+// @spec CLIENT-107 CLIENT-109
+it('refreshes the profile after a manual refresh requested during a pending save', async () => {
+  let resolveSave;
+  let reads = 0;
+  const page = await catalogPage({ sites: [] }, {
+    commands: {
+      refresh_profile: () => { reads++; return profileView(false); },
+      save_hide_offline_apps: () => new Promise(resolve => { resolveSave = resolve; }),
+    },
+  });
+  const save = page.elements['hide-offline-apps'].change(true);
+  await page.elements['refresh-button'].click();
+  assert.equal(reads, 1);
+  resolveSave(profileView(false, { outcome: 'conflict' }));
+  await save;
+  for (let attempt = 0; attempt < 10 && reads < 2; attempt++) await settle();
+  assert.equal(reads, 2);
+  assert.match(page.elements['offline-filter-status'].textContent, /unsaved/i);
+  assert.equal(page.calls.filter(call => call.command === 'save_hide_offline_apps').length, 1);
 });
 
 // @spec CLIENT-067 CLIENT-068

@@ -11,6 +11,7 @@ pub mod loopback;
 pub mod manifest;
 pub mod metadata;
 pub mod oidc;
+pub mod profile;
 pub mod session;
 #[cfg(test)]
 mod test_server;
@@ -24,6 +25,7 @@ pub use live::{LiveConnection, LiveOptions, LiveUpdate, live_client, run_live_up
 pub use loopback::CallbackListener;
 pub use manifest::{Manifest, Site, SiteApp};
 pub use oidc::{ANDROID_REDIRECT_URI, DESKTOP_REDIRECT_URI, SIGN_IN_TIMEOUT, SignInError};
+pub use profile::ProfileView;
 pub use session::{EmbeddedSite, SessionManager, SessionStatus, SessionView};
 
 /// HTTP client for Digital Fortress and identity-provider requests: no redirects and a

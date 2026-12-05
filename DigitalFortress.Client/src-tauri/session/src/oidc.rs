@@ -282,6 +282,7 @@ pub(crate) mod tests {
     pub struct IdpBehavior {
         pub nonce_override: Option<String>,
         pub audience_override: Option<String>,
+        pub subject_override: Option<String>,
         pub refresh_fails: bool,
         pub token_delay: Duration,
     }
@@ -372,7 +373,7 @@ pub(crate) mod tests {
                                 vec![Audience::new(audience)],
                                 Utc::now() + chrono::Duration::minutes(5),
                                 Utc::now(),
-                                StandardClaims::new(SubjectIdentifier::new("alice".into())),
+                                StandardClaims::new(SubjectIdentifier::new(behavior.subject_override.clone().unwrap_or_else(|| "alice".into()))),
                                 EmptyAdditionalClaims {},
                             )
                             .set_nonce(Some(Nonce::new(nonce)));

@@ -10,11 +10,15 @@ use url::Url;
 
 use digital_fortress_onboarding::{OriginPolicy, DigitalFortressOrigin};
 
-use crate::cache::{CachedManifest, delete_cache, read_cache, write_cache};
+use crate::cache::{
+    CachedManifest, CachedProfile, delete_cache, delete_profile_cache, profile_scope,
+    read_cache, read_profile_cache, write_cache, write_profile_cache,
+};
 use crate::credentials::{Account, CacheKey, CredentialStore, StoredSession};
 use crate::manifest::{FetchFailure, FetchOutcome, Manifest, SiteApp, fetch_manifest};
 use crate::metadata::{MetadataError, fetch_native_metadata};
 use crate::oidc::{OidcProvider, PendingSignIn, SignInError};
+use crate::profile::{self, ProfileFailure, ProfileOutcome, ProfileSnapshot, ProfileStatus, ProfileView};
 
 const TOKEN_EXPIRY_MARGIN: Duration = Duration::from_secs(30);
 pub const NOT_PERSISTED_WARNING: &str =
@@ -63,6 +67,10 @@ struct Active {
     persisted: bool,
     credential_entry_may_exist: bool,
     cached_manifest: Option<CachedManifest>,
+    cached_profile: Option<CachedProfile>,
+    profile_ready: bool,
+    profile_persisted: bool,
+    profile_cache_error: Option<String>,
     /// Set after confirmed server unavailability so the on-disk cache is never reused.
     invalidated: bool,
 }
@@ -85,7 +93,13 @@ struct State {
     generation: u64,
 }
 
-/// Owns the signed-in account, its tokens, and its encrypted manifest cache.
+enum ProfileCall<'a> {
+    Get,
+    Save { etag: &'a str, value: bool },
+    Migrate { etag: &'a str, id: &'a str, value: bool },
+}
+
+/// Owns the signed-in account, its tokens, and its encrypted caches.
 pub struct SessionManager {
     http: Client,
     policy: OriginPolicy,
@@ -263,6 +277,14 @@ impl SessionManager {
         state.loaded = true;
         if let Ok(Some(stored)) = self.store.load() {
             let cached_manifest = read_cache(&self.data_dir, &stored.cache_key, &stored.account);
+            let (cached_profile, profile_cache_error) = match (&stored.profile_cache_key, &stored.profile_instance_id) {
+                (Some(key), Some(instance)) => match read_profile_cache(&self.data_dir, key, &stored.account, instance) {
+                    Ok(cached) => (cached, None),
+                    Err(error) => (None, Some(format!("Could not restore the account profile: {error}"))),
+                },
+                _ => (None, None),
+            };
+            let profile_persisted = stored.profile_cache_key.is_some() && stored.profile_instance_id.is_some();
             state.active = Some(Active {
                 stored,
                 access_token: None,
@@ -270,6 +292,10 @@ impl SessionManager {
                 persisted: true,
                 credential_entry_may_exist: true,
                 cached_manifest,
+                cached_profile,
+                profile_ready: false,
+                profile_persisted,
+                profile_cache_error,
                 invalidated: false,
             });
         }
@@ -353,6 +379,288 @@ impl SessionManager {
             }
         }
         Ok(Some(tokens.access_token))
+    }
+
+    fn empty_profile_view(&self, status: ProfileStatus, error: Option<String>, outcome: Option<ProfileOutcome>) -> ProfileView {
+        ProfileView {
+            revision: self.next_view_revision(),
+            scope: None,
+            status,
+            hide_offline_apps: false,
+            is_set: false,
+            can_write: false,
+            refreshed_at: None,
+            error,
+            outcome,
+        }
+    }
+
+    fn profile_view(
+        &self, active: &Active, status: ProfileStatus, error: Option<String>, outcome: Option<ProfileOutcome>,
+    ) -> ProfileView {
+        let cached = active.cached_profile.as_ref();
+        let value = cached.and_then(|cached| cached.profile.hide_offline_apps());
+        ProfileView {
+            revision: self.next_view_revision(),
+            scope: cached.map(|cached| profile_scope(&cached.account, &cached.instance_id)),
+            status,
+            hide_offline_apps: value.unwrap_or(false),
+            is_set: value.is_some(),
+            can_write: active.profile_ready && status == ProfileStatus::UpToDate,
+            refreshed_at: cached.map(|cached| cached.refreshed_at),
+            error: error.or_else(|| active.profile_cache_error.clone()),
+            outcome,
+        }
+    }
+
+    fn profile_failure(
+        &self, active: &mut Active, failure: ProfileFailure, outcome: Option<ProfileOutcome>,
+    ) -> ProfileView {
+        active.profile_ready = false;
+        let status = match failure {
+            ProfileFailure::Unauthorized | ProfileFailure::Authentication => ProfileStatus::SignInRequired,
+            _ if active.cached_profile.is_some() => ProfileStatus::Stale,
+            _ => ProfileStatus::Failed,
+        };
+        self.profile_view(active, status, Some(failure.message()), outcome)
+    }
+
+    fn current_profile_scope(active: &Active) -> Option<String> {
+        active.cached_profile.as_ref().map(|cached| profile_scope(&cached.account, &cached.instance_id))
+    }
+
+    /// Commits a validated response to the active account and its separate encrypted cache.
+    /// @spec CLIENT-099 CLIENT-100 CLIENT-108
+    fn install_profile(&self, active: &mut Active, snapshot: ProfileSnapshot) -> Result<(), String> {
+        let instance = snapshot.profile.instance_id().to_owned();
+        let old_instance = active.stored.profile_instance_id.clone();
+        let changed_instance = old_instance.as_deref().is_some_and(|previous| previous != instance);
+        let mut warning = (!active.persisted).then(|| "Secure storage is unavailable; the account profile is kept in memory only.".to_owned());
+        if active.persisted {
+            let mut stored = active.stored.clone();
+            if stored.profile_cache_key.is_none() || changed_instance {
+                match CacheKey::generate() {
+                    Ok(key) => stored.profile_cache_key = Some(key),
+                    Err(_) => warning = Some("Could not create a protected profile cache key.".to_owned()),
+                }
+            }
+            stored.profile_instance_id = Some(instance.clone());
+            if warning.is_none()
+                && (old_instance.as_deref() != Some(&instance) || !active.profile_persisted)
+            {
+                if self.store.save(&stored).is_ok() {
+                    active.profile_persisted = true;
+                } else {
+                    active.profile_persisted = false;
+                    warning = Some("Could not protect the account profile cache; this profile is kept in memory only.".to_owned());
+                }
+            }
+            if warning.is_some() {
+                active.profile_persisted = false;
+            } else {
+                active.stored = stored;
+            }
+        } else {
+            active.profile_persisted = false;
+        }
+        if changed_instance
+            && let Some(previous) = old_instance.as_deref()
+            && let Err(error) = delete_profile_cache(&self.data_dir, &active.stored.account, previous)
+        {
+            if !active.profile_persisted && active.credential_entry_may_exist {
+                if self.store.delete().is_err() {
+                    let message = format!("Could not isolate the previous instance's profile cache or remove its credentials: {error}. Fix secure storage and refresh before continuing.");
+                    active.cached_profile = None;
+                    active.profile_ready = false;
+                    active.profile_cache_error = Some(message.clone());
+                    return Err(message);
+                }
+                active.credential_entry_may_exist = false;
+                active.persisted = false;
+            }
+            warning = Some(format!("Could not remove the previous instance's profile cache: {error}. The current profile is protected separately or kept in memory only."));
+        }
+        let cached = CachedProfile {
+            account: active.stored.account.clone(),
+            instance_id: instance,
+            etag: snapshot.etag,
+            refreshed_at: now_seconds(),
+            profile: snapshot.profile,
+        };
+        active.profile_ready = true;
+        if active.persisted && active.profile_persisted
+            && let Some(key) = active.stored.profile_cache_key.as_ref()
+            && let Err(error) = write_profile_cache(&self.data_dir, key, &cached)
+        {
+            warning = Some(format!("Could not save the encrypted account profile: {error}"));
+        }
+        active.cached_profile = Some(cached);
+        active.profile_cache_error = warning;
+        Ok(())
+    }
+
+    async fn call_profile(
+        &self, state: &mut State, origin: &DigitalFortressOrigin, call: ProfileCall<'_>,
+    ) -> Result<(ProfileSnapshot, Option<ProfileOutcome>), ProfileFailure> {
+        let mut retried = false;
+        loop {
+            let token = match self.access_token(state, origin, retried).await {
+                Ok(Some(token)) => token,
+                Ok(None) => return Err(ProfileFailure::Unauthorized),
+                Err(SignInError::Metadata(MetadataError::Unreachable) | SignInError::Discovery | SignInError::Unreachable) =>
+                    return Err(ProfileFailure::Network),
+                Err(_) => return Err(ProfileFailure::Authentication),
+            };
+            let result = match &call {
+                ProfileCall::Get => profile::get(&self.http, origin, &token).await.map(|snapshot| (snapshot, None)),
+                ProfileCall::Save { etag, value } =>
+                    profile::patch(&self.http, origin, &token, etag, *value).await.map(|snapshot| (snapshot, None)),
+                ProfileCall::Migrate { etag, id, value } =>
+                    profile::migrate(&self.http, origin, &token, etag, id, *value).await
+                        .map(|(snapshot, outcome)| (snapshot, Some(outcome))),
+            };
+            if result == Err(ProfileFailure::Unauthorized) && !retried {
+                retried = true;
+                continue;
+            }
+            if result == Err(ProfileFailure::Unauthorized) {
+                state.active.as_mut().expect("active session").access_token = None;
+            }
+            return result;
+        }
+    }
+
+    /// Returns only the active account's last protected profile without a network request.
+    /// @spec CLIENT-100 CLIENT-104 CLIENT-108
+    pub async fn profile_startup(&self, origin: &DigitalFortressOrigin) -> ProfileView {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        match state.active.as_ref() {
+            Some(active) if active.stored.account.origin == origin.as_str() => {
+                let status = if active.cached_profile.is_some() { ProfileStatus::Stale } else { ProfileStatus::Loading };
+                self.profile_view(active, status, None, None)
+            }
+            _ => self.empty_profile_view(ProfileStatus::SignedOut, None, None),
+        }
+    }
+
+    /// @spec CLIENT-099 CLIENT-100 CLIENT-104 CLIENT-108 CLIENT-109
+    pub async fn refresh_profile(&self, origin: &DigitalFortressOrigin) -> ProfileView {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        if !state.active.as_ref().is_some_and(|active| active.stored.account.origin == origin.as_str()) {
+            return self.empty_profile_view(ProfileStatus::SignedOut, None, None);
+        }
+        match self.call_profile(&mut state, origin, ProfileCall::Get).await {
+            Ok((snapshot, _)) => {
+                let active = state.active.as_mut().expect("active session");
+                match self.install_profile(active, snapshot) {
+                    Ok(()) => self.profile_view(active, ProfileStatus::UpToDate, None, None),
+                    Err(error) => self.empty_profile_view(ProfileStatus::Failed, Some(error), None),
+                }
+            }
+            Err(error) => self.profile_failure(state.active.as_mut().expect("active session"), error, None),
+        }
+    }
+
+    /// @spec CLIENT-104 CLIENT-107 CLIENT-108 CLIENT-109
+    pub async fn save_hide_offline_apps(&self, origin: &DigitalFortressOrigin, scope: &str, value: bool) -> ProfileView {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        let Some(active) = state.active.as_ref().filter(|active| active.stored.account.origin == origin.as_str()) else {
+            return self.empty_profile_view(ProfileStatus::SignedOut, Some("Sign in before saving your preference.".into()), Some(ProfileOutcome::Failed));
+        };
+        if !active.profile_ready || Self::current_profile_scope(active).as_deref() != Some(scope) {
+            return self.empty_profile_view(ProfileStatus::Failed, Some("The account profile changed or is not connected. Refresh before saving.".into()), Some(ProfileOutcome::Failed));
+        }
+        let etag = active.cached_profile.as_ref().expect("ready profile").etag.clone();
+        match self.call_profile(&mut state, origin, ProfileCall::Save { etag: &etag, value }).await {
+            Ok((snapshot, _)) if profile_scope(&state.active.as_ref().expect("active session").stored.account, snapshot.profile.instance_id()) == scope => {
+                let confirmed = snapshot.profile.hide_offline_apps() == Some(value);
+                let active = state.active.as_mut().expect("active session");
+                if let Err(error) = self.install_profile(active, snapshot) {
+                    self.empty_profile_view(ProfileStatus::Failed, Some(error), Some(ProfileOutcome::Failed))
+                } else if confirmed {
+                    self.profile_view(active, ProfileStatus::UpToDate, None, Some(ProfileOutcome::Saved))
+                } else {
+                    self.profile_view(active, ProfileStatus::UpToDate,
+                        Some("The server did not confirm the requested preference. Retry to save your choice.".into()),
+                        Some(ProfileOutcome::Failed))
+                }
+            }
+            Ok(_) => {
+                state.active.as_mut().expect("active session").profile_ready = false;
+                self.empty_profile_view(ProfileStatus::Failed, Some("The Digital Fortress instance changed; the preference was not applied to this session.".into()), Some(ProfileOutcome::Failed))
+            }
+            Err(ProfileFailure::Conflict) => {
+                match self.call_profile(&mut state, origin, ProfileCall::Get).await {
+                    Ok((snapshot, _)) => {
+                        let active = state.active.as_mut().expect("active session");
+                        if let Err(error) = self.install_profile(active, snapshot) {
+                            return self.empty_profile_view(ProfileStatus::Failed, Some(error), Some(ProfileOutcome::Failed));
+                        }
+                        let message = if Self::current_profile_scope(active).as_deref() == Some(scope) {
+                            "The profile changed in another session. Retry to save your choice."
+                        } else {
+                            "The Digital Fortress instance changed; the previous choice was not transferred."
+                        };
+                        self.profile_view(active, ProfileStatus::UpToDate, Some(message.into()), Some(ProfileOutcome::Conflict))
+                    }
+                    Err(error) => self.profile_failure(state.active.as_mut().expect("active session"), error, Some(ProfileOutcome::Failed)),
+                }
+            }
+            Err(error) => self.profile_failure(state.active.as_mut().expect("active session"), error, Some(ProfileOutcome::Failed)),
+        }
+    }
+
+    /// @spec CLIENT-105 CLIENT-108 CLIENT-109
+    pub async fn migrate_hide_offline_apps(
+        &self, origin: &DigitalFortressOrigin, scope: &str, id: &str, value: bool,
+    ) -> ProfileView {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        let Some(active) = state.active.as_ref().filter(|active| active.stored.account.origin == origin.as_str()) else {
+            return self.empty_profile_view(ProfileStatus::SignedOut, Some("Sign in before migrating your preference.".into()), Some(ProfileOutcome::Failed));
+        };
+        if !active.profile_ready || Self::current_profile_scope(active).as_deref() != Some(scope) {
+            return self.empty_profile_view(ProfileStatus::Failed, Some("The account profile changed or is not connected; the legacy preference was retained.".into()), Some(ProfileOutcome::Failed));
+        }
+        let mut etag = active.cached_profile.as_ref().expect("ready profile").etag.clone();
+        let mut retried_conflict = false;
+        loop {
+            match self.call_profile(&mut state, origin, ProfileCall::Migrate { etag: &etag, id, value }).await {
+                Ok((snapshot, outcome)) if profile_scope(&state.active.as_ref().expect("active session").stored.account, snapshot.profile.instance_id()) == scope => {
+                    let active = state.active.as_mut().expect("active session");
+                    if let Err(error) = self.install_profile(active, snapshot) {
+                        return self.empty_profile_view(ProfileStatus::Failed, Some(error), Some(ProfileOutcome::Failed));
+                    }
+                    return self.profile_view(active, ProfileStatus::UpToDate, None, outcome);
+                }
+                Ok(_) => {
+                    state.active.as_mut().expect("active session").profile_ready = false;
+                    return self.empty_profile_view(ProfileStatus::Failed, Some("The Digital Fortress instance changed; the legacy preference was retained.".into()), Some(ProfileOutcome::Failed));
+                }
+                Err(ProfileFailure::Conflict) if !retried_conflict => {
+                    retried_conflict = true;
+                    match self.call_profile(&mut state, origin, ProfileCall::Get).await {
+                        Ok((snapshot, _)) => {
+                            let active = state.active.as_mut().expect("active session");
+                            if let Err(error) = self.install_profile(active, snapshot) {
+                                return self.empty_profile_view(ProfileStatus::Failed, Some(error), Some(ProfileOutcome::Failed));
+                            }
+                            if Self::current_profile_scope(active).as_deref() != Some(scope) {
+                                return self.profile_view(active, ProfileStatus::UpToDate,
+                                    Some("The Digital Fortress instance changed; the legacy preference was retained.".into()),
+                                    Some(ProfileOutcome::Failed));
+                            }
+                            etag = active.cached_profile.as_ref().expect("ready profile").etag.clone();
+                        }
+                        Err(error) => return self.profile_failure(state.active.as_mut().expect("active session"), error, Some(ProfileOutcome::Failed)),
+                    }
+                }
+                Err(error) => return self.profile_failure(state.active.as_mut().expect("active session"), error, Some(ProfileOutcome::Failed)),
+            }
+        }
     }
 
     /// @spec CLIENT-016 CLIENT-018 CLIENT-019 CLIENT-020 CLIENT-047
@@ -545,15 +853,26 @@ impl SessionManager {
             .active
             .as_ref()
             .is_some_and(|active| active.stored.account == account);
-        let (cache_key, cached_manifest, invalidated) = match state.active.as_ref() {
+        let (cache_key, cached_manifest, invalidated, profile_cache_key, profile_instance_id, cached_profile, profile_persisted, profile_cache_error) = match state.active.as_ref() {
             Some(previous) if same_account => (
                 previous.stored.cache_key.clone(),
                 previous.cached_manifest.clone(),
                 previous.invalidated,
+                previous.stored.profile_cache_key.clone(),
+                previous.stored.profile_instance_id.clone(),
+                previous.cached_profile.clone(),
+                previous.profile_persisted,
+                previous.profile_cache_error.clone(),
             ),
-            _ => (CacheKey::generate().map_err(|_| SignInError::Token)?, None, false),
+            _ => (
+                CacheKey::generate().map_err(|_| SignInError::Token)?, None, false,
+                Some(CacheKey::generate().map_err(|_| SignInError::Token)?), None, None, false, None,
+            ),
         };
-        let stored = StoredSession { account: account.clone(), refresh_token: tokens.refresh_token, cache_key };
+        let stored = StoredSession {
+            account: account.clone(), refresh_token: tokens.refresh_token, cache_key,
+            profile_cache_key, profile_instance_id,
+        };
         let (persisted, credential_entry_may_exist) = match self.store.save(&stored) {
             Ok(()) => (true, true),
             Err(_) => {
@@ -569,10 +888,16 @@ impl SessionManager {
                 (false, same_account_may_exist)
             }
         };
+        let mut cleanup_warning = None;
         if let Some(previous) = state.active.as_ref()
             && previous.stored.account != account
         {
             let _ = delete_cache(&self.data_dir, &previous.stored.account);
+            if let Some(instance) = previous.stored.profile_instance_id.as_deref()
+                && let Err(error) = delete_profile_cache(&self.data_dir, &previous.stored.account, instance)
+            {
+                cleanup_warning = Some(format!("Could not remove the previous account's profile cache: {error}"));
+            }
         }
         state.active = Some(Active {
             stored,
@@ -581,11 +906,18 @@ impl SessionManager {
             persisted,
             credential_entry_may_exist,
             cached_manifest,
+            cached_profile,
+            profile_ready: false,
+            profile_persisted: persisted && profile_persisted,
+            profile_cache_error,
             invalidated,
         });
         state.generation = state.generation.wrapping_add(1);
         let active = state.active.as_ref().expect("active session");
-        let view = self.view(active, SessionStatus::Refreshing, self.read(active));
+        let mut view = self.view(active, SessionStatus::Refreshing, self.read(active));
+        if cleanup_warning.is_some() {
+            view.warning = cleanup_warning;
+        }
         drop(state);
         Ok(view)
     }
@@ -696,10 +1028,15 @@ impl SessionManager {
         }
         state.generation = state.generation.wrapping_add(1);
         let mut warning = None;
-        if let Some(active) = state.active.take()
-            && let Err(error) = delete_cache(&self.data_dir, &active.stored.account)
-        {
-            warning = Some(error.to_string());
+        if let Some(active) = state.active.take() {
+            if let Err(error) = delete_cache(&self.data_dir, &active.stored.account) {
+                warning = Some(error.to_string());
+            }
+            if let Some(instance) = active.stored.profile_instance_id.as_deref()
+                && let Err(error) = delete_profile_cache(&self.data_dir, &active.stored.account, instance)
+            {
+                warning = Some(format!("Could not remove the account profile cache: {error}"));
+            }
         }
         Ok(self.signed_out(warning))
     }
@@ -760,6 +1097,7 @@ mod tests {
         issuer: Arc<StdMutex<String>>,
         manifest: Arc<StdMutex<String>>,
         changes: Arc<StdMutex<Vec<crate::test_server::Response>>>,
+        profiles: Arc<StdMutex<Vec<crate::test_server::Response>>>,
     }
 
     async fn digital_fortress(idp: &MockIdp, script: Script) -> DigitalFortress {
@@ -775,6 +1113,8 @@ mod tests {
         let s = script.clone();
         let changes = Arc::new(StdMutex::new(Vec::new()));
         let change_script = changes.clone();
+        let profiles = Arc::new(StdMutex::new(Vec::new()));
+        let profile_script = profiles.clone();
         let server = TestServer::start(move |request| match request.path.as_str() {
             "/.well-known/digital-fortress-native-oidc" => json(
                 200,
@@ -797,10 +1137,14 @@ mod tests {
                 let mut script = change_script.lock().unwrap();
                 if script.is_empty() { (404, vec![], String::new()) } else { script.remove(0) }
             }
+            "/api/profile" | "/api/profile/migrations/hide-offline-apps" => {
+                let mut script = profile_script.lock().unwrap();
+                if script.is_empty() { (503, vec![], String::new()) } else { script.remove(0) }
+            }
             _ => (404, vec![], String::new()),
         })
         .await;
-        DigitalFortress { server, script, issuer, manifest, changes }
+        DigitalFortress { server, script, issuer, manifest, changes, profiles }
     }
 
     impl DigitalFortress {
@@ -815,6 +1159,22 @@ mod tests {
         fn change_requests(&self) -> Vec<crate::test_server::Request> {
             self.server.requests().into_iter().filter(|r| r.path == crate::live::CHANGES_PATH).collect()
         }
+
+        fn profile_requests(&self) -> Vec<crate::test_server::Request> {
+            self.server.requests().into_iter().filter(|r| r.path.starts_with("/api/profile")).collect()
+        }
+    }
+
+    fn profile_json(instance: &str, value: Option<bool>) -> serde_json::Value {
+        let mut settings = serde_json::Map::new();
+        if let Some(value) = value {
+            settings.insert("hideOfflineApps".into(), value.into());
+        }
+        serde_json::json!({ "schemaVersion": 1, "instanceId": instance, "settings": settings, "sites": {} })
+    }
+
+    fn profile_response(status: u16, etag: &str, body: serde_json::Value) -> crate::test_server::Response {
+        (status, vec![("ETag".into(), etag.into()), ("Content-Type".into(), "application/json".into())], body.to_string())
     }
 
     fn manager(dir: &std::path::Path, store: Arc<dyn CredentialStore>) -> SessionManager {
@@ -831,6 +1191,415 @@ mod tests {
         let callback = authorize(&crate::http_client().unwrap(), &url, DESKTOP_REDIRECT_URI).await;
         manager.complete_sign_in(origin, &callback).await.unwrap();
         manager.refresh(origin).await
+    }
+
+    // @spec CLIENT-099 CLIENT-105 CLIENT-107 CLIENT-108
+    #[tokio::test]
+    async fn profile_read_and_conditional_save_keep_tokens_in_rust() {
+        use crate::profile::{ProfileOutcome, ProfileStatus};
+
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"p0\"", profile_json("instance-a", None)),
+            profile_response(200, "\"p1\"", profile_json("instance-a", Some(true))),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let session = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+
+        let loaded = session.refresh_profile(&origin).await;
+        assert_eq!(loaded.status, ProfileStatus::UpToDate);
+        assert!(!loaded.hide_offline_apps);
+        assert!(!loaded.is_set);
+        let saved = session.save_hide_offline_apps(&origin, loaded.scope.as_deref().unwrap(), true).await;
+        assert_eq!(saved.outcome, Some(ProfileOutcome::Saved));
+        assert!(saved.hide_offline_apps);
+        let requests = fortress.profile_requests();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0].header("authorization"), Some("Bearer access-1"));
+        assert_eq!(requests[1].header("if-match"), Some("\"p0\""));
+        assert_eq!(requests[1].header("content-type"), Some("application/merge-patch+json"));
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&requests[1].body).unwrap(),
+            serde_json::json!({"settings":{"hideOfflineApps":true}}));
+        assert!(!serde_json::to_string(&saved).unwrap().contains("access-1"));
+    }
+
+    // @spec CLIENT-105 CLIENT-107 CLIENT-108
+    #[tokio::test]
+    async fn migration_retries_one_conflict_with_same_id_and_server_value_wins() {
+        use crate::profile::ProfileOutcome;
+
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        let explicit_false = profile_json("instance-a", Some(false));
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"p0\"", profile_json("instance-a", None)),
+            (412, vec![], String::new()),
+            profile_response(200, "\"p1\"", explicit_false.clone()),
+            profile_response(200, "\"p2\"", serde_json::json!({"outcome":"skipped","profile":explicit_false})),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let session = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+
+        let loaded = session.refresh_profile(&origin).await;
+        let migrated = session.migrate_hide_offline_apps(
+            &origin, loaded.scope.as_deref().unwrap(), "123e4567-e89b-42d3-a456-426614174000", true,
+        ).await;
+        assert_eq!(migrated.outcome, Some(ProfileOutcome::Skipped));
+        assert!(!migrated.hide_offline_apps);
+        assert!(migrated.is_set);
+        let requests = fortress.profile_requests();
+        assert_eq!(requests.len(), 4);
+        assert_eq!(requests[1].body, requests[3].body);
+        assert_eq!(requests[1].header("if-match"), Some("\"p0\""));
+        assert_eq!(requests[3].header("if-match"), Some("\"p1\""));
+    }
+
+    // @spec CLIENT-105 CLIENT-108
+    #[tokio::test]
+    async fn migration_conflict_does_not_retry_against_a_replaced_instance() {
+        use crate::profile::ProfileOutcome;
+
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"a0\"", profile_json("instance-a", None)),
+            (412, vec![], String::new()),
+            profile_response(200, "\"b0\"", profile_json("instance-b", None)),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let session = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+        let loaded = session.refresh_profile(&origin).await;
+        let migrated = session.migrate_hide_offline_apps(
+            &origin, loaded.scope.as_deref().unwrap(), "123e4567-e89b-42d3-a456-426614174000", true,
+        ).await;
+        assert_eq!(migrated.outcome, Some(ProfileOutcome::Failed));
+        assert_ne!(migrated.scope, loaded.scope);
+        assert_eq!(fortress.profile_requests().len(), 3);
+    }
+
+    // @spec CLIENT-100 CLIENT-104 CLIENT-108 CLIENT-109
+    #[tokio::test]
+    async fn encrypted_profile_cache_is_scoped_stale_and_independent_of_manifest_key_rotation() {
+        use crate::profile::ProfileStatus;
+
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        fortress.profiles.lock().unwrap().push(profile_response(200, "\"p0\"", profile_json("instance-a", Some(true))));
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(MemoryCredentialStore::default());
+        let session = manager(dir.path(), store.clone());
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+        let loaded = session.refresh_profile(&origin).await;
+        assert!(loaded.hide_offline_apps);
+        let stored = store.load().unwrap().unwrap();
+        let path = crate::cache::profile_cache_path(dir.path(), &stored.account, "instance-a");
+        let ciphertext = std::fs::read(&path).unwrap();
+        assert!(!String::from_utf8_lossy(&ciphertext).contains("hideOfflineApps"));
+        assert!(!crate::cache::profile_cache_path(dir.path(), &stored.account, "instance-b").exists());
+
+        let manifest_path = crate::cache::cache_path(dir.path(), &stored.account);
+        std::fs::remove_file(&manifest_path).unwrap();
+        std::fs::create_dir(&manifest_path).unwrap();
+        let generation = session.live_generation(&origin).await.unwrap();
+        session.invalidate_if_current(&origin, generation).await.unwrap();
+        assert_ne!(store.load().unwrap().unwrap().cache_key, stored.cache_key);
+        let restarted = manager(dir.path(), store);
+        let cached = restarted.profile_startup(&origin).await;
+        assert_eq!(cached.status, ProfileStatus::Stale);
+        assert!(!cached.can_write);
+        assert!(cached.hide_offline_apps);
+    }
+
+    // @spec CLIENT-100 CLIENT-104 CLIENT-108
+    #[tokio::test]
+    async fn profile_cache_is_not_persisted_without_secure_credentials() {
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        fortress.profiles.lock().unwrap().push(profile_response(200, "\"p0\"", profile_json("instance-a", Some(false))));
+        let dir = tempfile::tempdir().unwrap();
+        let session = manager(dir.path(), Arc::new(MemoryCredentialStore::unavailable()));
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+        let profile = session.refresh_profile(&origin).await;
+        assert!(profile.is_set);
+        assert!(!profile.hide_offline_apps);
+        assert!(!dir.path().join(crate::cache::PROFILE_CACHE_DIR).exists());
+    }
+
+    // @spec CLIENT-100 CLIENT-105 CLIENT-108
+    #[tokio::test]
+    async fn changing_instance_replaces_the_cache_and_rejects_the_old_scope() {
+        use crate::profile::{ProfileOutcome, ProfileStatus};
+
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"a0\"", profile_json("instance-a", Some(true))),
+            profile_response(200, "\"b0\"", profile_json("instance-b", Some(false))),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(MemoryCredentialStore::default());
+        let session = manager(dir.path(), store.clone());
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+        let first = session.refresh_profile(&origin).await;
+        let stored = store.load().unwrap().unwrap();
+        let account = stored.account;
+        let old_key = stored.profile_cache_key.unwrap();
+        let first_path = crate::cache::profile_cache_path(dir.path(), &account, "instance-a");
+        assert!(first_path.exists());
+
+        let second = session.refresh_profile(&origin).await;
+        assert_ne!(first.scope, second.scope);
+        assert!(!second.hide_offline_apps);
+        assert_ne!(store.load().unwrap().unwrap().profile_cache_key.unwrap(), old_key);
+        assert!(!first_path.exists());
+        let rejected = session.migrate_hide_offline_apps(
+            &origin, first.scope.as_deref().unwrap(), "123e4567-e89b-42d3-a456-426614174000", true,
+        ).await;
+        assert_eq!(rejected.outcome, Some(ProfileOutcome::Failed));
+        assert_eq!(fortress.profile_requests().len(), 2);
+        let cached = manager(dir.path(), store).profile_startup(&origin).await;
+        assert_eq!(cached.status, ProfileStatus::Stale);
+        assert_eq!(cached.scope, second.scope);
+        assert!(!cached.hide_offline_apps);
+    }
+
+    // @spec CLIENT-100 CLIENT-108 CLIENT-109
+    #[tokio::test]
+    async fn failed_instance_metadata_and_cache_removal_invalidate_old_credentials() {
+        use crate::profile::ProfileStatus;
+
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"a0\"", profile_json("instance-a", Some(true))),
+            profile_response(200, "\"b0\"", profile_json("instance-b", Some(false))),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(FaultingCredentialStore::default());
+        let session = manager(dir.path(), store.clone());
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+        session.refresh_profile(&origin).await;
+        let account = store.load().unwrap().unwrap().account;
+        let path = crate::cache::profile_cache_path(dir.path(), &account, "instance-a");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        store.set_failures(true, false);
+
+        let current = session.refresh_profile(&origin).await;
+        assert_eq!(current.status, ProfileStatus::UpToDate);
+        assert!(!current.hide_offline_apps);
+        assert!(current.error.is_some());
+        assert!(store.load().unwrap().is_none());
+        assert_eq!(manager(dir.path(), store).profile_startup(&origin).await.status, ProfileStatus::SignedOut);
+    }
+
+    // @spec CLIENT-100 CLIENT-108 CLIENT-109
+    #[tokio::test]
+    async fn instance_change_invalidates_old_credentials_after_refresh_token_persistence_fails() {
+        use crate::profile::ProfileStatus;
+
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"a0\"", profile_json("instance-a", Some(true))),
+            (401, vec![], String::new()),
+            profile_response(200, "\"b0\"", profile_json("instance-b", Some(false))),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(FaultingCredentialStore::default());
+        let session = manager(dir.path(), store.clone());
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+        session.refresh_profile(&origin).await;
+        let account = store.load().unwrap().unwrap().account;
+        let path = crate::cache::profile_cache_path(dir.path(), &account, "instance-a");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        store.set_failures(true, false);
+
+        let current = session.refresh_profile(&origin).await;
+        assert_eq!(current.status, ProfileStatus::UpToDate);
+        assert!(!current.hide_offline_apps);
+        assert!(current.error.is_some());
+        assert_eq!(fortress.profile_requests()[2].header("authorization"), Some("Bearer access-2"));
+        assert!(store.load().unwrap().is_none());
+        assert_eq!(manager(dir.path(), store).profile_startup(&origin).await.status, ProfileStatus::SignedOut);
+    }
+
+    // @spec CLIENT-100 CLIENT-108 CLIENT-109
+    #[tokio::test]
+    async fn instance_change_fails_closed_when_old_cache_and_credentials_cannot_be_invalidated() {
+        use crate::profile::ProfileStatus;
+
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"a0\"", profile_json("instance-a", Some(true))),
+            profile_response(200, "\"b0\"", profile_json("instance-b", Some(false))),
+            profile_response(200, "\"b1\"", profile_json("instance-b", Some(false))),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(FaultingCredentialStore::default());
+        let session = manager(dir.path(), store.clone());
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+        session.refresh_profile(&origin).await;
+        let account = store.load().unwrap().unwrap().account;
+        let path = crate::cache::profile_cache_path(dir.path(), &account, "instance-a");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        store.set_failures(true, true);
+
+        let rejected = session.refresh_profile(&origin).await;
+        assert_eq!(rejected.status, ProfileStatus::Failed);
+        assert_eq!(rejected.scope, None);
+        assert!(!rejected.can_write);
+        assert!(rejected.error.unwrap().contains("previous instance"));
+        store.set_failures(false, false);
+        let retried = session.refresh_profile(&origin).await;
+        assert_eq!(retried.status, ProfileStatus::UpToDate);
+        assert!(!retried.hide_offline_apps);
+        assert_eq!(store.load().unwrap().unwrap().profile_instance_id.as_deref(), Some("instance-b"));
+    }
+
+    // @spec CLIENT-100 CLIENT-108
+    #[tokio::test]
+    async fn changing_account_clears_the_previous_profile_and_rejects_old_writes() {
+        use crate::profile::{ProfileOutcome, ProfileStatus};
+
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"a0\"", profile_json("instance-a", Some(true))),
+            profile_response(200, "\"b0\"", profile_json("instance-a", Some(false))),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(MemoryCredentialStore::default());
+        let session = manager(dir.path(), store.clone());
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+        let alice = session.refresh_profile(&origin).await;
+        let alice_account = store.load().unwrap().unwrap().account;
+        let alice_path = crate::cache::profile_cache_path(dir.path(), &alice_account, "instance-a");
+
+        idp.behavior.lock().unwrap().subject_override = Some("bob".into());
+        sign_in(&session, &origin).await;
+        assert!(!alice_path.exists());
+        let startup = session.profile_startup(&origin).await;
+        assert_eq!(startup.status, ProfileStatus::Loading);
+        assert_eq!(startup.scope, None);
+        let rejected = session.save_hide_offline_apps(&origin, alice.scope.as_deref().unwrap(), true).await;
+        assert_eq!(rejected.outcome, Some(ProfileOutcome::Failed));
+        assert_eq!(fortress.profile_requests().len(), 1);
+        let bob = session.refresh_profile(&origin).await;
+        assert_ne!(alice.scope, bob.scope);
+        assert!(!bob.hide_offline_apps);
+        session.sign_out().await.unwrap();
+        assert_eq!(session.profile_startup(&origin).await.status, ProfileStatus::SignedOut);
+    }
+
+    // @spec CLIENT-104 CLIENT-107 CLIENT-108
+    #[tokio::test]
+    async fn stale_save_refetches_and_requires_an_explicit_retry() {
+        use crate::profile::ProfileOutcome;
+
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"p0\"", profile_json("instance-a", None)),
+            (412, vec![], String::new()),
+            profile_response(200, "\"p1\"", profile_json("instance-a", Some(false))),
+            profile_response(200, "\"p2\"", profile_json("instance-a", Some(true))),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let session = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+        let loaded = session.refresh_profile(&origin).await;
+        let scope = loaded.scope.unwrap();
+
+        let conflict = session.save_hide_offline_apps(&origin, &scope, true).await;
+        assert_eq!(conflict.outcome, Some(ProfileOutcome::Conflict));
+        assert!(conflict.can_write);
+        assert!(!conflict.hide_offline_apps);
+        assert_eq!(fortress.profile_requests().len(), 3);
+        let saved = session.save_hide_offline_apps(&origin, &scope, true).await;
+        assert_eq!(saved.outcome, Some(ProfileOutcome::Saved));
+        assert_eq!(fortress.profile_requests()[3].header("if-match"), Some("\"p1\""));
+    }
+
+    // @spec CLIENT-104 CLIENT-107 CLIENT-109
+    #[tokio::test]
+    async fn a_failed_save_is_not_queued_and_authentication_failures_keep_the_cache() {
+        use crate::profile::{ProfileOutcome, ProfileStatus};
+
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"p0\"", profile_json("instance-a", Some(true))),
+            (503, vec![], String::new()),
+            (401, vec![], String::new()),
+            (401, vec![], String::new()),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let session = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+        let loaded = session.refresh_profile(&origin).await;
+        let scope = loaded.scope.unwrap();
+        let failed = session.save_hide_offline_apps(&origin, &scope, false).await;
+        assert_eq!(failed.status, ProfileStatus::Stale);
+        assert_eq!(failed.outcome, Some(ProfileOutcome::Failed));
+        assert!(failed.hide_offline_apps);
+        assert!(!failed.can_write);
+        session.save_hide_offline_apps(&origin, &scope, false).await;
+        assert_eq!(fortress.profile_requests().len(), 2);
+        let auth = session.refresh_profile(&origin).await;
+        assert_eq!(auth.status, ProfileStatus::SignInRequired);
+        assert!(auth.hide_offline_apps);
+        assert_eq!(fortress.profile_requests()[3].header("authorization"), Some("Bearer access-2"));
+    }
+
+    // @spec CLIENT-105 CLIENT-107 CLIENT-109
+    #[tokio::test]
+    async fn unconfirmed_save_and_invalid_refresh_never_replace_the_last_valid_value() {
+        use crate::profile::{ProfileOutcome, ProfileStatus};
+
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"p0\"", profile_json("instance-a", Some(false))),
+            profile_response(200, "\"p1\"", profile_json("instance-a", Some(false))),
+            profile_response(200, "\"p2\"", serde_json::json!({"schemaVersion":2,"instanceId":"instance-a","settings":{},"sites":{}})),
+            profile_response(200, "W/\"p3\"", profile_json("instance-a", Some(true))),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let session = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+        let loaded = session.refresh_profile(&origin).await;
+        let failed = session.save_hide_offline_apps(&origin, loaded.scope.as_deref().unwrap(), true).await;
+        assert_eq!(failed.outcome, Some(ProfileOutcome::Failed));
+        assert!(!failed.hide_offline_apps);
+        let invalid = session.refresh_profile(&origin).await;
+        assert_eq!(invalid.status, ProfileStatus::Stale);
+        assert!(!invalid.hide_offline_apps);
+        assert!(invalid.error.unwrap().contains("invalid"));
+        let weak_etag = session.refresh_profile(&origin).await;
+        assert_eq!(weak_etag.status, ProfileStatus::Stale);
+        assert!(!weak_etag.hide_offline_apps);
+        assert!(weak_etag.error.unwrap().contains("invalid"));
     }
 
     // @spec CLIENT-016 CLIENT-038 CLIENT-039

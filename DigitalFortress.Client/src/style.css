@@ -439,6 +439,11 @@ button:focus-visible {
   outline-offset: 3px;
 }
 
+.offline-filter input:disabled {
+  cursor: not-allowed;
+  opacity: .6;
+}
+
 @media (forced-colors: active) {
   .offline-filter input {
     appearance: auto;

@@ -3,7 +3,7 @@ mod embedded;
 use digital_fortress_onboarding::{OriginPolicy, PROBE_TIMEOUT, PendingOrigin, DigitalFortressOrigin, ProbeOutcome};
 use digital_fortress_session::{
     CredentialStore, ExternalKind, KeyringCredentialStore, LiveOptions, LiveUpdate, MemoryCredentialStore,
-    SIGN_IN_TIMEOUT, SessionManager, SessionStatus, SessionView, SignInError,
+    ProfileView, SIGN_IN_TIMEOUT, SessionManager, SessionStatus, SessionView, SignInError,
 };
 use serde::Serialize;
 use std::path::PathBuf;
@@ -199,6 +199,34 @@ async fn session_startup(
 #[tauri::command]
 async fn refresh_manifest(app: AppHandle, session: State<'_, SessionManager>) -> Result<SessionView, String> {
     Ok(session.refresh(&saved_origin(&app)?).await)
+}
+
+/// @spec CLIENT-100 CLIENT-104 CLIENT-108
+#[tauri::command]
+async fn profile_startup(app: AppHandle, session: State<'_, SessionManager>) -> Result<ProfileView, String> {
+    Ok(session.profile_startup(&saved_origin(&app)?).await)
+}
+
+/// @spec CLIENT-099 CLIENT-108 CLIENT-109
+#[tauri::command]
+async fn refresh_profile(app: AppHandle, session: State<'_, SessionManager>) -> Result<ProfileView, String> {
+    Ok(session.refresh_profile(&saved_origin(&app)?).await)
+}
+
+/// @spec CLIENT-107 CLIENT-108
+#[tauri::command]
+async fn save_hide_offline_apps(
+    app: AppHandle, session: State<'_, SessionManager>, scope: String, value: bool,
+) -> Result<ProfileView, String> {
+    Ok(session.save_hide_offline_apps(&saved_origin(&app)?, &scope, value).await)
+}
+
+/// @spec CLIENT-105 CLIENT-108
+#[tauri::command]
+async fn migrate_hide_offline_apps(
+    app: AppHandle, session: State<'_, SessionManager>, scope: String, id: String, value: bool,
+) -> Result<ProfileView, String> {
+    Ok(session.migrate_hide_offline_apps(&saved_origin(&app)?, &scope, &id, value).await)
 }
 
 /// Opens the system browser and waits for the redirect, cancellation, or timeout.
@@ -449,6 +477,10 @@ pub fn run() {
             saved_digital_fortress_url,
             session_startup,
             refresh_manifest,
+            profile_startup,
+            refresh_profile,
+            save_hide_offline_apps,
+            migrate_hide_offline_apps,
             sign_in,
             cancel_sign_in,
             sign_out,
