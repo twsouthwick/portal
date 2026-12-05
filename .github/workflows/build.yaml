@@ -69,6 +69,10 @@ jobs:
       - name: Install client dependencies
         run: npm ci --prefix DigitalFortress.Client
 
+      - name: Type-check native client frontend
+        working-directory: DigitalFortress.Client
+        run: npm run typecheck
+
       - name: Build debug shell
         working-directory: DigitalFortress.Client
         run: npm run tauri -- build --debug --no-bundle

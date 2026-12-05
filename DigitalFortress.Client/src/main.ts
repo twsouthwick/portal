@@ -1,5 +1,5 @@
 // @spec CLIENT-001 CLIENT-011 CLIENT-012 CLIENT-013 CLIENT-025 CLIENT-026 CLIENT-028 CLIENT-030 CLIENT-032 CLIENT-033 CLIENT-071 CLIENT-072
-import type { CheckResult, ProbeOutcome } from './types.ts';
+import type { CheckResult, ProbeOutcome, ProbeOutcomeKind } from './types.ts';
 
 const invoke = window.__TAURI__?.core?.invoke;
 
@@ -13,7 +13,7 @@ const websiteVersion = document.getElementById('website-version') as HTMLElement
 let connecting = false;
 
 type OutcomeMessages = {
-  [Kind in ProbeOutcome['kind']]: (origin: string, outcome: Extract<ProbeOutcome, { kind: Kind }>) => string;
+  [Kind in ProbeOutcomeKind]: (origin: string, outcome: ProbeOutcome<Kind>) => string;
 };
 
 const outcomeMessages: OutcomeMessages = {
@@ -29,6 +29,11 @@ const outcomeMessages: OutcomeMessages = {
   discoveryTooLarge: origin => `The discovery document at ${origin} exceeds the 8 KiB limit.`,
   discoveryResponse: (origin, { status }) => `The discovery document at ${origin} returned HTTP ${status}. Redirects are not followed.`,
 };
+
+function describeOutcome<Kind extends ProbeOutcomeKind>(origin: string, outcome: ProbeOutcome<Kind>): string {
+  const message: OutcomeMessages[Kind] = outcomeMessages[outcome.kind];
+  return message(origin, outcome);
+}
 
 function showWebsiteVersion(version: string | null | undefined) {
   websiteVersion.hidden = !version;
@@ -64,8 +69,7 @@ form.addEventListener('submit', async event => {
     if (generation !== checkGeneration) return;
     const succeeded = outcome.kind === 'signInRequired' || outcome.kind === 'reachable';
     showWebsiteVersion(succeeded ? digitalFortressVersion : null);
-    const message = outcomeMessages[outcome.kind] as (origin: string, outcome: ProbeOutcome) => string;
-    showStatus(message(origin, outcome), succeeded ? 'success' : 'error');
+    showStatus(describeOutcome(origin, outcome), succeeded ? 'success' : 'error');
     if (succeeded) {
       input.disabled = true;
       input.value = origin;

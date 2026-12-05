@@ -75,10 +75,29 @@ export interface ProfileView {
 
 export type LiveConnection = 'connected' | 'reconnecting' | 'stopped';
 
-export type ProbeOutcome =
-  | { kind: 'signInRequired' | 'reachable' | 'tls' | 'network' | 'timeout' }
-  | { kind: 'discoveryInvalid' | 'discoveryTooLarge' }
-  | { kind: 'authentication' | 'redirect' | 'unexpectedResponse' | 'discoveryResponse'; status: number };
+type HttpStatus = { status: number };
+
+/** Payload fields carried by each connection-check outcome kind. */
+export interface ProbeOutcomePayloads {
+  signInRequired: {};
+  reachable: {};
+  tls: {};
+  network: {};
+  timeout: {};
+  discoveryInvalid: {};
+  discoveryTooLarge: {};
+  authentication: HttpStatus;
+  redirect: HttpStatus;
+  unexpectedResponse: HttpStatus;
+  discoveryResponse: HttpStatus;
+}
+
+export type ProbeOutcomeKind = keyof ProbeOutcomePayloads;
+
+/** One union member per outcome kind, so narrowing by `kind` yields its payload. */
+export type ProbeOutcome<Kind extends ProbeOutcomeKind = ProbeOutcomeKind> = {
+  [K in Kind]: { kind: K } & ProbeOutcomePayloads[K];
+}[Kind];
 
 export interface CheckResult {
   origin: string;
