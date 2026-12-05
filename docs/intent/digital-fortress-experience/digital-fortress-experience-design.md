@@ -188,9 +188,11 @@ managed-catalog-unavailable alert; otherwise the existing full unavailable
 state is shown. Authentication changes clear personal entries before reloading
 the new account and discard late results for the old account.
 
-The home page shows a **Personal sites** section whether or not any sites are
-visible, so an empty catalog still offers **Add personal site**. The section
-has a labeled form (name, URL, description, Bootstrap icon class, and
+The home page presents personal sites only as part of the existing category,
+search, and site-card views; it does not have a separate Personal sites section
+or editing controls. A header **Settings** link opens `/settings`, which
+contains the Personal sites manager whether or not any sites are visible. The
+manager has a labeled form (name, URL, description, Bootstrap icon class, and
 comma-separated categories), a list of personal sites with Edit and Delete
 actions, Delete confirmation, and a Refresh personal sites action. The form
 checks required name, absolute HTTP(S) URL without user information, icon

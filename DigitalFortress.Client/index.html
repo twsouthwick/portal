@@ -88,31 +88,6 @@
 
         <section id="sites-panel" class="sites" aria-labelledby="manifest-name" hidden>
           <p id="network-status" class="digital-fortress-banner" data-state="warn" role="status" aria-live="polite" hidden></p>
-          <!-- @spec CLIENT-113 CLIENT-114 CLIENT-115 -->
-          <section id="personal-sites" class="personal-sites" aria-labelledby="personal-sites-title">
-            <h2 id="personal-sites-title" class="group-title">Personal sites</h2>
-            <button id="personal-add" class="chip-button" type="button">Add site</button>
-            <p id="personal-status" role="status" aria-live="polite" hidden></p>
-            <div id="personal-editor" class="settings-card personal-editor" hidden>
-              <h3 id="personal-title">Add personal site</h3>
-              <label for="personal-name">Name</label>
-              <input id="personal-name" type="text" maxlength="120" required />
-              <label for="personal-url">Absolute HTTP(S) URL</label>
-              <input id="personal-url" type="url" maxlength="2048" required />
-              <label for="personal-description">Description (optional)</label>
-              <textarea id="personal-description" rows="3"></textarea>
-              <label for="personal-icon">Bootstrap icon (optional, for example bi bi-globe)</label>
-              <input id="personal-icon" type="text" maxlength="64" />
-              <label for="personal-categories">Categories (optional, separated by commas)</label>
-              <input id="personal-categories" type="text" />
-              <button id="personal-save" class="chip-button" type="button">Save site</button>
-            </div>
-            <div id="personal-delete" class="settings-card" hidden>
-              <p>Delete this personal site from your account? This cannot be undone.</p>
-              <button id="personal-confirm-delete" class="chip-button" type="button">Confirm delete</button>
-            </div>
-            <button id="personal-cancel" class="chip-button" type="button" hidden>Cancel</button>
-          </section>
           <div id="site-groups" tabindex="-1"></div>
           <section id="site-details" class="site-details" aria-labelledby="details-name" hidden></section>
           <!-- @spec CLIENT-090 CLIENT-092 -->
@@ -120,7 +95,7 @@
             aria-labelledby="app-chooser-title" hidden></div>
         </section>
 
-        <!-- @spec CLIENT-030 CLIENT-032 CLIENT-033 CLIENT-040 CLIENT-077 CLIENT-086 CLIENT-094 CLIENT-104 CLIENT-107 -->
+        <!-- @spec CLIENT-030 CLIENT-032 CLIENT-033 CLIENT-040 CLIENT-077 CLIENT-086 CLIENT-094 CLIENT-104 CLIENT-107 CLIENT-122 -->
         <section id="settings-panel" class="settings" aria-labelledby="settings-title" hidden>
           <button id="settings-back" class="back-button" type="button">
             <i class="bi bi-arrow-left" aria-hidden="true"></i>Back
@@ -163,6 +138,32 @@
               <span id="website-version" class="settings-version" hidden></span>
             </div>
           </div>
+          <!-- @spec CLIENT-113 CLIENT-114 CLIENT-115 CLIENT-122 -->
+          <section id="personal-sites" class="personal-sites" aria-labelledby="personal-sites-title">
+            <h3 id="personal-sites-title" class="group-title">Personal sites</h3>
+            <button id="personal-add" class="chip-button" type="button">Add site</button>
+            <p id="personal-status" role="status" aria-live="polite" hidden></p>
+            <ul id="personal-site-list" class="personal-site-list" aria-label="Your personal sites"></ul>
+            <div id="personal-editor" class="settings-card personal-editor" hidden>
+              <h4 id="personal-title">Add personal site</h4>
+              <label for="personal-name">Name</label>
+              <input id="personal-name" type="text" maxlength="120" required />
+              <label for="personal-url">Absolute HTTP(S) URL</label>
+              <input id="personal-url" type="url" maxlength="2048" required />
+              <label for="personal-description">Description (optional)</label>
+              <textarea id="personal-description" rows="3"></textarea>
+              <label for="personal-icon">Bootstrap icon (optional, for example bi bi-globe)</label>
+              <input id="personal-icon" type="text" maxlength="64" />
+              <label for="personal-categories">Categories (optional, separated by commas)</label>
+              <input id="personal-categories" type="text" />
+              <button id="personal-save" class="chip-button" type="button">Save site</button>
+            </div>
+            <div id="personal-delete" class="settings-card" hidden>
+              <p>Delete this personal site from your account? This cannot be undone.</p>
+              <button id="personal-confirm-delete" class="chip-button" type="button">Confirm delete</button>
+            </div>
+            <button id="personal-cancel" class="chip-button" type="button" hidden>Cancel</button>
+          </section>
         </section>
       </main>
 

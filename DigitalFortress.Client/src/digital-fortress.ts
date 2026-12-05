@@ -117,6 +117,7 @@ let renderedCategoryLayout: boolean | undefined;
 let personalDraft: PersonalDraft | null = null;
 const personalFields = Object.fromEntries((['name', 'url', 'description', 'icon', 'categories'] as const)
   .map(key => [key, $<HTMLInputElement>(`personal-${key}`)])) as Record<keyof PersonalSite, HTMLInputElement>;
+const personalSiteList = $('personal-site-list');
 
 function clearPersonalDraft() {
   personalDraft = null;
@@ -128,7 +129,7 @@ function clearPersonalDraft() {
 
 /** @spec CLIENT-113 CLIENT-114 */
 function editPersonalSite(site: Site | null = null, deleting = false) {
-  if (personalDraft || preferenceBusy || signingIn || !preferenceView?.canWrite) return;
+  if (!settingsOpen || personalDraft || preferenceBusy || signingIn || !preferenceView?.canWrite) return;
   const id = site?.personalId ?? null;
   // basis is the saved site the draft started from, so a pushed change to it is reported as a conflict.
   personalDraft = { scope: preferenceView.scope ?? null, id, deleting, confirmed: true,
@@ -140,7 +141,6 @@ function editPersonalSite(site: Site | null = null, deleting = false) {
   $('personal-editor').hidden = deleting;
   $('personal-delete').hidden = !deleting;
   $('personal-cancel').hidden = false;
-  openSiteId = null;
   render();
   (deleting ? $('personal-confirm-delete') : personalFields.name).focus();
   resetScroll();
@@ -163,6 +163,23 @@ function renderPersonalSites() {
   if (scopeWarning) messages.push(scopeWarning);
   $('personal-status').textContent = messages.join(' ');
   $('personal-status').hidden = !messages.length;
+  const focused = ['edit', 'delete'].flatMap(action =>
+    Array.from(personalSiteList.querySelectorAll<HTMLElement>(`.personal-${action}-action`))
+      .filter(button => button === document.activeElement)
+      .map(button => ({ action, id: button.dataset.personalId })));
+  personalSiteList.replaceChildren(...visibleSites().filter(site => site.source === 'personal').map(site =>
+    h('li', { class: 'personal-site-item' },
+      h('span', { class: 'personal-site-name' }, site.name ?? ''),
+      h('div', { class: 'personal-site-actions' },
+        h('button', { class: 'chip-button personal-edit-action', type: 'button', disabled: disabled || !!personalDraft,
+          'data-personal-id': site.personalId, 'aria-label': `Edit ${site.name}`, onclick: () => editPersonalSite(site) }, 'Edit'),
+        h('button', { class: 'chip-button personal-delete-action', type: 'button', disabled: disabled || !!personalDraft,
+          'data-personal-id': site.personalId, 'aria-label': `Delete ${site.name}`, onclick: () => editPersonalSite(site, true) }, 'Delete')))));
+  if (focused[0]) {
+    const { action, id } = focused[0];
+    Array.from(personalSiteList.querySelectorAll<HTMLButtonElement>(`.personal-${action}-action`))
+      .find(button => button.dataset.personalId === id && !button.disabled)?.focus();
+  }
 }
 
 /** A failed or conflicting save explanation stays with its draft so later profile views cannot clear it.
@@ -898,7 +915,7 @@ function instructions(markdown: string) {
   return container;
 }
 
-/** @spec CLIENT-043 CLIENT-044 CLIENT-045 CLIENT-058 CLIENT-061 CLIENT-076 CLIENT-077 */
+/** @spec CLIENT-043 CLIENT-044 CLIENT-045 CLIENT-058 CLIENT-061 CLIENT-076 CLIENT-077 CLIENT-122 */
 function renderDetails() {
   const site = visibleSites().find(candidate => candidate.id === openSiteId);
   if (!site) {
@@ -925,14 +942,7 @@ function renderDetails() {
       isHttpsUrl(site.url)
         ? h('button', { class: 'secondary-button details-open-in-app', type: 'button', disabled: site.isAvailable === false, onclick: () => openSiteInApp(site.id) },
           'Open in app', h('i', { class: 'bi bi-window', 'aria-hidden': 'true' }))
-        : null,
-      site.source === 'personal'
-        ? [
-          h('button', { class: 'chip-button personal-edit-action', type: 'button', disabled: preferenceBusy || !preferenceView?.canWrite || !!personalDraft,
-            onclick: () => editPersonalSite(site) }, 'Edit personal site'),
-          h('button', { class: 'chip-button personal-delete-action', type: 'button', disabled: preferenceBusy || !preferenceView?.canWrite || !!personalDraft,
-            onclick: () => editPersonalSite(site, true) }, 'Delete personal site'),
-        ] : null),
+        : null),
       apps.length ? h('section', { class: 'details-section' },
         h('h3', {}, 'Apps'),
         h('ul', { class: 'app-list', role: 'list' }, apps.map(app => h('li', { class: 'app-row' },

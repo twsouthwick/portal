@@ -1,0 +1,25 @@
+﻿@page "/settings"
+
+@* @spec UX-030 UX-041 *@
+<PageTitle>Settings</PageTitle>
+
+<section class="settings-page" aria-labelledby="settings-heading">
+    <a href="/" class="settings-back">
+        <i class="bi bi-arrow-left" aria-hidden="true"></i>
+        <span>Back to sites</span>
+    </a>
+    <h1 id="settings-heading">Settings</h1>
+    @if (ManagedCatalogUnavailable)
+    {
+        <div class="site-provider-status managed-unavailable" role="alert" data-catalog-state="unavailable">
+            <strong>Managed sites unavailable.</strong>
+            The site catalog is temporarily unavailable. This page will update automatically when it recovers.
+        </div>
+    }
+    <PersonalSitesManager />
+</section>
+
+@code {
+    [CascadingParameter(Name = "ManagedCatalogUnavailable")]
+    public bool ManagedCatalogUnavailable { get; set; }
+}

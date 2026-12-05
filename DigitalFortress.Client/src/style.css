@@ -252,10 +252,35 @@ button:focus-visible {
   overflow-wrap: anywhere;
 }
 
-/* @spec CLIENT-113 */
+/* @spec CLIENT-113 CLIENT-122 */
 .personal-sites {
   margin-bottom: 1.25rem;
   overflow-wrap: anywhere;
+}
+
+.personal-site-list {
+  display: grid;
+  gap: .5rem;
+  margin: .75rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.personal-site-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .6rem;
+  border: 1px solid var(--border);
+  border-radius: .25rem;
+}
+
+.personal-site-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
 }
 
 .personal-editor {
