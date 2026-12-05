@@ -258,7 +258,7 @@ function setPreference(next, epoch) {
   return true;
 }
 
-/** @spec CLIENT-110 CLIENT-107 CLIENT-109 CLIENT-119 */
+/** @spec CLIENT-110 CLIENT-107 CLIENT-109 CLIENT-121 */
 function renderPreference() {
   const draft = preferenceDraft?.scope === preferenceView?.scope ? preferenceDraft : null;
   hideOffline = draft?.value ?? preferenceView?.hideOfflineApps ?? false;
@@ -1190,7 +1190,7 @@ function applyLiveConnection(state) {
 
 /** Applies a host-pushed profile view; same-scope drafts are kept and `render`
  * reconciles navigation to sites that are no longer visible.
- * @spec CLIENT-119 */
+ * @spec CLIENT-121 */
 function applyLiveProfile(next) {
   if (view === null || view.status === 'signedOut' || !next) return;
   // An event queued before sign-in replaced the account must not survive the epoch reset.
@@ -1200,7 +1200,7 @@ function applyLiveProfile(next) {
   render();
 }
 
-/** @spec CLIENT-117 CLIENT-119 */
+/** @spec CLIENT-119 CLIENT-121 */
 function applyLiveProfileConnection(state) {
   profileConnection = state === 'stopped' ? null : state;
   if (view && !digitalFortressView.hidden) renderPreference();

@@ -325,7 +325,7 @@ it('shares successful personal-site saves and edits with the profile and keeps t
   assert.match(elements['site-groups'].textContent, /Edited personal/);
 });
 
-// @spec CLIENT-119
+// @spec CLIENT-121
 it('applies pushed profile views in place while keeping same-scope drafts and ignoring older revisions', async () => {
   const id = '123e4567-e89b-42d3-a456-426614174000';
   const other = '223e4567-e89b-42d3-a456-426614174000';
@@ -358,7 +358,7 @@ it('applies pushed profile views in place while keeping same-scope drafts and ig
   assert.match(elements['site-groups'].textContent, /From another device/);
 });
 
-// @spec CLIENT-119
+// @spec CLIENT-121
 it('keeps applying pushed profile views after a session-less failed save response', async () => {
   const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
     profile_startup: () => profileView(false, { sites: {} }), refresh_profile: () => profileView(false, { sites: {} }),
@@ -375,7 +375,7 @@ it('keeps applying pushed profile views after a session-less failed save respons
   assert.equal(elements['personal-add'].disabled, false);
 });
 
-// @spec CLIENT-119
+// @spec CLIENT-121
 it('closes details for a personal site removed by a pushed profile view', async () => {
   const id = '123e4567-e89b-42d3-a456-426614174000';
   const sites = { [id]: { name: 'Mine', url: 'https://mine.test' } };
@@ -392,7 +392,7 @@ it('closes details for a personal site removed by a pushed profile view', async 
   assert.match(elements['site-groups'].textContent, /managed/);
 });
 
-// @spec CLIENT-117 CLIENT-119
+// @spec CLIENT-119 CLIENT-121
 it('identifies a reconnecting profile connection in Settings', async () => {
   const page = await catalogPage({ sites: [site('managed')] });
   const status = page.elements['offline-filter-status'];
@@ -409,7 +409,7 @@ it('identifies a reconnecting profile connection in Settings', async () => {
   assert.equal(page.elements['hide-offline-apps'].checked, false);
 });
 
-// @spec CLIENT-119
+// @spec CLIENT-121
 it('clears confirmed save drafts even when a pushed view supersedes the response', async () => {
   const id = '123e4567-e89b-42d3-a456-426614174000';
   let finishPreference;
@@ -444,7 +444,7 @@ it('clears confirmed save drafts even when a pushed view supersedes the response
   assert.match(elements['site-groups'].textContent, /Mine/);
 });
 
-// @spec CLIENT-119
+// @spec CLIENT-121
 it('saves an edited personal site against the version it started from and retries explicitly after a conflict', async () => {
   const id = '123e4567-e89b-42d3-a456-426614174000';
   const original = { name: 'Mine', url: 'https://mine.test' };
@@ -480,7 +480,7 @@ it('saves an edited personal site against the version it started from and retrie
   assert.equal(elements['personal-editor'].hidden, true);
 });
 
-// @spec CLIENT-108 CLIENT-119
+// @spec CLIENT-108 CLIENT-121
 it('shows a failed save outcome even when a pushed view supersedes the response', async () => {
   let finishPreference;
   let finishSite;
@@ -512,7 +512,7 @@ it('shows a failed save outcome even when a pushed view supersedes the response'
   assert.match(elements['personal-status'].textContent, /server rejected the profile fields/);
 });
 
-// @spec CLIENT-119
+// @spec CLIENT-121
 it('keeps an accepted failed save outcome with its draft after later pushed views', async () => {
   const count = (text, pattern) => text.split(pattern).length - 1;
   const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
@@ -950,7 +950,7 @@ it('does not remove a changed legacy value after a migration response', async ()
   assert.match(page.elements['offline-filter-status'].textContent, /retained/i);
 });
 
-// @spec CLIENT-105 CLIENT-117
+// @spec CLIENT-111 CLIENT-119
 it('still migrates a legacy value when a pushed profile view supersedes the refresh response', async () => {
   const storage = new Map([['hideOfflineApps', 'true']]);
   let resolveRefresh;
@@ -973,7 +973,7 @@ it('still migrates a legacy value when a pushed profile view supersedes the refr
   assert.equal(page.elements['hide-offline-apps'].checked, true);
 });
 
-// @spec CLIENT-105 CLIENT-119
+// @spec CLIENT-111 CLIENT-121
 it('completes a confirmed legacy migration when a pushed profile view supersedes its response', async () => {
   const storage = new Map([['hideOfflineApps', 'true']]);
   let resolveMigration;

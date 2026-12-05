@@ -567,7 +567,7 @@ impl SessionManager {
     }
 
     /// Re-reads the profile only while `generation` is still the active session.
-    /// @spec CLIENT-116 CLIENT-118
+    /// @spec CLIENT-118 CLIENT-120
     pub async fn refresh_profile_if_current(
         &self,
         origin: &DigitalFortressOrigin,
@@ -583,7 +583,7 @@ impl SessionManager {
 
     /// Requires a new sign-in for the profile after its stream rejects the refreshed
     /// token, keeping the last valid profile visible.
-    /// @spec CLIENT-117 CLIENT-118
+    /// @spec CLIENT-119 CLIENT-120
     pub async fn profile_sign_in_required_if_current(
         &self,
         origin: &DigitalFortressOrigin,
@@ -1411,7 +1411,7 @@ mod tests {
             assert_eq!(rejected.sites[id], initial["sites"][id]);
         }
         assert_eq!(fortress.profile_requests().len(), 1);
-        // @spec CLIENT-119: a draft based on an older version of the site is not saved over a pushed change.
+        // @spec CLIENT-121: a draft based on an older version of the site is not saved over a pushed change.
         let changed_basis = serde_json::json!({"name":"Before another session's edit","url":"https://mine.test"});
         let stale = session.save_personal_site(&origin, &scope, Some(id), Some(&changed_basis), Some(serde_json::json!({
             "name":"Edited","url":"http://plain.test"
@@ -2387,7 +2387,7 @@ mod tests {
             .collect()
     }
 
-    // @spec CLIENT-115 CLIENT-116 CLIENT-117
+    // @spec CLIENT-117 CLIENT-118 CLIENT-119
     #[tokio::test]
     async fn profile_live_updates_reread_on_changes_and_keep_state_when_unavailable() {
         use crate::live::{LiveConnection, ProfileLiveUpdate, live_client, run_profile_updates};
@@ -2449,7 +2449,7 @@ mod tests {
         assert!(manager.embedded_site(&origin, "media").await.is_some(), "unavailable keeps the catalog");
     }
 
-    // @spec CLIENT-117
+    // @spec CLIENT-119
     #[tokio::test]
     async fn second_profile_stream_unauthorized_requires_sign_in_and_keeps_profile() {
         use crate::live::{LiveConnection, ProfileLiveUpdate, live_client, run_profile_updates};
@@ -2495,7 +2495,7 @@ mod tests {
         assert_eq!(updates.last(), Some(&ProfileLiveUpdate::Connection(LiveConnection::Stopped)));
     }
 
-    // @spec CLIENT-117
+    // @spec CLIENT-119
     #[tokio::test]
     async fn profile_stream_reconnects_after_unavailable_or_failed_read_on_an_open_stream() {
         use crate::live::{LiveConnection, ProfileLiveUpdate, live_client, run_profile_updates};
@@ -2546,7 +2546,7 @@ mod tests {
         assert_eq!(last_connection, Some(&ProfileLiveUpdate::Connection(LiveConnection::Connected)));
     }
 
-    // @spec CLIENT-118
+    // @spec CLIENT-120
     #[tokio::test]
     async fn profile_live_updates_stop_and_reject_reads_after_sign_out() {
         let idp = mock_idp().await;

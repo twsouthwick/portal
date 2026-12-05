@@ -62,7 +62,7 @@ async fn check_digital_fortress_url(
 
 /// The account's live catalog and profile subscriptions; replacing or stopping
 /// them rejects their late events.
-/// @spec CLIENT-078 CLIENT-081 CLIENT-115 CLIENT-118
+/// @spec CLIENT-078 CLIENT-081 CLIENT-117 CLIENT-120
 #[derive(Default)]
 struct LiveSubscription {
     current: Arc<AtomicU64>,

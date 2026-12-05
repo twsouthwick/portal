@@ -166,7 +166,7 @@ async fn connect(
     if is_event_stream { Connect::Stream(response) } else { Connect::Failed }
 }
 
-// @spec CLIENT-079 CLIENT-116
+// @spec CLIENT-079 CLIENT-118
 fn queue_changed(
     pending: &mut Option<ChangeEvent>,
     flush_deadline: &mut Option<Instant>,
@@ -533,7 +533,7 @@ pub async fn run_live_updates(
 /// Maintains the account's profile subscription, separate from the catalog stream,
 /// until the session generation changes or sign-in is required. Profile
 /// `unavailable` keeps the current profile and only reports degraded delivery.
-/// @spec CLIENT-115 CLIENT-116 CLIENT-117 CLIENT-118
+/// @spec CLIENT-117 CLIENT-118 CLIENT-119 CLIENT-120
 pub async fn run_profile_updates(
     manager: &SessionManager,
     client: &Client,
