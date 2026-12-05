@@ -537,7 +537,7 @@ public static class UserProfileProviderExtensions
         var configuration = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KUBERNETES_SERVICE_HOST"))
             ? KubernetesClientConfiguration.InClusterConfig()
             : KubernetesClientConfiguration.BuildDefaultConfig();
-        return new Kubernetes(configuration);
+        return new k8s.Kubernetes(configuration);
     }
 
     private sealed class UnavailableUserProfileProvider : IUserProfileProvider
