@@ -70,19 +70,20 @@ test('pushes, tags, and manual runs select every job', () => {
 // @spec DELIVERY-026
 test('aggregate gate rejects failed, cancelled, unexpectedly skipped, and unexpectedly run jobs', () => {
   const jobs = WORKFLOW_JOBS.build;
+  assert.equal(jobs['server-image'], 'server');
   const needs = (selection, results) => ({
     changes: { result: 'success', outputs: { selection: JSON.stringify(selection) } },
     ...Object.fromEntries(Object.keys(jobs).map(job => [job, { result: results[job] ?? 'skipped', outputs: {} }])),
   });
   const web = pr(['DigitalFortress.Web/Program.cs']);
-  assert.deepEqual(evaluateGate(needs(web, { server: 'success' }), jobs), []);
+  assert.deepEqual(evaluateGate(needs(web, { server: 'success', 'server-image': 'success' }), jobs), []);
   assert.deepEqual(evaluateGate(needs(pr(['docs/a.md']), {}), jobs), []);
   assert.match(evaluateGate(needs(web, {}), jobs).join(), /server was selected but skipped/);
-  assert.match(evaluateGate(needs(web, { server: 'failure' }), jobs).join(), /server failure/);
-  assert.match(evaluateGate(needs(web, { server: 'success', 'linux-client': 'cancelled' }), jobs).join(), /linux-client cancelled/);
-  assert.match(evaluateGate(needs(web, { server: 'success', 'linux-client': 'success' }), jobs).join(), /linux-client ran but was not selected/);
-  assert.match(evaluateGate({ ...needs(web, { server: 'success' }), changes: { result: 'failure', outputs: {} } }, jobs).join(), /change detection failure/);
-  assert.match(evaluateGate({ ...needs(web, { server: 'success' }), extra: { result: 'success' } }, jobs).join(), /extra is not covered/);
+  assert.match(evaluateGate(needs(web, { server: 'failure', 'server-image': 'success' }), jobs).join(), /server failure/);
+  assert.match(evaluateGate(needs(web, { server: 'success', 'server-image': 'success', 'linux-client': 'cancelled' }), jobs).join(), /linux-client cancelled/);
+  assert.match(evaluateGate(needs(web, { server: 'success', 'server-image': 'success', 'linux-client': 'success' }), jobs).join(), /linux-client ran but was not selected/);
+  assert.match(evaluateGate({ ...needs(web, { server: 'success', 'server-image': 'success' }), changes: { result: 'failure', outputs: {} } }, jobs).join(), /change detection failure/);
+  assert.match(evaluateGate({ ...needs(web, { server: 'success', 'server-image': 'success' }), extra: { result: 'success' } }, jobs).join(), /extra is not covered/);
   assert.match(evaluateGate({ changes: needs(web, {}).changes }, jobs).join(), /server result is missing/);
 });
 
@@ -111,7 +112,7 @@ test('verification workflows select jobs and gate them without path filters', as
 test('publish requires successful validation and a full selection', async () => {
   const workflow = await readFile(new URL('../workflows/build.yaml', import.meta.url), 'utf8');
   const publish = workflow.slice(workflow.indexOf('\n  publish:'));
-  assert.match(publish, /needs: \[changes, server, release-checks, required\]/);
+  assert.match(publish, /needs: \[changes, server, server-image, release-checks, required\]/);
   assert.match(publish, /fromJSON\(needs\.changes\.outputs\.selection\)\.full/);
   assert.match(publish, /github\.event_name == 'push'/);
   assert.doesNotMatch(publish, /always\(\)/);

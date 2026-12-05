@@ -1,14 +1,33 @@
-﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
     <EnableSdkContainerDebugging>True</EnableSdkContainerDebugging>
-    <ContainerBaseImage>mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra</ContainerBaseImage>
+    <ContainerBaseImage>mcr.microsoft.com/dotnet/runtime-deps:11.0-resolute-chiseled-extra</ContainerBaseImage>
     <ContainerRepository>tasou/digital-fortress</ContainerRepository>
     <MinVerTagPrefix>v</MinVerTagPrefix>
     <UserSecretsId>24692884-3f6a-4a3a-b173-aa05231f66df</UserSecretsId>
   </PropertyGroup>
 
+  <!-- @spec DELIVERY-032 DELIVERY-036 -->
+  <PropertyGroup>
+    <PublishAot>true</PublishAot>
+    <EnableConfigurationBindingGenerator>true</EnableConfigurationBindingGenerator>
+    <!-- KubernetesClient still serializes through reflection; remove with #146. -->
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- Report first-party trim warnings individually; dependencies collapse to one IL2104 each. -->
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+  </PropertyGroup>
+
+  <Target Name="ConfigureDependencyTrimmingWarnings" AfterTargets="_PrepareTrimConfiguration">
+    <PropertyGroup>
+      <_DependencySingleWarnAssemblies>;Microsoft.AspNetCore.Components;Microsoft.AspNetCore.Components.Web;Microsoft.AspNetCore.Components.Forms;Microsoft.AspNetCore.Components.Endpoints;Microsoft.AspNetCore.Components.Server;Microsoft.AspNetCore.Http.Extensions;Microsoft.JSInterop;Microsoft.FluentUI.AspNetCore.Components;KubernetesClient;YamlDotNet;</_DependencySingleWarnAssemblies>
+    </PropertyGroup>
+    <ItemGroup>
+      <ResolvedFileToPublish Condition="'%(ResolvedFileToPublish.Extension)' == '.dll' and $(_DependencySingleWarnAssemblies.Contains(';%(ResolvedFileToPublish.Filename);'))">
+        <TrimmerSingleWarn>true</TrimmerSingleWarn>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <Compile Remove="sites/**/*" />
     <Content Remove="sites/**/*" />
@@ -44,6 +63,7 @@
 
   <ItemGroup>
     <ContainerPort Include="8080" />
+    <ContainerEnvironmentVariable Include="ASPNETCORE_HTTP_PORTS" Value="8080" />
   </ItemGroup>
 
 </Project>

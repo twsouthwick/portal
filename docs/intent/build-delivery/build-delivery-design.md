@@ -25,6 +25,53 @@ upload diagnostic artifacts. The native release workflow adds MinVer
 versioning, desktop release binaries, and a signed multi-ABI Android APK on
 pushes; desktop signing and full Digital Fortress integration are not covered.
 
+### Native AOT server image
+
+**Owner-approved 2026-12-04 (#145).** The server container is compiled with
+Native AOT, following the approach the Aspire dashboard used for its Blazor
+Interactive Server UI (microsoft/aspire#19565). `DigitalFortress.Web.csproj`
+sets `PublishAot`, so ordinary builds, tests, and `aspire run` still use the
+JIT. Publishing enables the configuration-binding and minimal API request
+delegate source generators.
+
+- **Base image.** Images use
+  `mcr.microsoft.com/dotnet/runtime-deps:11.0-resolute-chiseled-extra`.
+  The `-extra` variant keeps ICU and tzdata, so globalization behavior is
+  unchanged.
+- **Per-architecture compilation.** Native AOT cannot cross-compile between
+  Linux architectures. The `server-image` matrix therefore publishes
+  `linux-x64` on `ubuntu-24.04` and `linux-arm64` on `ubuntu-24.04-arm`. Each
+  job writes an OCI image archive.
+- **First-party code.** The web and Kubernetes projects use source-generated
+  JSON metadata for their own payloads: problem details, the client manifest,
+  native OIDC metadata, browser storage values, and `DigitalFortressSite`
+  resources. These contexts come first in the HTTP JSON resolver chain.
+- **Reflection fallback.** `JsonSerializerIsReflectionEnabledByDefault`
+  remains enabled because KubernetesClient serializes with reflection.
+  Removing it is tracked in #146.
+- **Framework trim gaps.** Blazor component registration and routed-component
+  metadata gaps are suppressed at the narrowest member scope, with a
+  justification. Routed pages and layouts are preserved with
+  `DynamicDependency`.
+- **Library warnings.** Warnings from ASP.NET Core Components, JSInterop,
+  Fluent UI, KubernetesClient, and YamlDotNet are collapsed into one summary
+  warning per assembly (`TrimmerSingleWarn`).
+- **Warning gate.** `.github/scripts/aot-warnings.mjs` compares every distinct
+  `IL` warning in the publish log with the reviewed allowlist
+  `.github/aot-warnings.allow.txt`. Any warning not on the list fails the job
+  and is printed. Changing the allowlist is a reviewed change.
+- **Smoke test.** Before the archive is uploaded, each architecture job loads
+  it into Docker. It starts the container in Development, with placeholder
+  OIDC settings that do not require HTTPS metadata. It then verifies three
+  things:
+  - `/alive` returns 200.
+  - `/_framework/blazor.web.js` is served anonymously.
+  - An unauthenticated `/api/manifest` returns 401 with
+    `application/problem+json`.
+
+  An authenticated Blazor circuit is out of scope because it requires an
+  identity provider.
+
 ### Android emulator resilience
 
 **Owner-approved 2026-11-30.** Hosted emulators can briefly lose their adb
@@ -87,7 +134,8 @@ these jobs:
 
 | Job (workflow) | Verifies |
 |---|---|
-| `server` (build) | .NET restore, build, test; container packaging |
+| `server` (build) | .NET restore, build, test |
+| `server-image` (build) | Per-architecture Native AOT container, warning gate, smoke test |
 | `release-checks` (build) | Helm lint/template and `.github/scripts` tests |
 | `linux-client` (build) | Rust crate tests, debug AppImage, smoke, shared UI tests |
 | `windows-client` (build) | Debug executable, smoke, shared UI tests |
@@ -99,7 +147,8 @@ these jobs:
 ### Change-to-job matrix
 
 Rules are evaluated in order; the first matching rule decides a path. A
-change selects the union of its paths' jobs.
+change selects the union of its paths' jobs. `server-image` is selected
+whenever `server` is.
 
 | Paths | Selected jobs |
 |---|---|
@@ -132,7 +181,7 @@ protection therefore requires only these stable checks:
 
 ### Publishing safety
 
-`publish` needs `changes`, `server`, `release-checks`, and `required`, runs
+`publish` needs `changes`, `server`, `server-image`, `release-checks`, and `required`, runs
 only on `main` or `v*` pushes, and additionally requires the selection to be
 a full run. A skipped or failed prerequisite therefore prevents publishing.
 The native prerelease publisher (#26) still requires all three workflows to
@@ -140,8 +189,12 @@ succeed for the pushed revision, and pushes always run their full job set.
 
 ## Publishing
 
-The build workflow validates multi-architecture container packaging without
-publishing on pull requests. Main pushes publish a MinVer prerelease image and
+The build workflow validates both Native AOT architecture images without
+publishing on pull requests. `publish` pushes the exact archives that
+`server-image` tested. Each archive is copied with `skopeo` to a
+`<version>-linux-<arch>` staging tag. Each release tag is then created with
+`docker buildx imagetools create` as one OCI index that references both
+images. The result is verified to list `linux/amd64` and `linux/arm64`. Main pushes publish a MinVer prerelease image and
 chart plus the mutable `dev` image tag. Stable `vMAJOR.MINOR.PATCH` tags
 publish the matching image and chart versions and the stable image aliases
 `MAJOR.MINOR`, `MAJOR`, and `latest`. The chart's `appVersion` is the default
@@ -261,6 +314,7 @@ including the legacy rolling `dev` release, remain untouched.
 | Change-aware CI | **Owner-approved:** pull requests select jobs from changed paths in a tested script; pushes and manual dispatch run everything; each workflow reports one aggregate `required` check. | Workflow-level `paths` filters; merging Android into the build workflow; consolidating projects. | Path filters leave required checks pending, and merging workflows would change the native publisher's gate. Existing project boundaries already separate server, chart, and client inputs. |
 | Transient Android failures | **Owner-approved:** more emulator memory, a device-readiness wait before each stage, and one session-creation retry limited to adb device-offline errors. | Rerun whole jobs or test stages; workflow retry wrappers; manual reruns only. | Retries limited to infrastructure setup do not mask assertion failures and keep the publisher gate meaningful. |
 | Native artifact discovery | **Owner-approved:** discover each target's artifact from the native run by suffix and require exactly one match. | Check out the triggering revision; hard-code the current prefix; accept a list of historical prefixes. | Running the latest trusted publisher still works for revisions built before a product rename. |
+| Server runtime | **Owner-approved 2026-12-04 (#145):** Native AOT on `runtime-deps:11.0-resolute-chiseled-extra`, compiled on native x64 and arm64 runners and merged into one OCI index; scoped suppressions plus an allowlist gate. | JIT on the `aspnet` image; QEMU or cross-compiled arm64; a non-`extra` base image; `KubernetesClient.Aot` now. | Faster startup, lower memory, and a smaller base image. Native runners avoid unsupported cross-OS/architecture AOT. The allowlist makes every new trim gap a reviewed decision. KubernetesClient.Aot is explored separately (#146). |
 | Release channels | **Owner-approved:** main publishes an immutable native prerelease for each MinVer version and a rolling `dev` container image; stable SemVer tags publish immutable versioned artifacts and stable container aliases. | Point `latest` at main; retain one rolling native prerelease. | Separates deployable stable versions from CI output while making development releases individually discoverable. |
 
 ## Open Questions & Future Decisions
