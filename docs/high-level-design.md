@@ -156,24 +156,28 @@ edits use JSON Merge Patch:
   explicitly if it cannot safely do so; it never silently drops unknown data.
 - A missing precondition returns `428`; a stale precondition returns `412`.
   The provider compares versions atomically so concurrent updates and
-  simultaneous first creation cannot silently overwrite one another.
+  simultaneous first creation cannot silently overwrite one another. An
+  identical migration retry replays its recorded outcome before a stale
+  precondition is rejected.
 - Site creation uses a conditional `POST` so the server can issue its UUID;
-  edits and removals use the ID-keyed profile. Reset requires a current
-  validator, clears user-editable fields, and preserves a new generation and
-  migration state, with explicit user confirmation in the client, so old
-  validators cannot become valid again and a legacy value is not re-imported.
+  edits and removals use existing IDs in the ID-keyed profile. Reset requires
+  a current validator, clears user-editable fields, and preserves a new
+  generation and migration protection, with explicit user confirmation in
+  the client, so old validators cannot become valid again and a legacy value
+  is not re-imported.
 
 The existing local `hideOfflineApps` value is automatically imported only
-when the account has no explicit server value. Import is a one-time,
-server-atomic operation: an explicit server value always wins, competing
-clients cannot overwrite it, and the old local value is retained until import
-is confirmed or safely skipped. The migration is attempted at most once per
-local store; a completed import or safe skip is not repeated after an account
-or instance switch. The legacy key is not account-scoped, so the first import
+when the account has no explicit server value or intentional reset. Import is
+a one-time, server-atomic operation: an explicit server value or reset always
+wins, competing clients cannot overwrite it, and the old local value is
+retained until import is confirmed or safely skipped. The migration is
+attempted at most once per local store; a completed import or safe skip is
+not repeated after an account or instance switch. The legacy key is not
+account-scoped, so the first import
 can reflect a different person who used that browser or app. Most Used click
 history is separate and remains consent-based work in #126. A persisted
 client-generated migration ID makes retries safe after uncertain responses;
-reset preserves the server-side migration-completion state.
+reset preserves existing outcomes and prevents later imports.
 
 Profile loading and failure are independent of managed-catalog loading. A
 valid personal profile remains usable when the managed catalog explicitly
