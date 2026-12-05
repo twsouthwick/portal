@@ -84,7 +84,7 @@ keeping schema version 1. Older manifests/caches without the field mean
 available. Status changes affect ETags through the existing representation hash;
 role filtering is unchanged. No public status endpoint is introduced.
 
-## User Profile Contract and Provider (proposed for issue #93)
+## User Profile Contract and Provider (approved for issues #93 and #97)
 
 Personal sites and preferences are stored in a separate account profile, not
 in `DigitalFortressDetails`, `SiteInfo`, or the administrator-managed
@@ -149,6 +149,13 @@ effective profile and its strong ETag; it does not create durable state just
 to serve an empty profile. A first mutation conditional on the empty-state
 ETag uses create-if-absent. Conditional `DELETE /api/profile` returns the
 profile to empty user-editable fields without deleting its generation.
+
+A null `settings` or `sites` member clears that editable map; the stable
+representation still contains both objects. Clearing `settings` is an
+intentional preference removal and prevents later legacy imports. Normalization
+applies only to supplied site fields, preserving untouched data during partial
+updates. Compatible unknown stored fields are preserved; unknown editable
+request keys and unsupported stored schemas fail explicitly.
 
 The existing local Hide offline apps migration is distinct from the consent
 based Most Used history import in #126. A client submits the legacy boolean

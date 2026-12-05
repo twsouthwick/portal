@@ -104,6 +104,63 @@ Authelia 4.39.16 or later is required for the `access_token` claims policy.
 `unavailable` server-sent events, with heartbeat comments, until the token
 expires.
 
+### Account-private profile API
+
+`/api/profile` uses the same validated JWT bearer boundary as `/api/manifest`;
+web cookies are not accepted by these HTTP endpoints. Authenticated Blazor
+callers use the scoped `UserProfileService` in process with their circuit
+principal. Both paths enforce the same validation and conditional-write
+semantics. Ownership is the configured stable `UserProfile:InstanceId` plus
+validated `iss` and `sub`, never email, display name, or client-supplied scope.
+Configure `UserProfile:Namespace` and the profile CRD/RBAC as described in
+[`docs/deployment.md`](docs/deployment.md). Missing or unavailable storage
+returns `503`, not an empty success.
+
+| Method and path | Request | Success |
+| --- | --- | --- |
+| `GET /api/profile` | Bearer token | `200` complete profile and strong `ETag` |
+| `PATCH /api/profile` | `application/merge-patch+json`, `If-Match` | `200` updated profile and `ETag` |
+| `POST /api/profile/sites` | `application/json`, `If-Match`, editable site fields | `201` normalized site fields plus server-issued UUID `id` and `ETag` |
+| `POST /api/profile/migrations/hide-offline-apps` | `application/json`, `If-Match`, UUID `idempotencyId` and boolean `hideOfflineApps` | `200` `{ "outcome": "imported" | "skipped", "profile": { ... } }` and `ETag` |
+| `DELETE /api/profile` | `If-Match` | `204`, no body, new `ETag` |
+
+GET returns `{ "schemaVersion": 1, "instanceId": "...", "settings": {},
+"sites": {} }` for an absent profile without creating it. Sparse settings keep
+an absent `hideOfflineApps` distinguishable from explicit `false`; its UI
+default remains false. Personal sites are keyed by UUID, independently of
+their URLs, and remain separate from managed catalog/content authorization.
+
+Every mutation requires one specific strong `If-Match`: missing returns
+`428`, stale returns `412`, and weak, wildcard, malformed or multiple tags
+return `400`. PATCH edits/removes existing site IDs only; creation uses POST.
+Omitted members remain unchanged, null removes members, and categories arrays
+replace as a whole. Null `settings` or `sites` clears that map; responses still
+contain both maps. Duplicate members and unknown/read-only keys are rejected,
+even when null. Names, descriptions, URLs and categories are edge-trimmed;
+categories are deduplicated case-insensitively within each site. URLs must be
+absolute HTTP(S) without user information and are never fetched. Complete
+profiles are limited to 256 KiB serialized UTF-8 and 100 sites; request bodies
+are limited to 256 KiB and return `413` when oversized. Other field limits are
+defined in the [site catalog design](docs/intent/site-catalog/site-catalog-design.md).
+
+Migration imports only an unset preference, including legacy false. Explicit
+values, preference removal and reset win over later imports. Identical
+idempotency ID/body retries replay the recorded outcome with the *current*
+profile and ETag, even if the supplied ETag is stale; a changed body with that
+ID returns `409`. Outcome and preference are persisted atomically on first
+creation as well as updates. Reset retains generation and migration metadata.
+Migration metadata is bounded to 64 KiB; exhaustion returns `413`, never
+silently evicting an outcome.
+
+All profile HTTP responses use `Cache-Control: private, no-store`; ETags are
+concurrency validators, not permission to use shared HTTP caching. Native
+offline caching must remain encrypted and account/instance-scoped. Errors use
+problem details. The authenticated Development-only OpenAPI document includes
+the profile endpoints, request schemas, bearer security and conditional headers.
+Operators must verify compatible web ID-token and native access-token
+issuer/subject values before enabling shared profiles with their OIDC provider.
+Pairwise subjects remain isolated; they are never joined by email.
+
 To check the bundled site roles, sign in as `admin` and verify Site 1 and
 `/site1/content/icon.png` are accessible. In a separate browser session, sign
 in as `media`: the admin-only sites should be hidden and that content URL

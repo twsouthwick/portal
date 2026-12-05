@@ -132,7 +132,39 @@ builder.Services.AddOutputCache();
 // @spec AUTH-017 AUTH-018 SITE-019
 builder.Services.AddOpenApi(options =>
 {
-    options.ShouldInclude = description => description.RelativePath is "api/manifest" or "api/manifest/changes";
+    options.ShouldInclude = description => description.RelativePath is "api/manifest" or "api/manifest/changes" ||
+        description.RelativePath?.StartsWith("api/profile", StringComparison.Ordinal) == true;
+    // @spec AUTH-036
+    options.AddOperationTransformer((operation, context, _) =>
+    {
+        if (context.Description.RelativePath?.StartsWith("api/profile", StringComparison.Ordinal) == true)
+        {
+            operation.RequestBody?.Content?.Remove("*/*");
+            if (context.Description.HttpMethod != "GET")
+            {
+                operation.Parameters ??= [];
+                operation.Parameters.Add(new OpenApiParameter
+                {
+                    Name = "If-Match",
+                    In = ParameterLocation.Header,
+                    Required = true,
+                    Description = "One specific strong profile ETag. Wildcard, weak and multiple validators are rejected.",
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+                });
+            }
+            foreach (var (status, response) in operation.Responses ?? [])
+            {
+                if (!status.StartsWith('2') || response is not OpenApiResponse concrete) continue;
+                concrete.Headers ??= new Dictionary<string, IOpenApiHeader>();
+                concrete.Headers["ETag"] = new OpenApiHeader
+                {
+                    Description = "Strong account-scoped profile concurrency validator.",
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+                };
+            }
+        }
+        return Task.CompletedTask;
+    });
     options.AddDocumentTransformer((document, _, _) =>
     {
         var components = document.Components ??= new OpenApiComponents();
@@ -203,6 +235,7 @@ else
 builder.AddDigitalFortressProvider(digitalFortress => digitalFortress.AddFile().AddKubernetes());
 // @spec K8S-025 K8S-029
 builder.Services.AddKubernetesUserProfiles(builder.Configuration);
+builder.Services.AddScoped<UserProfileService>();
 
 var app = builder.Build();
 
@@ -216,6 +249,7 @@ if (!app.Environment.IsDevelopment())
 app.UseForwardedHeaders();
 app.UseHttpsRedirection();
 app.UseDigitalFortressVersionHeader();
+app.UseUserProfilePrivacy();
 app.UseAuthentication();
 app.UseAuthorization();
 
@@ -244,6 +278,7 @@ app.MapClientManifestEndpoint();
 // @spec AUTH-024 AUTH-025 AUTH-026 AUTH-027 AUTH-028
 app.MapClientManifestChangesEndpoint();
 app.MapNativeOidcMetadataEndpoint(app.Configuration);
+app.MapUserProfileEndpoints();
 
 app.MapDefaultEndpoints();
 

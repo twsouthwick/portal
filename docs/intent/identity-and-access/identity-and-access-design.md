@@ -116,7 +116,7 @@ the application's normal authenticated session. No Swagger or Scalar UI is
 added. Documentation does not change the DTO's JSON representation or weaken
 manifest authorization.
 
-## User Profile Authentication and API (proposed for issue #93)
+## User Profile Authentication and API (approved for issues #93 and #97)
 
 The user profile is account-private and separate from the managed catalog.
 Identity is resolved server-side from the configured Digital Fortress
@@ -151,6 +151,19 @@ repeating the same migration ID and body returns the recorded outcome before
 checking a stale ETag, while reusing that ID with a different body returns
 `409`. Concurrent first writes use create-if-absent so only one competing
 request can win.
+
+Site creation accepts a JSON object containing the editable site fields and
+returns those normalized fields plus the server-issued `id`. Migration accepts
+exactly `{ "idempotencyId": "<UUID>", "hideOfflineApps": false }` (the
+boolean may also be true) and returns
+`{ "outcome": "imported" | "skipped", "profile": { ... } }`.
+PATCH returns the complete profile. Every successful mutation includes the
+current strong `ETag`, including migration replay and the bodyless reset.
+Creation and migration use `application/json`; request bodies are bounded to
+256 KiB of UTF-8 JSON. Invalid or multiple/weak/wildcard If-Match values return
+`400`. The absent validator is scoped to the account and instance as well as
+its representation; persisted validators additionally include generation.
+Authentication failures and errors also carry `private, no-store`.
 
 Profile responses use RFC 9457 problem details for explicit authentication,
 authorization, validation, precondition, request-size, media-type, not-found,

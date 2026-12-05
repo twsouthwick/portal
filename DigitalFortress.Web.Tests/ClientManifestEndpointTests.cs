@@ -360,7 +360,7 @@ public sealed class ClientManifestEndpointTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
-    // @spec AUTH-017 AUTH-018 AUTH-019 SITE-019
+    // @spec AUTH-017 AUTH-018 AUTH-019 AUTH-036 SITE-019
     [Fact]
     public async Task OpenApi_IsAuthenticatedDevelopmentOnlyAndHasNoInteractiveUi()
     {
@@ -404,7 +404,7 @@ public sealed class ClientManifestEndpointTests
         Assert.True(operation.TryGetProperty("security", out var security));
         Assert.NotEmpty(security.EnumerateArray());
         Assert.Equal(
-            ["/api/manifest", "/api/manifest/changes"],
+            ["/api/manifest", "/api/manifest/changes", "/api/profile", "/api/profile/sites", "/api/profile/migrations/hide-offline-apps"],
             paths.EnumerateObject().Select(path => path.Name).ToArray());
 
         using var productionProvider = new MutableDigitalFortressProvider(DigitalFortressDetails());

@@ -24,12 +24,15 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Web.Tests/AuthenticationTests.cs`
 - `DigitalFortress.Web.Tests/SiteContentTests.cs`
 - `DigitalFortress.Web.Tests/ClientManifestEndpointTests.cs`
+- `DigitalFortress.Web.Tests/UserProfileEndpointTests.cs`
 
 ### Code
 - `DigitalFortress.Web/Program.cs`
 - `DigitalFortress.Web/Services/SiteDetailsExtensions.cs`
 - `DigitalFortress.Web/Services/ClientManifestEndpointExtensions.cs`
 - `DigitalFortress.Web/Services/NativeOidcMetadataEndpointExtensions.cs`
+- `DigitalFortress.Web/Services/UserProfileEndpointExtensions.cs`
+- `DigitalFortress.Web/Services/UserProfileService.cs`
 - `DigitalFortress.Web/Components/SiteProvider.razor`
 - `DigitalFortress.AppHost/AppHost.cs`
 - `DigitalFortress.AppHost/Authelia/configuration.yml`
