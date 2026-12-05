@@ -2,7 +2,7 @@
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import { allSites, appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from './sites.js';
+import { allSites, appsFor, badges, categoryTone, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from './sites.js';
 
 const invoke = window.__TAURI__?.core?.invoke;
 const $ = id => document.getElementById(id);
@@ -13,6 +13,9 @@ const digitalFortressView = $('digital-fortress-view');
 const banner = $('digital-fortress-banner');
 const bannerText = $('digital-fortress-banner-text');
 const bannerCancel = $('digital-fortress-banner-cancel');
+const connectivity = $('connectivity-banner');
+const connectivityText = $('connectivity-banner-text');
+const connectivityAction = $('connectivity-banner-action');
 const signinPanel = $('signin-panel');
 const signinTitle = $('signin-title');
 const signinOrigin = $('signin-origin');
@@ -329,6 +332,7 @@ function resetHeader() {
   manifestDescription.textContent = '';
   manifestDescription.hidden = true;
   catalogHeaderControls.hidden = true;
+  connectivity.hidden = true;
 }
 
 /** @spec CLIENT-040 CLIENT-085 CLIENT-086 */
@@ -349,6 +353,20 @@ function renderHeader() {
   headerSignin.hidden = view.status !== 'signInRequired';
   headerSignin.disabled = signingIn;
   settingsOrigin.textContent = signinOrigin.textContent;
+  renderConnectivity();
+}
+
+/** @spec CLIENT-101 CLIENT-102 CLIENT-103 */
+function renderConnectivity() {
+  const notice = connectivityBanner(view, undefined, liveConnection);
+  connectivity.hidden = !notice;
+  if (!notice) return;
+  connectivity.dataset.state = notice.state;
+  connectivityText.textContent = notice.text;
+  connectivityAction.hidden = !notice.action;
+  connectivityAction.dataset.action = notice.action ?? '';
+  connectivityAction.textContent = notice.action === 'signIn' ? 'Sign in again' : notice.action === 'retry' ? 'Retry' : '';
+  connectivityAction.disabled = signingIn || view.status === 'refreshing';
 }
 
 /** @spec CLIENT-049 CLIENT-086 */
@@ -705,6 +723,10 @@ settingsButton.addEventListener('click', showSettings);
 settingsBack.addEventListener('click', hideSettings);
 bannerCancel.addEventListener('click', () => invoke('cancel_sign_in'));
 refreshButton.addEventListener('click', refresh);
+connectivityAction.addEventListener('click', () => {
+  if (connectivityAction.dataset.action === 'signIn') return signIn();
+  if (connectivityAction.dataset.action === 'retry') return refresh();
+});
 /** @spec CLIENT-077 */
 hideOfflineSwitch.addEventListener('change', () => {
   hideOffline = hideOfflineSwitch.checked;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { allSites, appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from '../src/sites.js';
+import { allSites, appsFor, badges, categoryTone, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from '../src/sites.js';
 
 const settle = () => new Promise(resolve => setTimeout(resolve));
 const site = (id, categories = [], extra = {}) => ({ id, name: id, categories, apps: [], ...extra });
@@ -66,6 +66,7 @@ async function catalogPage(manifest, {
     'hide-offline-apps', 'offline-filter-status', 'settings-button', 'settings-panel', 'settings-back', 'settings-origin', 'app-chooser',
     'digital-fortress-url-form', 'digital-fortress-url', 'digital-fortress-connect', 'app-version', 'website-version',
     'browse-sites-automatic', 'browse-sites-categories', 'browse-sites-all', 'browse-sites-status',
+    'connectivity-banner', 'connectivity-banner-text', 'connectivity-banner-action',
   ];
   const elements = Object.fromEntries(ids.map(id => [id, element()]));
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
@@ -142,7 +143,7 @@ async function catalogPage(manifest, {
     addEventListener(name, handler) { listeners[`document:${name}`] = handler; },
   };
   runInNewContext(script, {
-    allSites, appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories,
+    allSites, appsFor, badges, categoryTone, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories,
     marked: { parse: markdown => markdown },
     DOMPurify: { sanitize: html => html },
     URL,
@@ -1433,6 +1434,85 @@ it('describes server unavailability and live reconnection', () => {
   assert.deepEqual(statusLine({ status: 'upToDate', refreshedAt: now - 30 }, now, 'connected'),
     { state: 'ok', text: 'Up to date · updated just now' });
   assert.deepEqual(statusLine({ status: 'refreshing' }, now, 'reconnecting'), { state: 'refreshing', text: 'Refreshing…' });
+});
+
+// @spec CLIENT-101 CLIENT-102
+it('describes stale catalogs in the connectivity banner', () => {
+  const now = 1_000_000;
+  const manifest = { sites: [] };
+  assert.deepEqual(connectivityBanner({ status: 'signInRequired', manifest, refreshedAt: now - 7200 }, now), {
+    state: 'error', action: 'signIn',
+    text: 'Your sign-in expired. Sites may be out of date (updated 2 hours ago).',
+  });
+  assert.deepEqual(connectivityBanner({ status: 'failed', manifest, refreshedAt: now - 120 }, now, 'reconnecting'), {
+    state: 'warn', action: 'retry',
+    text: "Couldn't refresh your Digital Fortress. Sites may be out of date (updated 2 minutes ago).",
+  });
+  assert.deepEqual(connectivityBanner({ status: 'offline', manifest }, now), {
+    state: 'warn', action: null, text: "Can't reach your Digital Fortress. Sites may be out of date.",
+  });
+  assert.deepEqual(connectivityBanner({ status: 'upToDate', manifest, refreshedAt: now - 30 }, now, 'reconnecting'), {
+    state: 'warn', action: null,
+    text: "Can't reach your Digital Fortress. Sites may be out of date (updated just now). Reconnecting…",
+  });
+  assert.equal(connectivityBanner({ status: 'refreshing', manifest, refreshedAt: now }, now, 'reconnecting').action, null);
+  for (const status of ['upToDate', 'refreshing', 'unavailable', 'signedOut']) {
+    assert.equal(connectivityBanner({ status, manifest, refreshedAt: now }, now, 'connected'), null, status);
+  }
+  assert.equal(connectivityBanner({ status: 'signInRequired', manifest: null }, now), null);
+});
+
+// @spec CLIENT-101 CLIENT-102 CLIENT-103
+it('shows a connectivity banner on the catalog and Settings until the catalog recovers', async () => {
+  const offline = site('offline', [], { isAvailable: false });
+  const manifest = { name: 'Cached Fortress', sites: [offline] };
+  const needsSignIn = () => ({ status: 'signInRequired', manifest, refreshedAt: 1 });
+  let signIns = 0;
+  const page = await catalogPage(manifest, {
+    commands: {
+      session_startup: needsSignIn,
+      refresh_manifest: needsSignIn,
+      sign_in: () => { signIns++; return { status: 'upToDate', manifest }; },
+    },
+  });
+  const { elements } = page;
+  const banner = elements['connectivity-banner'];
+  const action = elements['connectivity-banner-action'];
+  assert.equal(banner.hidden, false);
+  assert.equal(banner.attributes['aria-live'], 'polite');
+  assert.match(elements['connectivity-banner-text'].textContent, /sign-in expired/);
+  assert.equal(action.hidden, false);
+  assert.equal(action.textContent, 'Sign in again');
+  assert.notEqual(banner, elements['digital-fortress-banner'], 'separate from transient messages');
+  elements['site-groups'].querySelectorAll('.category-card')[0].click();
+  assert.equal(elements['site-groups'].querySelectorAll('.site-card')[0].dataset.available, 'false', 'last-known availability is kept');
+
+  await elements['settings-button'].click();
+  assert.equal(banner.hidden, false, 'banner stays visible on Settings');
+
+  page.setCommand('refresh_manifest', () => ({ status: 'upToDate', manifest, refreshedAt: 2 }));
+  await action.click();
+  await settle();
+  assert.equal(signIns, 1);
+  assert.equal(banner.hidden, true, 'banner clears after recovery');
+
+  await page.emit('session-connection', 'reconnecting');
+  assert.equal(banner.hidden, false);
+  assert.match(elements['connectivity-banner-text'].textContent, /Reconnecting…/);
+  assert.equal(action.hidden, true);
+  await page.emit('session-connection', 'connected');
+  assert.equal(banner.hidden, true);
+
+  await page.emit('session-view', { revision: 200, status: 'failed', manifest, refreshedAt: 2 });
+  assert.equal(action.textContent, 'Retry');
+  const refreshes = page.calls.filter(call => call.command === 'refresh_manifest').length;
+  await action.click();
+  await settle();
+  assert.equal(page.calls.filter(call => call.command === 'refresh_manifest').length, refreshes + 1);
+  assert.equal(banner.hidden, true);
+
+  await page.emit('session-view', { revision: 300, status: 'unavailable', manifest: null });
+  assert.equal(banner.hidden, true, 'server unavailability keeps its own state');
 });
 
 // @spec CLIENT-079 CLIENT-080 CLIENT-082 CLIENT-083

@@ -66,6 +66,12 @@ Owner-approved design, including the ordinary offline-cache exception,
 - [x] **CLIENT-083** When live refresh changes catalog membership, the client shall retain only valid category/details navigation under CLIENT-048/049, and new embedded-site opens shall resolve only against the current valid manifest; manual Refresh shall remain available, and catalog notifications shall not claim to revoke already-open external-site sessions.
 - [x] **CLIENT-084** When the host returns or pushes a `SessionView`, it shall include a monotonically increasing revision for that session; the frontend shall apply only views newer than the latest applied revision so a delayed command response cannot replace a newer live update.
 
+### Connectivity banner (owner-approved 2026-12-04; issue #153)
+
+- [x] **CLIENT-101** While a native catalog or its Settings page is displayed and the view status is sign-in required, offline, or failed, or the live subscription is reconnecting, the client shall show a persistent, non-dismissible connectivity banner above the content in a polite live region, separate from transient messages, stating that sites may be out of date and the saved refresh time when known. It shall hide the banner when the status is up to date, refreshing without reconnection, unavailable (CLIENT-082), or signed out.
+- [x] **CLIENT-102** When sign-in is required while a cached manifest is displayed, the connectivity banner shall state that sign-in expired and offer a keyboard-operable Sign in again action using the existing sign-in flow; when the status is failed, it shall offer a Retry action using manual refresh. These actions shall be disabled while sign-in or refresh is in progress.
+- [x] **CLIENT-103** While the connectivity banner is shown, the client shall keep displaying last-known site availability unchanged; the banner is the stale-data indication.
+
 ### Optional well-known discovery (issue #16)
 
 - [ ] **CLIENT-023** When the user checks an entered origin, before probing the Digital Fortress manifest the Rust host shall send one `GET {origin}/.well-known/digital-fortress/manifest.json` without credentials or cookies, shall not follow redirects, shall validate certificates normally, and shall time out after ten seconds. Evidence and tests: `DigitalFortress.Client/src-tauri/onboarding/src/probe.rs`.
