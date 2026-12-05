@@ -404,7 +404,7 @@ jobs:
               "features": { "containerd-snapshotter": true }
             }
 
-      - uses: actions/download-artifact@v4.6.2
+      - uses: actions/download-artifact@v4.3.0
         with:
           pattern: server-image-linux-*
           path: ${{ runner.temp }}/server-images
