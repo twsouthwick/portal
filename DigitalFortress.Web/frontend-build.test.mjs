@@ -39,7 +39,8 @@ test('both frontends use the same Vite and TypeScript versions', async () => {
 // @spec DELIVERY-001 DELIVERY-037
 test('Web development and production bundles preserve the browser asset contract', { timeout: 120_000 }, async () => {
   for (const [command, development] of [['dev', true], ['build', false]]) {
-    execFileSync('npm', ['run', command], { cwd: web, stdio: 'pipe' });
+    // npm is a .cmd launcher on Windows, which requires a shell.
+    execFileSync('npm', ['run', command], { cwd: web, stdio: 'pipe', shell: process.platform === 'win32' });
     const dist = resolve(web, 'wwwroot/dist');
     const [js, css] = await Promise.all([
       readFile(resolve(dist, 'app.js'), 'utf8'),
