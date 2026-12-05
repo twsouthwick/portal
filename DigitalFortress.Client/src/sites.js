@@ -2,7 +2,28 @@
 
 const OTHER = 'Other';
 
+/** Presentation only: never write these entries to the managed manifest cache. @spec CLIENT-112 CLIENT-115 */
+export function composeSites(managed, personal) {
+  return [
+    ...(managed ?? []).map(site => ({ ...site, id: `managed:${site.id}`, source: 'managed' })),
+    ...Object.entries(personal ?? {}).map(([id, fields]) => ({
+      ...fields, id: `personal:${id}`, personalId: id, source: 'personal',
+      isAvailable: true, apps: [], usageInstructions: '', isPrivate: false, isInternal: false,
+    })),
+  ];
+}
+
 /** @spec CLIENT-041 */
+/**
+ * Converts the comma-separated category field for saving. An unchanged field keeps the saved
+ * categories exactly, so names that contain commas are not split.
+ * @spec CLIENT-113
+ */
+export function categoriesForSave(text, saved = []) {
+  if (text === saved.join(', ')) return [...saved];
+  return text.split(',').map(value => value.trim()).filter(Boolean);
+}
+
 export function groupSites(sites) {
   const groups = new Map();
   const add = (category, site) => {
@@ -54,7 +75,7 @@ export function iconClass(icon) {
 
 /** @spec CLIENT-042 CLIENT-076 */
 export function badges(site) {
-  return [site.isAvailable === false && 'Offline', site.isPrivate && 'Private', site.isInternal && 'Internal'].filter(Boolean);
+  return [site.source === 'personal' && 'Personal', site.isAvailable === false && 'Offline', site.isPrivate && 'Private', site.isInternal && 'Internal'].filter(Boolean);
 }
 
 function scheme(url) {

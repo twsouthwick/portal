@@ -112,7 +112,7 @@ The client stores migration state separately from credentials.
 
 The Rust session boundary loads the complete profile on startup and manual
 Refresh, and performs the conditional preference PATCH and migration POST
-with its validated bearer token. The WebView receives only the preference,
+with its validated bearer token. The WebView receives the preference and personal sites,
 an opaque scope identifier, freshness and error state; it never receives a
 token or chooses an account, profile ETag, or server instance. Existing
 onboarding origin, credentials, manifest cache, and Browse sites preference
@@ -145,6 +145,40 @@ results; a refresh does not silently discard a same-scope unsaved draft.
 This initial work uses explicit refresh/startup fetches. Automatic cross-device
 profile invalidation through account-scoped SSE is a separate follow-up (#130);
 it must remain separate from the global managed-catalog stream.
+
+### Personal-site management (issue #95)
+
+The trusted WebView receives the validated profile's personal-site map alongside
+the existing preference, opaque scope, freshness and error state. Presentation
+composes managed entries first and personal entries second, using `managed:<id>`
+and `personal:<uuid>` identities. The encrypted manifest remains exactly the
+server-returned managed catalog. Personal sites carry a Personal badge and no
+availability selector, roles, app links or usage instructions.
+
+A Personal sites section above the catalog keeps Add site reachable even with
+no managed manifest or personal entries. A labeled inline editor supports name,
+absolute HTTP(S) URL, optional description, Bootstrap icon and comma-separated
+categories. Edit and Delete appear only on personal entries; deletion requires
+explicit confirmation. Errors retain the same-scope draft, including across
+manual refresh, while account/instance changes and sign-out discard it. Offline
+saved entries remain launchable, but mutation controls are read-only.
+
+Rust validates editable fields before submitting POST creation or a site-scoped
+merge PATCH for editing/deletion. It chooses the active bearer token and current
+strong ETag. Creation validates the server-issued UUID and normalized fields,
+then inserts that entry into the preceding profile with the returned ETag before
+updating the shared cache.
+Conflicts and missing sites refresh the profile without retrying the mutation;
+uncertain saves are never automatically replayed. All successful mutations share
+the profile snapshot and ETag with the preference UI.
+
+Both browser and embedded launch commands resolve source-qualified identities
+against the active validated profile or authorized managed manifest. Personal
+HTTP and HTTPS URLs may open externally; embedded URLs remain HTTPS-only with
+the existing credential checks, isolated webview and origin restrictions.
+Managed unavailable entries remain unlaunchable. Legacy unqualified managed
+host IDs remain accepted for existing callers, but the composed UI uses qualified
+IDs, so a managed ID cannot shadow a personal entry.
 
 ## Manual Digital Fortress URL Onboarding (issue #15)
 

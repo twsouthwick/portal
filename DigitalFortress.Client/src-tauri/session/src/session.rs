@@ -98,6 +98,7 @@ enum ProfileCall<'a> {
     Get,
     Save { etag: &'a str, value: bool },
     Migrate { etag: &'a str, id: &'a str, value: bool },
+    Site { previous: &'a ProfileSnapshot, id: Option<&'a str>, fields: Option<&'a serde_json::Value> },
 }
 
 /// Owns the signed-in account, its tokens, and its encrypted caches.
@@ -393,6 +394,7 @@ impl SessionManager {
             refreshed_at: None,
             error,
             outcome,
+            sites: serde_json::Map::new(),
         }
     }
 
@@ -411,6 +413,7 @@ impl SessionManager {
             refreshed_at: cached.map(|cached| cached.refreshed_at),
             error: error.or_else(|| active.profile_cache_error.clone()),
             outcome,
+            sites: cached.map(|cached| cached.profile.sites().clone()).unwrap_or_default(),
         }
     }
 
@@ -519,6 +522,9 @@ impl SessionManager {
                 ProfileCall::Migrate { etag, id, value } =>
                     profile::migrate(&self.http, origin, &token, etag, id, *value).await
                         .map(|(snapshot, outcome)| (snapshot, Some(outcome))),
+                ProfileCall::Site { previous, id, fields } =>
+                    profile::save_site(&self.http, origin, &token, previous, *id, *fields).await
+                        .map(|snapshot| (snapshot, None)),
             };
             if result == Err(ProfileFailure::Unauthorized) && !retried {
                 retried = true;
@@ -614,7 +620,53 @@ impl SessionManager {
         }
     }
 
-    /// @spec CLIENT-111 CLIENT-108 CLIENT-109
+    /// @spec CLIENT-113 CLIENT-114 CLIENT-108 CLIENT-109
+    pub async fn save_personal_site(
+        &self, origin: &DigitalFortressOrigin, scope: &str, id: Option<&str>, fields: Option<serde_json::Value>,
+    ) -> ProfileView {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        let Some(active) = state.active.as_ref().filter(|active| active.stored.account.origin == origin.as_str()) else {
+            return self.empty_profile_view(ProfileStatus::SignedOut, Some("Sign in before managing personal sites.".into()), Some(ProfileOutcome::Failed));
+        };
+        if !active.profile_ready || Self::current_profile_scope(active).as_deref() != Some(scope) {
+            return self.empty_profile_view(ProfileStatus::Failed, Some("The account profile changed or is not connected. Refresh before saving.".into()), Some(ProfileOutcome::Failed));
+        }
+        let fields = match fields.map(profile::editable_site).transpose() {
+            Ok(fields) if id.is_some_and(|id| !profile::valid_uuid(id)) || (id.is_none() && fields.is_none()) => {
+                return self.profile_view(active, ProfileStatus::UpToDate, Some(ProfileFailure::Validation.message()), Some(ProfileOutcome::Failed));
+            }
+            Ok(fields) => fields,
+            Err(error) => return self.profile_view(active, ProfileStatus::UpToDate, Some(error.message()), Some(ProfileOutcome::Failed)),
+        };
+        let cached = active.cached_profile.as_ref().expect("ready profile");
+        if id.is_some_and(|id| !cached.profile.sites().contains_key(id)) {
+            return self.profile_view(active, ProfileStatus::UpToDate, Some(ProfileFailure::MissingSite.message()), Some(ProfileOutcome::Conflict));
+        }
+        let previous = ProfileSnapshot { profile: cached.profile.clone(), etag: cached.etag.clone() };
+        let result = self.call_profile(&mut state, origin, ProfileCall::Site { previous: &previous, id, fields: fields.as_ref() }).await;
+        let conflict = matches!(result, Err(ProfileFailure::Conflict | ProfileFailure::MissingSite));
+        let result = if conflict { self.call_profile(&mut state, origin, ProfileCall::Get).await } else { result };
+        match result {
+            Ok((snapshot, _)) => {
+                let active = state.active.as_mut().expect("active session");
+                let same_scope = profile_scope(&active.stored.account, snapshot.profile.instance_id()) == scope;
+                if let Err(error) = self.install_profile(active, snapshot) {
+                    return self.empty_profile_view(ProfileStatus::Failed, Some(error), Some(ProfileOutcome::Failed));
+                }
+                if !same_scope {
+                    return self.profile_view(active, ProfileStatus::UpToDate,
+                        Some("The instance changed; the previous draft was not transferred.".into()), Some(ProfileOutcome::Failed));
+                }
+                self.profile_view(active, ProfileStatus::UpToDate,
+                    conflict.then(|| "The profile changed in another session. Review your draft and explicitly retry.".into()),
+                    Some(if conflict { ProfileOutcome::Conflict } else { ProfileOutcome::Saved }))
+            }
+            Err(error) => self.profile_failure(state.active.as_mut().expect("active session"), error, Some(ProfileOutcome::Failed)),
+        }
+    }
+
+        /// @spec CLIENT-111 CLIENT-108 CLIENT-109
     pub async fn migrate_hide_offline_apps(
         &self, origin: &DigitalFortressOrigin, scope: &str, id: &str, value: bool,
     ) -> ProfileView {
@@ -923,8 +975,8 @@ impl SessionManager {
         Ok(view)
     }
 
-    /// Resolves an HTTPS site from the current account's authorized manifest.
-    /// @spec CLIENT-050 CLIENT-076
+    /// Resolves an HTTPS site from the active manifest or account-private profile.
+    /// @spec CLIENT-050 CLIENT-076 CLIENT-113
     pub async fn embedded_site(&self, origin: &DigitalFortressOrigin, site_id: &str) -> Option<EmbeddedSite> {
         let mut state = self.state.lock().await;
         self.load(&mut state);
@@ -932,12 +984,8 @@ impl SessionManager {
         if active.stored.account.origin != origin.as_str() {
             return None;
         }
-        let manifest = self.read(active)?;
-        let site = manifest.manifest.sites.iter().find(|site| site.id == site_id)?;
-        if !site.is_available {
-            return None;
-        }
-        let site_url_string = site.url.as_deref()?.trim();
+        let (site_name, site_url_string) = self.site_destination(active, site_id)?;
+        let site_url_string = site_url_string.trim();
         if !site_url_string.get(..8).is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://")) {
             return None;
         }
@@ -957,10 +1005,23 @@ impl SessionManager {
             return None;
         }
         Some(EmbeddedSite {
-            site_name: site.name.clone(),
+            site_name,
             site_url,
             issuer_origin: issuer.origin().ascii_serialization(),
         })
+    }
+
+    /// @spec CLIENT-112 CLIENT-113
+    fn site_destination(&self, active: &Active, id: &str) -> Option<(String, String)> {
+        if let Some(id) = id.strip_prefix("personal:") {
+            let cached = active.cached_profile.as_ref()?;
+            let site = cached.profile.sites().get(id)?;
+            return Some((site["name"].as_str()?.to_owned(), site["url"].as_str()?.to_owned()));
+        }
+        let id = id.strip_prefix("managed:").unwrap_or(id);
+        let manifest = self.read(active)?;
+        let site = manifest.manifest.sites.iter().find(|site| site.id == id && site.is_available)?;
+        Some((site.name.clone(), site.url.clone()?))
     }
 
     /// Resolves an app only from an available site in the active authorized manifest.
@@ -980,6 +1041,8 @@ impl SessionManager {
         if active.stored.account.origin != origin.as_str() {
             return None;
         }
+        if site_id.starts_with("personal:") { return None; }
+        let site_id = site_id.strip_prefix("managed:").unwrap_or(site_id);
         let manifest = self.read(active)?;
         let site = manifest.manifest.sites.iter().find(|site| site.id == site_id && site.is_available)?;
         site.apps.iter().find(|app| {
@@ -990,8 +1053,8 @@ impl SessionManager {
         }).cloned()
     }
 
-    /// Resolves an available HTTP site from the active authorized manifest.
-    /// @spec CLIENT-091
+    /// Resolves a managed HTTP site or a personal HTTP(S) site without trusting a UI URL.
+    /// @spec CLIENT-091 CLIENT-113
     pub async fn http_site_url(&self, origin: &DigitalFortressOrigin, site_id: &str) -> Option<Url> {
         let mut state = self.state.lock().await;
         self.load(&mut state);
@@ -999,14 +1062,9 @@ impl SessionManager {
         if active.stored.account.origin != origin.as_str() {
             return None;
         }
-        let manifest = self.read(active)?;
-        let site = manifest
-            .manifest
-            .sites
-            .iter()
-            .find(|site| site.id == site_id && site.is_available)?;
-        let url = Url::parse(site.url.as_deref()?.trim()).ok()?;
-        (url.scheme() == "http"
+        let (_, destination) = self.site_destination(active, site_id)?;
+        let url = Url::parse(destination.trim()).ok()?;
+        ((url.scheme() == "http" || (site_id.starts_with("personal:") && url.scheme() == "https"))
             && url.host().is_some()
             && url.username().is_empty()
             && url.password().is_none())
@@ -1138,7 +1196,7 @@ mod tests {
                 let mut script = change_script.lock().unwrap();
                 if script.is_empty() { (404, vec![], String::new()) } else { script.remove(0) }
             }
-            "/api/profile" | "/api/profile/migrations/hide-offline-apps" => {
+            "/api/profile" | "/api/profile/sites" | "/api/profile/migrations/hide-offline-apps" => {
                 let mut script = profile_script.lock().unwrap();
                 if script.is_empty() { (503, vec![], String::new()) } else { script.remove(0) }
             }
@@ -1176,6 +1234,139 @@ mod tests {
 
     fn profile_response(status: u16, etag: &str, body: serde_json::Value) -> crate::test_server::Response {
         (status, vec![("ETag".into(), etag.into()), ("Content-Type".into(), "application/json".into())], body.to_string())
+    }
+
+    // @spec CLIENT-110 CLIENT-111 CLIENT-112 CLIENT-113 CLIENT-100
+    #[tokio::test]
+    async fn personal_sites_crud_and_launch_survive_managed_unavailability() {
+        let id = "123e4567-e89b-42d3-a456-426614174000";
+        let fields = serde_json::json!({"name":"Mine","url":"https://same.test","categories":["Tools"]});
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        let mut created = fields.clone();
+        created["id"] = id.into();
+        let mut populated = profile_json("instance-a", Some(true));
+        populated["sites"][id] = fields.clone();
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"p0\"", profile_json("instance-a", Some(true))),
+            profile_response(201, "\"p1\"", created),
+            (412, vec![], String::new()),
+            profile_response(200, "\"p2\"", populated.clone()),
+            profile_response(200, "\"p3\"", profile_json("instance-a", Some(true))),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(MemoryCredentialStore::default());
+        let session = manager(dir.path(), store.clone());
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+        let initial = session.refresh_profile(&origin).await;
+        let scope = initial.scope.unwrap();
+        let saved = session.save_personal_site(&origin, &scope, None, Some(fields.clone())).await;
+        assert_eq!(saved.outcome, Some(ProfileOutcome::Saved));
+        assert_eq!(saved.sites[id], fields);
+        assert!(saved.hide_offline_apps);
+        let key = format!("personal:{id}");
+        assert_eq!(session.embedded_site(&origin, &key).await.unwrap().site_name, "Mine");
+        assert_eq!(session.http_site_url(&origin, &key).await.unwrap().scheme(), "https");
+        fortress.script.lock().unwrap().push((503, None));
+        assert_eq!(session.refresh(&origin).await.status, SessionStatus::Unavailable);
+        assert!(session.embedded_site(&origin, &key).await.is_some());
+        assert!(session.embedded_site(&origin, "managed:media").await.is_none());
+        let restored = manager(dir.path(), store).profile_startup(&origin).await;
+        assert_eq!(restored.sites, saved.sites);
+        assert!(!restored.can_write);
+        let conflict = session.save_personal_site(&origin, &scope, Some(id), Some(fields)).await;
+        assert_eq!(conflict.outcome, Some(ProfileOutcome::Conflict));
+        assert!(conflict.can_write);
+        let deleted = session.save_personal_site(&origin, &scope, Some(id), None).await;
+        assert_eq!(deleted.outcome, Some(ProfileOutcome::Saved));
+        assert!(deleted.sites.is_empty());
+        let requests = fortress.profile_requests();
+        assert_eq!(requests[1].path, "/api/profile/sites");
+        assert_eq!(requests[1].method, "POST");
+        assert_eq!(requests[1].header("if-match"), Some("\"p0\""));
+        assert_eq!(requests[1].header("authorization"), Some("Bearer access-1"));
+        assert_eq!(requests[4].header("if-match"), Some("\"p2\""));
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&requests[4].body).unwrap(), serde_json::json!({"sites":{id:null}}));
+        session.sign_out().await.unwrap();
+        assert!(session.embedded_site(&origin, &key).await.is_none());
+    }
+
+    // @spec CLIENT-110 CLIENT-111 CLIENT-112 CLIENT-113
+    #[tokio::test]
+    async fn personal_edits_are_conditional_validated_and_source_isolated() {
+        let id = "123e4567-e89b-42d3-a456-426614174000";
+        let other_id = "123e4567-e89b-42d3-a456-426614174001";
+        let fields = serde_json::json!({"name":"Mine","url":"https://same.test","description":"Old","icon":"bi bi-globe","categories":["Old"]});
+        let mut initial = profile_json("instance-a", Some(false));
+        initial["sites"] = serde_json::json!({id:fields, other_id:{"name":"Other","url":"https://same.test"}});
+        let mut edited = initial.clone();
+        edited["sites"][id] = serde_json::json!({"name":"Edited","url":"http://plain.test"});
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        *fortress.manifest.lock().unwrap() = serde_json::json!({
+            "schemaVersion":1,"name":"Home","description":"","sites":[
+                {"id":id,"name":"Managed","url":"https://managed.test","description":"","icon":"bi bi-globe","categories":[],"usageInstructions":"","apps":[]},
+                {"id":format!("personal:{id}"),"name":"Prefix collision","url":"https://collision.test","description":"","icon":"bi bi-globe","categories":[],"usageInstructions":"","apps":[]}
+            ]
+        }).to_string();
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"p0\"", initial.clone()),
+            profile_response(200, "\"p1\"", edited.clone()),
+            (404, vec![], String::new()),
+            profile_response(200, "\"p2\"", edited),
+            (503, vec![], String::new()),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let session = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+        let loaded = session.refresh_profile(&origin).await;
+        let scope = loaded.scope.unwrap();
+        assert_eq!(loaded.sites.len(), 2);
+        assert_eq!(session.embedded_site(&origin, &format!("managed:{id}")).await.unwrap().site_name, "Managed");
+        assert_eq!(session.embedded_site(&origin, &format!("managed:personal:{id}")).await.unwrap().site_name, "Prefix collision");
+        assert_eq!(session.embedded_site(&origin, &format!("personal:{id}")).await.unwrap().site_name, "Mine");
+        for invalid in [
+            serde_json::json!({"name":" ","url":"https://same.test"}),
+            serde_json::json!({"name":"Bad","url":"https://user:password@same.test"}),
+            serde_json::json!({"name":"Bad","url":"javascript:alert(1)"}),
+            serde_json::json!({"name":"Bad","url":"https://same.test","roles":["admin"]}),
+        ] {
+            let rejected = session.save_personal_site(&origin, &scope, Some(id), Some(invalid)).await;
+            assert_eq!(rejected.outcome, Some(ProfileOutcome::Failed));
+            assert_eq!(rejected.sites[id], initial["sites"][id]);
+        }
+        assert_eq!(fortress.profile_requests().len(), 1);
+        let saved = session.save_personal_site(&origin, &scope, Some(id), Some(serde_json::json!({
+            "name":" Edited ","url":" http://plain.test "
+        }))).await;
+        assert_eq!(saved.outcome, Some(ProfileOutcome::Saved));
+        assert_eq!(saved.sites[id]["name"], "Edited");
+        assert!(session.embedded_site(&origin, &format!("personal:{id}")).await.is_none());
+        assert_eq!(session.http_site_url(&origin, &format!("personal:{id}")).await.unwrap().scheme(), "http");
+        let requests = fortress.profile_requests();
+        assert_eq!(requests[1].method, "PATCH");
+        assert_eq!(requests[1].header("if-match"), Some("\"p0\""));
+        assert_eq!(requests[1].header("content-type"), Some("application/merge-patch+json"));
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&requests[1].body).unwrap(), serde_json::json!({
+            "sites":{id:{"name":"Edited","url":"http://plain.test","description":null,"icon":null,"categories":null}}
+        }));
+        let conflict = session.save_personal_site(&origin, &scope, Some(id), None).await;
+        assert_eq!(conflict.outcome, Some(ProfileOutcome::Conflict));
+        assert_eq!(fortress.profile_requests().len(), 4);
+        let failed = session.save_personal_site(&origin, &scope, Some(id), None).await;
+        assert_eq!(failed.status, ProfileStatus::Stale);
+        assert!(!failed.can_write);
+        assert_eq!(failed.sites, conflict.sites);
+        session.save_personal_site(&origin, &scope, Some(id), None).await;
+        assert_eq!(fortress.profile_requests().len(), 5);
+        idp.behavior.lock().unwrap().subject_override = Some("another-account".into());
+        sign_in(&session, &origin).await;
+        assert!(session.embedded_site(&origin, &format!("personal:{other_id}")).await.is_none());
+        assert!(session.profile_startup(&origin).await.sites.is_empty());
+        session.save_personal_site(&origin, &scope, None, Some(fields)).await;
+        assert_eq!(fortress.profile_requests().len(), 5);
     }
 
     fn manager(dir: &std::path::Path, store: Arc<dyn CredentialStore>) -> SessionManager {
@@ -1292,7 +1483,10 @@ mod tests {
 
         let idp = mock_idp().await;
         let fortress = digital_fortress(&idp, vec![]).await;
-        fortress.profiles.lock().unwrap().push(profile_response(200, "\"p0\"", profile_json("instance-a", Some(true))));
+        let mut profile = profile_json("instance-a", Some(true));
+        let id = "123e4567-e89b-42d3-a456-426614174000";
+        profile["sites"][id] = serde_json::json!({"name":"Personal cache","url":"https://personal.test"});
+        fortress.profiles.lock().unwrap().push(profile_response(200, "\"p0\"", profile));
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(MemoryCredentialStore::default());
         let session = manager(dir.path(), store.clone());
@@ -1304,6 +1498,7 @@ mod tests {
         let path = crate::cache::profile_cache_path(dir.path(), &stored.account, "instance-a");
         let ciphertext = std::fs::read(&path).unwrap();
         assert!(!String::from_utf8_lossy(&ciphertext).contains("hideOfflineApps"));
+        assert!(!String::from_utf8_lossy(&ciphertext).contains("Personal cache"));
         assert!(!crate::cache::profile_cache_path(dir.path(), &stored.account, "instance-b").exists());
 
         let manifest_path = crate::cache::cache_path(dir.path(), &stored.account);
@@ -1317,6 +1512,9 @@ mod tests {
         assert_eq!(cached.status, ProfileStatus::Stale);
         assert!(!cached.can_write);
         assert!(cached.hide_offline_apps);
+        assert_eq!(cached.sites, loaded.sites);
+        assert!(restarted.embedded_site(&origin, &format!("personal:{id}")).await.is_some());
+        assert!(restarted.startup(&origin).await.manifest.is_none());
     }
 
     // @spec CLIENT-100 CLIENT-110 CLIENT-108

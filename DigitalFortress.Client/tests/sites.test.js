@@ -2,13 +2,28 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { allSites, appsFor, badges, categoryTone, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from '../src/sites.js';
+import { allSites, appsFor, categoriesForSave, badges, categoryTone, composeSites, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from '../src/sites.js';
 
 const settle = () => new Promise(resolve => setTimeout(resolve));
 const site = (id, categories = [], extra = {}) => ({ id, name: id, categories, apps: [], ...extra });
 const profileView = (value = false, extra = {}) => ({
   scope: 'account-instance-scope', status: 'upToDate', hideOfflineApps: value,
   isSet: true, canWrite: true, error: null, outcome: null, ...extra,
+});
+
+// @spec CLIENT-112 CLIENT-115
+it('composes source-qualified personal entries without mutating or granting managed capabilities', () => {
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  const managed = [site(id, ['Tools'], { url: 'https://same.test', isAvailable: false })];
+  const personal = { [id]: { name: 'Mine', url: 'https://same.test', categories: ['Tools', 'tools'] } };
+  const composed = composeSites(managed, personal);
+  assert.deepEqual(composed.map(entry => entry.id), [`managed:${id}`, `personal:${id}`]);
+  assert.equal(managed[0].id, id);
+  assert.equal(composed[1].isAvailable, true);
+  assert.deepEqual(composed[1].apps, []);
+  assert.deepEqual(badges(composed[1]), ['Personal']);
+  assert.deepEqual(groupSites(composed).map(group => [group.category, group.sites.length]), [['Tools', 2], ['tools', 1]]);
+  assert.equal(composeSites([], personal).length, 1);
 });
 
 // Most tests exercise category navigation with small catalogs, so they default to a saved Categories choice;
@@ -71,6 +86,9 @@ async function catalogPage(manifest, {
     'digital-fortress-url-form', 'digital-fortress-url', 'digital-fortress-connect', 'app-version', 'website-version',
     'browse-sites-automatic', 'browse-sites-categories', 'browse-sites-all', 'browse-sites-status',
     'connectivity-banner', 'connectivity-banner-text', 'connectivity-banner-action',
+    'personal-sites', 'personal-add', 'personal-status', 'personal-editor', 'personal-title',
+    'personal-name', 'personal-url', 'personal-description', 'personal-icon', 'personal-categories',
+    'personal-save', 'personal-cancel', 'personal-delete', 'personal-confirm-delete',
   ];
   const elements = Object.fromEntries(ids.map(id => [id, element()]));
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
@@ -162,7 +180,7 @@ async function catalogPage(manifest, {
     addEventListener(name, handler) { listeners[`document:${name}`] = handler; },
   };
   runInNewContext(script, {
-    allSites, appsFor, badges, categoryTone, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories,
+    allSites, appsFor, categoriesForSave, badges, categoryTone, composeSites, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories,
     marked: { parse: markdown => markdown },
     DOMPurify: { sanitize: html => html },
     URL,
@@ -199,6 +217,191 @@ async function catalogPage(manifest, {
     },
   };
 }
+
+// @spec CLIENT-113 CLIENT-114 CLIENT-115 CLIENT-116
+it('keeps personal add reachable with no catalog and preserves a failed draft through refresh', async () => {
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  const fields = { name: 'My site', url: 'https://personal.test', categories: ['Tools'] };
+  let sites = {};
+  const loaded = () => profileView(false, { sites });
+  const page = await catalogPage(null, { browse: 'all', commands: {
+    profile_startup: loaded, refresh_profile: loaded,
+    save_personal_site: args => {
+      if (!sites[id]) return profileView(false, { sites, error: 'Conflict. Review and retry.', outcome: 'conflict' });
+      sites = {};
+      return profileView(false, { sites, outcome: 'saved' });
+    },
+  } });
+  const { elements } = page;
+  assert.equal(elements['personal-add'].hidden, false);
+  assert.equal(elements['personal-add'].disabled, false);
+  await elements['personal-add'].click();
+  elements['personal-name'].value = fields.name;
+  elements['personal-url'].value = fields.url;
+  elements['personal-categories'].value = 'Tools';
+  await elements['personal-save'].click();
+  assert.equal(elements['personal-editor'].hidden, false);
+  assert.match(elements['personal-status'].textContent, /Unsaved/);
+  assert.equal(elements['personal-name'].value, fields.name);
+  sites = { [id]: fields };
+  await elements['refresh-button'].click();
+  assert.equal(elements['personal-name'].value, fields.name);
+  assert.equal(elements['personal-editor'].hidden, false);
+  await elements['personal-cancel'].click();
+  assert.match(elements['site-groups'].textContent, /My site/);
+  const details = elements['site-groups'].querySelectorAll('.site-details-action')[0];
+  await details.click();
+  await elements['site-details'].querySelectorAll('.details-open')[0].click();
+  assert.equal(page.calls.at(-1).command, 'open_site_in_browser');
+  assert.equal(page.calls.at(-1).args.siteId, `personal:${id}`);
+  await elements['site-details'].querySelectorAll('.personal-delete-action')[0].click();
+  assert.equal(page.calls.filter(call => call.command === 'save_personal_site').length, 1);
+  await elements['personal-confirm-delete'].click();
+  assert.equal(elements['personal-delete'].hidden, true);
+  assert.equal(page.calls.at(-1).args.id, id);
+  assert.equal(page.calls.at(-1).args.fields, null);
+});
+
+// @spec CLIENT-110 CLIENT-114 CLIENT-115
+it('shows personal-only stale data read-only and discards a draft on account change', async () => {
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  const sites = { [id]: { name: 'Cached', url: 'http://personal.test' } };
+  let profile = profileView(false, { sites });
+  const page = await catalogPage(null, { browse: 'all', commands: {
+    profile_startup: () => profile, refresh_profile: () => profile,
+    session_startup: () => ({ status: 'offline', manifest: null }),
+  } });
+  await page.elements['personal-add'].click();
+  page.elements['personal-name'].value = 'Unsaved';
+  profile = profileView(false, { sites, status: 'stale', canWrite: false });
+  await page.elements['refresh-button'].click();
+  assert.equal(page.elements['personal-save'].disabled, true);
+  assert.equal(page.elements['personal-name'].value, 'Unsaved');
+  assert.match(page.elements['site-groups'].textContent, /Cached/);
+  profile = profileView(false, { scope: 'different-account', sites: {} });
+  await page.elements['refresh-button'].click();
+  assert.equal(page.elements['personal-editor'].hidden, true);
+  assert.equal(page.elements['personal-name'].value, '');
+  assert.doesNotMatch(page.elements['site-groups'].textContent, /Cached/);
+});
+
+// @spec CLIENT-113 CLIENT-114 CLIENT-115
+it('shares successful personal-site saves and edits with the profile and keeps them during catalog failure', async () => {
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  let sites = {};
+  const loaded = () => profileView(true, { sites });
+  const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
+    profile_startup: loaded, refresh_profile: loaded,
+    save_personal_site: args => {
+      sites = { [args.id ?? id]: args.fields };
+      return profileView(true, { sites, outcome: 'saved' });
+    },
+  } });
+  const { elements } = page;
+  await elements['personal-add'].click();
+  elements['personal-name'].value = 'Saved personal';
+  elements['personal-url'].value = 'https://personal.test';
+  elements['personal-description'].value = '<script>inert text</script>';
+  elements['personal-icon'].value = 'bi bi-house';
+  elements['personal-categories'].value = 'Tools, Family';
+  await elements['personal-save'].click();
+  assert.equal(elements['personal-editor'].hidden, true);
+  assert.equal(elements['hide-offline-apps'].checked, true);
+  assert.match(elements['site-groups'].textContent, /Saved personal/);
+  assert.equal(page.calls.at(-1).args.fields.icon, 'bi bi-house');
+  assert.deepEqual([...page.calls.at(-1).args.fields.categories], ['Tools', 'Family']);
+  await page.emit('session-view', { revision: 1000, status: 'unavailable', manifest: null });
+  assert.doesNotMatch(elements['site-groups'].textContent, /managed/);
+  assert.match(elements['site-groups'].textContent, /Saved personal/);
+  await elements['site-groups'].querySelectorAll('.site-details-action')[0].click();
+  await elements['site-details'].querySelectorAll('.personal-edit-action')[0].click();
+  assert.equal(elements['personal-name'].value, 'Saved personal');
+  assert.equal(elements['personal-categories'].value, 'Tools, Family');
+  elements['personal-name'].value = 'Edited personal';
+  elements['personal-description'].value = '';
+  await elements['personal-save'].click();
+  assert.equal(page.calls.at(-1).args.id, id);
+  assert.equal(Object.hasOwn(page.calls.at(-1).args.fields, 'description'), false);
+  assert.match(elements['site-groups'].textContent, /Edited personal/);
+});
+
+// @spec CLIENT-108 CLIENT-114
+it('rejects a late personal-site save after sign-out without restoring the old account', async () => {
+  let finishSave;
+  const page = await catalogPage(null, { commands: {
+    save_personal_site: () => new Promise(resolve => { finishSave = resolve; }),
+  } });
+  await page.elements['personal-add'].click();
+  page.elements['personal-name'].value = 'Old account';
+  page.elements['personal-url'].value = 'https://old.test';
+  const saving = page.elements['personal-save'].click();
+  await page.elements['signout-button'].click();
+  finishSave(profileView(false, { outcome: 'saved', sites: {
+    '123e4567-e89b-42d3-a456-426614174000': { name: 'Old account', url: 'https://old.test' },
+  } }));
+  await saving;
+  assert.equal(page.elements['signin-panel'].hidden, false);
+  assert.equal(page.elements['personal-editor'].hidden, true);
+  assert.equal(page.elements['personal-name'].value, '');
+  assert.equal(page.elements['sites-panel'].hidden, true);
+});
+
+// @spec CLIENT-109 CLIENT-114
+it('offers sign-in for profile authentication failures and keeps same-account input after reauthentication', async () => {
+  let profile = profileView(false);
+  const page = await catalogPage({ sites: [] }, { commands: {
+    profile_startup: () => profile, refresh_profile: () => profile,
+    sign_in: () => ({ status: 'upToDate', manifest: { sites: [] } }),
+  } });
+  await page.elements['personal-add'].click();
+  page.elements['personal-name'].value = 'Keep this draft';
+  profile = profileView(false, { status: 'signInRequired', canWrite: false, error: 'Sign in again.' });
+  await page.elements['refresh-button'].click();
+  assert.equal(page.elements['header-signin'].hidden, false);
+  profile = profileView(false);
+  await page.elements['header-signin'].click();
+  assert.equal(page.elements['personal-editor'].hidden, false);
+  assert.equal(page.elements['personal-name'].value, 'Keep this draft');
+});
+
+// @spec CLIENT-114
+it('discards a draft after reauthentication when the account cannot be confirmed', async () => {
+  let profile = profileView(false);
+  const page = await catalogPage({ sites: [] }, { commands: {
+    profile_startup: () => profile, refresh_profile: () => profile,
+    sign_in: () => ({ status: 'upToDate', manifest: { sites: [] } }),
+  } });
+  await page.elements['personal-add'].click();
+  page.elements['personal-name'].value = 'Previous account';
+  profile = profileView(false, { scope: null, status: 'failed', canWrite: false, error: 'HTTP 503' });
+  await page.elements['header-signin'].click();
+  assert.equal(page.elements['personal-editor'].hidden, true);
+  assert.equal(page.elements['personal-name'].value, '');
+});
+
+// @spec CLIENT-113 CLIENT-114
+it('keeps a failed draft until the user cancels and preserves comma-containing categories', async () => {
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  const sites = { [id]: { name: 'Lunch', url: 'https://lunch.test', categories: ['Food, Drinks'] } };
+  let outcome = 'conflict';
+  const page = await catalogPage(null, { browse: 'all', commands: {
+    profile_startup: () => profileView(false, { sites }), refresh_profile: () => profileView(false, { sites }),
+    save_personal_site: () => profileView(false, { sites, outcome }),
+  } });
+  const { elements } = page;
+  await elements['site-groups'].querySelectorAll('.site-details-action')[0].click();
+  await elements['site-details'].querySelectorAll('.personal-edit-action')[0].click();
+  elements['personal-name'].value = 'Dinner';
+  await elements['personal-save'].click();
+  assert.equal(page.calls.at(-1).args.fields.categories[0], 'Food, Drinks');
+  assert.equal(elements['personal-add'].disabled, true);
+  await elements['site-groups'].querySelectorAll('.site-details-action')[0].click();
+  assert.equal(elements['site-details'].querySelectorAll('.personal-edit-action')[0].disabled, true);
+  assert.equal(elements['site-details'].querySelectorAll('.personal-delete-action')[0].disabled, true);
+  assert.equal(elements['personal-name'].value, 'Dinner');
+  await elements['personal-cancel'].click();
+  assert.equal(elements['personal-add'].disabled, false);
+});
 
 // @spec CLIENT-030 CLIENT-040 CLIENT-074 CLIENT-077 CLIENT-085 CLIENT-086 CLIENT-094
 it('keeps the name, Sign in, and Settings gear in the header and the other controls in Settings', async () => {
@@ -922,7 +1125,7 @@ it('offers Open in app only for HTTPS sites and sends the site ID to the host', 
   ] });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  groups.querySelectorAll('.site-details-action').find(card => card.dataset.siteId === 'media').click();
+  groups.querySelectorAll('.site-details-action').find(card => card.dataset.siteId === 'managed:media').click();
 
   const details = page.elements['site-details'];
   const embeddedAction = details.querySelectorAll('.details-open-in-app')[0];
@@ -930,12 +1133,12 @@ it('offers Open in app only for HTTPS sites and sends the site ID to the host', 
   assert.ok(details.querySelectorAll('.details-open').length);
   await embeddedAction.click();
   const args = page.calls.find(call => call.command === 'open_site_in_app')?.args;
-  assert.equal(args?.siteId, 'media');
+  assert.equal(args?.siteId, 'managed:media');
   assert.equal(Object.keys(args ?? {}).join(','), 'siteId');
 
   for (const siteId of ['legacy', 'malformed', 'credentialed']) {
     page.nodes.find(node => node.attributes.id === 'details-back').click();
-    groups.querySelectorAll('.site-details-action').find(card => card.dataset.siteId === siteId).click();
+    groups.querySelectorAll('.site-details-action').find(card => card.dataset.siteId === `managed:${siteId}`).click();
     assert.equal(page.elements['site-details'].querySelectorAll('.details-open-in-app').length, 0);
   }
 });
@@ -976,19 +1179,19 @@ it('hides internal sites and category counts off network, then updates on networ
   assert.deepEqual(groups.querySelectorAll('.category-card').map(card => card.dataset.category), ['shared']);
   assert.match(groups.querySelectorAll('.category-card')[0].textContent, /2 sites/);
   groups.querySelectorAll('.category-card')[0].click();
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['public', 'private']);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['managed:public', 'managed:private']);
 
   assert.equal([...page.timers.values()][0].delay, 10_000);
   page.setHomeNetwork(true);
   await page.tickNetwork();
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['public', 'private', 'internal']);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['managed:public', 'managed:private', 'managed:internal']);
   groups.querySelectorAll('.site-details-action')[2].click();
   assert.equal(page.elements['site-details'].hidden, false);
 
   page.setHomeNetwork(false);
   await page.focus();
   assert.equal(page.elements['site-details'].hidden, true);
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['public', 'private']);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['managed:public', 'managed:private']);
   await page.elements['signout-button'].click();
   assert.equal(page.timers.size, 0);
 });
@@ -1179,7 +1382,7 @@ it('runs category navigation with Windows line endings in the client script', as
   const page = await catalogPage({ name: 'Digital Fortress', sites: [site('photos', ['media'])] }, { windowsLineEndings: true });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  assert.equal(groups.querySelectorAll('.site-card')[0].dataset.siteId, 'photos');
+  assert.equal(groups.querySelectorAll('.site-card')[0].dataset.siteId, 'managed:photos');
 });
 
 // @spec CLIENT-041 CLIENT-048
@@ -1193,14 +1396,14 @@ it('starts with categories and drills into one list, returning with keyboard foc
   assert.match(categories[0].textContent, /2 sites/);
   assert.equal(groups.querySelectorAll('.site-card').length, 0);
   categories[1].click();
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['photos']);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['managed:photos']);
   assert.equal(page.activeElement.attributes.id, 'categories-back');
   groups.querySelectorAll('.site-details-action')[0].click();
   assert.equal(groups.hidden, true);
   assert.equal(page.activeElement.attributes.id, 'details-back');
   page.nodes.find(node => node.attributes.id === 'details-back').click();
   assert.equal(groups.hidden, false);
-  assert.equal(page.activeElement.dataset.siteId, 'photos');
+  assert.equal(page.activeElement.dataset.siteId, 'managed:photos');
   groups.querySelectorAll('.back-button')[0].click();
   assert.equal(groups.querySelectorAll('.site-card').length, 0);
   assert.equal(page.activeElement.dataset.category, 'family');
@@ -1217,7 +1420,7 @@ it('refresh preserves valid selections and returns to a valid parent when member
   page.setManifest({ name: 'Digital Fortress', sites: [site('photos', ['family']), site('films', ['media'])] });
   await page.elements['refresh-button'].click();
   assert.equal(page.elements['site-details'].hidden, true);
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['films']);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['managed:films']);
   page.setManifest({ name: 'Digital Fortress', sites: [site('photos', ['family'])] });
   await page.elements['refresh-button'].click();
   assert.equal(groups.querySelectorAll('.site-card').length, 0);
@@ -1237,7 +1440,7 @@ it('platform back walks details, category list, and categories before leaving th
   assert.equal(await page.platformBack(), true);
   assert.equal(page.elements['site-details'].hidden, true);
   assert.equal(groups.hidden, false);
-  assert.equal(page.activeElement.dataset.siteId, 'films');
+  assert.equal(page.activeElement.dataset.siteId, 'managed:films');
   assert.equal(await page.platformBack(), true);
   assert.equal(groups.querySelectorAll('.site-card').length, 0);
   assert.equal(page.activeElement.dataset.category, 'family');
@@ -1321,7 +1524,7 @@ it('shows small visible catalogs as one Sites list and larger ones as categories
   assert.equal(groups.querySelectorAll('.category-card').length, 0);
   assert.match(groups.textContent, /^Sites/);
   assert.deepEqual(groups.querySelectorAll('.site-card').map(card => [card.dataset.siteId, card.dataset.tone]),
-    [['films', '1'], ['photos', '1'], ['wiki', '3']]);
+    [['managed:films', '1'], ['managed:photos', '1'], ['managed:wiki', '3']]);
 
   page.setManifest({ sites: many(9) });
   await elements['refresh-button'].click();
@@ -1355,7 +1558,7 @@ it('remembers the Browse sites choice and reports invalid or unavailable storage
 
   await page.elements['browse-sites-all'].change(true);
   assert.equal(page.storage.get('browseSites'), 'all');
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['films', 'photos']);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['managed:films', 'managed:photos']);
 
   const invalid = await catalogPage(manifest, { storage: new Map([['browseSites', 'Frequency']]) });
   assert.equal(invalid.elements['browse-sites-automatic'].checked, true);
@@ -1385,14 +1588,14 @@ it('keeps open details across layout changes and returns to the all-sites list w
   assert.match(elements['site-details'].textContent, /films/);
   assert.equal(await page.platformBack(), true);
   assert.equal(elements['site-details'].hidden, true);
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['films', 'photos']);
-  assert.equal(page.activeElement.dataset.siteId, 'films');
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['managed:films', 'managed:photos']);
+  assert.equal(page.activeElement.dataset.siteId, 'managed:films');
   assert.equal(await page.platformBack(), false, 'the discarded category step is not revisited');
 
   groups.querySelectorAll('.site-details-action')[1].click();
   elements['site-details'].querySelectorAll('.back-button')[0].click();
   assert.equal(elements['site-details'].hidden, true);
-  assert.equal(page.activeElement.dataset.siteId, 'photos');
+  assert.equal(page.activeElement.dataset.siteId, 'managed:photos');
   assert.equal(await page.platformBack(), false);
 
   groups.querySelectorAll('.site-details-action')[0].click();
@@ -1447,7 +1650,7 @@ it('keeps details and focuses the Back control when Automatic switches to all si
   assert.equal(page.activeElement.attributes.id, 'details-back');
   assert.equal(groups.querySelectorAll('.category-card').length, 0);
   assert.equal(await page.platformBack(), true);
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), sites.slice(0, 8).map(item => item.id));
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), sites.slice(0, 8).map(item => `managed:${item.id}`));
 });
 
 // @spec CLIENT-094
@@ -1530,24 +1733,24 @@ it('launches registered apps and routes sites without matching apps by URL schem
   ] });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  const card = siteId => groups.querySelectorAll('.site-card').find(item => item.dataset.siteId === siteId);
-  const details = siteId => groups.querySelectorAll('.site-details-action').find(item => item.dataset.siteId === siteId);
+  const card = siteId => groups.querySelectorAll('.site-card').find(item => item.dataset.siteId === `managed:${siteId}`);
+  const details = siteId => groups.querySelectorAll('.site-details-action').find(item => item.dataset.siteId === `managed:${siteId}`);
 
   await card('single').click();
   const args = page.calls.find(call => call.command === 'launch_site_app').args;
   assert.deepEqual(Object.keys(args), ['siteId', 'appName', 'store', 'scheme', 'storeId']);
   assert.deepEqual({ ...args }, {
-    siteId: 'single', appName: 'Player', store: 'Google', scheme: 'player://open',
+    siteId: 'managed:single', appName: 'Player', store: 'Google', scheme: 'player://open',
     storeId: 'https://store.example/player',
   });
   assert.equal(page.elements['site-details'].hidden, true);
 
   await card('secure-web').click();
   assert.equal(page.calls.at(-1).command, 'open_site_in_app');
-  assert.deepEqual({ ...page.calls.at(-1).args }, { siteId: 'secure-web' });
+  assert.deepEqual({ ...page.calls.at(-1).args }, { siteId: 'managed:secure-web' });
   await card('plain-web').click();
   assert.equal(page.calls.at(-1).command, 'open_site_in_browser');
-  assert.deepEqual({ ...page.calls.at(-1).args }, { siteId: 'plain-web' });
+  assert.deepEqual({ ...page.calls.at(-1).args }, { siteId: 'managed:plain-web' });
   await card('invalid-web').click();
   assert.match(page.elements['digital-fortress-banner-text'].textContent, /no available launch destination/i);
 
@@ -1572,7 +1775,7 @@ it('provides an accessible app chooser with enabled-choice focus and launch focu
   ] });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  const card = siteId => groups.querySelectorAll('.site-card').find(item => item.dataset.siteId === siteId);
+  const card = siteId => groups.querySelectorAll('.site-card').find(item => item.dataset.siteId === `managed:${siteId}`);
   const chooser = page.elements['app-chooser'];
 
   await card('multiple').click();
@@ -1602,7 +1805,7 @@ it('provides an accessible app chooser with enabled-choice focus and launch focu
   await chooser.querySelectorAll('.app-choice')[1].click();
   assert.equal(chooser.hidden, true);
   assert.deepEqual({ ...page.calls.find(call => call.command === 'launch_site_app').args }, {
-    siteId: 'multiple', appName: 'Reader', store: 'google', scheme: 'reader://open',
+    siteId: 'managed:multiple', appName: 'Reader', store: 'google', scheme: 'reader://open',
     storeId: 'https://store.example/reader',
   });
   assert.equal(page.activeElement, card('multiple'));
@@ -1624,18 +1827,18 @@ it('keeps offline details available, blocks launch, and reports host launch fail
   });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  const offlineCard = groups.querySelectorAll('.site-card').find(card => card.dataset.siteId === 'offline');
+  const offlineCard = groups.querySelectorAll('.site-card').find(card => card.dataset.siteId === 'managed:offline');
   assert.equal(offlineCard.disabled, true);
   await offlineCard.click();
   assert.equal(page.calls.some(call => call.command === 'launch_site_app'), false);
 
-  const offlineDetails = groups.querySelectorAll('.site-details-action').find(action => action.dataset.siteId === 'offline');
+  const offlineDetails = groups.querySelectorAll('.site-details-action').find(action => action.dataset.siteId === 'managed:offline');
   await offlineDetails.click();
   assert.match(page.elements['site-details'].querySelectorAll('.instructions')[0].innerHTML, /Offline guide/);
   assert.equal(page.elements['site-details'].hidden, false);
   await page.nodes.find(node => node.attributes.id === 'details-back').click();
 
-  const brokenCard = groups.querySelectorAll('.site-card').find(card => card.dataset.siteId === 'broken');
+  const brokenCard = groups.querySelectorAll('.site-card').find(card => card.dataset.siteId === 'managed:broken');
   await brokenCard.click();
   assert.match(page.elements['digital-fortress-banner-text'].textContent, /No app handler is available/);
   assert.equal(page.elements['digital-fortress-banner'].hidden, false);
@@ -1820,7 +2023,7 @@ it('applies newer live catalog views, hides unavailable catalogs, and keeps only
   const page = await catalogPage({ name: 'Home', sites: [media, books] });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  groups.querySelectorAll('.site-details-action').find(card => card.dataset.siteId === 'media').click();
+  groups.querySelectorAll('.site-details-action').find(card => card.dataset.siteId === 'managed:media').click();
   assert.equal(page.elements['site-details'].hidden, false);
 
   await page.emit('session-connection', 'reconnecting');
@@ -1833,7 +2036,7 @@ it('applies newer live catalog views, hides unavailable catalogs, and keeps only
 
   await page.emit('session-view', { revision: 101, status: 'upToDate', manifest: { name: 'Home', sites: [books] } });
   assert.equal(page.elements['site-details'].hidden, true, 'details close when the site is removed');
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['books']);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['managed:books']);
 
   await page.emit('session-view', { revision: 102, status: 'unavailable', manifest: null });
   assert.equal(page.elements['refresh-status'].textContent, 'Server unavailable');
@@ -1871,4 +2074,12 @@ it('ignores a delayed refresh response older than a pushed unavailable view', as
   assert.equal(page.elements['refresh-status'].textContent, 'Server unavailable');
   assert.match(page.elements['site-groups'].textContent, /temporarily unavailable/);
   assert.deepEqual(page.elements['site-groups'].querySelectorAll('.site-card'), []);
+});
+
+// @spec CLIENT-113
+it('keeps unchanged saved categories exactly and splits edited category text', () => {
+  const saved = ['Food, Drinks', 'Tools'];
+  assert.deepEqual(categoriesForSave('Food, Drinks, Tools', saved), saved);
+  assert.deepEqual(categoriesForSave('Food, Tools ,', saved), ['Food', 'Tools']);
+  assert.deepEqual(categoriesForSave('', []), []);
 });

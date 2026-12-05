@@ -51,6 +51,33 @@ impl Profile {
     pub fn hide_offline_apps(&self) -> Option<bool> {
         self.0["settings"]["hideOfflineApps"].as_bool()
     }
+
+    pub fn sites(&self) -> &serde_json::Map<String, Value> {
+        self.0["sites"].as_object().expect("validated profile sites")
+    }
+}
+
+/// @spec CLIENT-113
+pub(crate) fn editable_site(mut value: Value) -> Result<Value, ProfileFailure> {
+    let fields = value.as_object_mut().ok_or(ProfileFailure::Validation)?;
+    for key in ["name", "url", "description", "icon"] {
+        if let Some(field) = fields.get_mut(key) {
+            let text = field.as_str().ok_or(ProfileFailure::Validation)?.trim().to_owned();
+            *field = text.into();
+        }
+    }
+    if let Some(categories) = fields.get_mut("categories") {
+        let mut names = Vec::<String>::new();
+        for category in categories.as_array().ok_or(ProfileFailure::Validation)? {
+            let name = category.as_str().ok_or(ProfileFailure::Validation)?.trim();
+            if !names.iter().any(|existing| existing.eq_ignore_ascii_case(name)) {
+                names.push(name.to_owned());
+            }
+        }
+        *categories = json!(names);
+    }
+    validate_site("123e4567-e89b-42d3-a456-426614174000", &value).map_err(|_| ProfileFailure::Validation)?;
+    Ok(value)
 }
 
 fn validate_site(id: &str, value: &Value) -> Result<(), ProfileFailure> {
@@ -146,7 +173,7 @@ pub enum ProfileOutcome {
     Failed,
 }
 
-/// Preference state sent to the trusted app WebView; credentials never cross this boundary.
+/// Account profile state sent to the trusted app WebView; credentials never cross this boundary.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileView {
@@ -159,6 +186,7 @@ pub struct ProfileView {
     pub refreshed_at: Option<u64>,
     pub error: Option<String>,
     pub outcome: Option<ProfileOutcome>,
+    pub sites: serde_json::Map<String, Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -174,29 +202,35 @@ pub(crate) enum ProfileFailure {
     Conflict,
     Network,
     Invalid,
+    Validation,
+    MissingSite,
     Server(u16),
 }
 
 impl ProfileFailure {
     pub(crate) fn message(self) -> String {
         match self {
-            Self::Unauthorized => "Sign in again to use your account preference.".into(),
-            Self::Authentication => "Could not validate sign-in settings. Sign in again to use your account preference.".into(),
+            Self::Unauthorized => "Sign in again to use your account profile.".into(),
+            Self::Authentication => "Could not validate sign-in settings. Sign in again to use your account profile.".into(),
             Self::Conflict => "The profile changed in another session.".into(),
             Self::Network => "Could not connect to your account profile.".into(),
             Self::Invalid => "The server returned an invalid or unsupported account profile.".into(),
-            Self::Server(status) => format!("The account profile request failed (HTTP {status})."),
+            Self::Validation => "Check the site name, absolute HTTP(S) URL without credentials, icon and field limits; your changes are not saved.".into(),
+            Self::MissingSite => "This personal site no longer exists. Refresh and review your changes.".into(),
+            Self::Server(400 | 422) => "The server rejected the profile fields. Check your input, Refresh and explicitly retry; changes are not saved.".into(),
+            Self::Server(413) => "The profile exceeds the server's site or field-size limits. Reduce the input, Refresh and explicitly retry; changes are not saved.".into(),
+            Self::Server(status) => format!("The account profile request failed (HTTP {status}). Refresh before retrying."),
         }
     }
 }
 
-async fn request(
+async fn response(
     request: reqwest::RequestBuilder,
-    migration: bool,
-) -> Result<(ProfileSnapshot, Option<ProfileOutcome>), ProfileFailure> {
+    expected: StatusCode,
+) -> Result<(Value, String), ProfileFailure> {
     let mut response = request.send().await.map_err(|_| ProfileFailure::Network)?;
     match response.status() {
-        StatusCode::OK => {}
+        status if status == expected => {}
         StatusCode::UNAUTHORIZED => return Err(ProfileFailure::Unauthorized),
         StatusCode::PRECONDITION_FAILED => return Err(ProfileFailure::Conflict),
         status => return Err(ProfileFailure::Server(status.as_u16())),
@@ -215,6 +249,14 @@ async fn request(
         body.extend_from_slice(&chunk);
     }
     let value: Value = serde_json::from_slice(&body).map_err(|_| ProfileFailure::Invalid)?;
+    Ok((value, etag))
+}
+
+async fn request(
+    request: reqwest::RequestBuilder,
+    migration: bool,
+) -> Result<(ProfileSnapshot, Option<ProfileOutcome>), ProfileFailure> {
+    let (value, etag) = response(request, StatusCode::OK).await?;
     let (value, outcome) = if migration {
         let outcome = match value.get("outcome").and_then(Value::as_str) {
             Some("imported") => ProfileOutcome::Imported,
@@ -226,6 +268,41 @@ async fn request(
         (value, None)
     };
     Ok((ProfileSnapshot { profile: Profile::parse(value)?, etag }, outcome))
+}
+
+/// @spec CLIENT-113 CLIENT-108
+pub(crate) async fn save_site(
+    client: &Client, origin: &DigitalFortressOrigin, token: &str, previous: &ProfileSnapshot,
+    id: Option<&str>, fields: Option<&Value>,
+) -> Result<ProfileSnapshot, ProfileFailure> {
+    if let Some(id) = id {
+        if !valid_uuid(id) { return Err(ProfileFailure::Validation); }
+        let fields = fields.cloned().unwrap_or(Value::Null);
+        // Explicit nulls clear omitted optional fields when editing a complete form.
+        let fields = if let Some(mut fields) = fields.as_object().cloned() {
+            for key in ["description", "icon", "categories"] {
+                fields.entry(key.to_owned()).or_insert(Value::Null);
+            }
+            Value::Object(fields)
+        } else { fields };
+        return request(client.patch(origin.join(PROFILE_PATH))
+            .header(ACCEPT, "application/json").header(AUTHORIZATION, format!("Bearer {token}"))
+            .header(IF_MATCH, &previous.etag).header(CONTENT_TYPE, "application/merge-patch+json")
+            .body(json!({"sites":{id:fields}}).to_string()), false).await
+            .map(|(snapshot, _)| snapshot)
+            .map_err(|error| if error == ProfileFailure::Server(404) { ProfileFailure::MissingSite } else { error });
+    }
+    let fields = fields.ok_or(ProfileFailure::Validation)?;
+    let (mut created, etag) = response(client.post(origin.join("/api/profile/sites"))
+        .header(ACCEPT, "application/json").header(AUTHORIZATION, format!("Bearer {token}"))
+        .header(IF_MATCH, &previous.etag).json(fields), StatusCode::CREATED).await?;
+    let id = created.as_object_mut().ok_or(ProfileFailure::Invalid)?
+        .remove("id").and_then(|id| id.as_str().map(str::to_owned)).ok_or(ProfileFailure::Invalid)?;
+    validate_site(&id, &created)?;
+    if previous.profile.sites().contains_key(&id) { return Err(ProfileFailure::Invalid); }
+    let mut profile = previous.profile.0.clone();
+    profile["sites"][&id] = created;
+    Ok(ProfileSnapshot { profile: Profile::parse(profile)?, etag })
 }
 
 /// @spec CLIENT-099 CLIENT-108
