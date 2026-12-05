@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DigitalFortress.Core;
 
 namespace DigitalFortress.Web.Services;
@@ -155,7 +156,7 @@ public sealed class BrowserPersonalSites : IDisposable
     {
         if (PendingDeleteId is not { } id || IsBusy || snapshot is null || principal is null) return false;
         return await WriteAsync((user, tag) => profiles.PatchAsync(user, tag,
-                JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["sites"] = new Dictionary<string, object?> { [id] = null } })),
+                JsonSerializer.SerializeToElement(new JsonObject { ["sites"] = new JsonObject { [id] = null } }, WebJsonContext.Default.JsonObject)),
             onSaved: () =>
             {
                 PendingDeleteId = null;

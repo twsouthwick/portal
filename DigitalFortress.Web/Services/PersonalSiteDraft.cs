@@ -87,7 +87,7 @@ public sealed partial class PersonalSiteDraft
         if (Description.Trim() is { Length: > 0 } description) site["description"] = description;
         if (Icon.Trim() is { Length: > 0 } icon) site["icon"] = icon;
         if (CategoryList is { Count: > 0 } categories) site["categories"] = new JsonArray([.. categories.Select(c => JsonValue.Create(c))]);
-        return JsonSerializer.SerializeToElement(site);
+        return JsonSerializer.SerializeToElement(site, WebJsonContext.Default.JsonObject);
     }
 
     internal JsonElement ToPatch(string id)
@@ -102,7 +102,7 @@ public sealed partial class PersonalSiteDraft
                 ? new JsonArray([.. categories.Select(c => JsonValue.Create(c))])
                 : null
         };
-        return JsonSerializer.SerializeToElement(new JsonObject { ["sites"] = new JsonObject { [id] = site } });
+        return JsonSerializer.SerializeToElement(new JsonObject { ["sites"] = new JsonObject { [id] = site } }, WebJsonContext.Default.JsonObject);
     }
 
     private static string Text(JsonElement site, string name) =>
