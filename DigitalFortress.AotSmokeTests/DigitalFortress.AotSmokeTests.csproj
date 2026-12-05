@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PublishAot>true</PublishAot>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../DigitalFortress.Kubernetes/DigitalFortress.Kubernetes.csproj" />
+    <Compile Include="../DigitalFortress.Web/AntiforgeryRoots.cs" Link="AntiforgeryRoots.cs" />
+  </ItemGroup>
+</Project>

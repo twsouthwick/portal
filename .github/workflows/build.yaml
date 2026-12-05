@@ -285,6 +285,14 @@ jobs:
           test -n "$version" || { echo "::error::MinVer returned an empty version"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      # @spec DELIVERY-032 SITE-031 SITE-033 SITE-046 AUTH-006
+      - name: Test Native AOT watch decoding and antiforgery persistence
+        run: |
+          dotnet publish DigitalFortress.AotSmokeTests/DigitalFortress.AotSmokeTests.csproj \
+            --configuration Release --runtime ${{ matrix.rid }} \
+            --output "$RUNNER_TEMP/aot-smoke"
+          "$RUNNER_TEMP/aot-smoke/DigitalFortress.AotSmokeTests"
+
       # @spec DELIVERY-032 DELIVERY-033
       - name: Publish Native AOT OCI archive
         run: |

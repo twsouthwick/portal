@@ -22,6 +22,8 @@ navigation only; update it when references or spec ranges change.
 
 ### Tests
 - Server tests invoked by `.github/workflows/build.yaml`
+- `DigitalFortress.AotSmokeTests/Program.cs` — native watch decoding and
+  antiforgery persistence regressions
 - `DigitalFortress.Web.Tests/DigitalFortressExperienceTests.cs` — reflection-free
   circuit serialization of Fluent UI keyboard arrays (DELIVERY-036)
 - Client tests: `DigitalFortress.Client/tests/`
@@ -49,6 +51,8 @@ navigation only; update it when references or spec ranges change.
 - `chart/`
 - `DigitalFortress.Web/DigitalFortress.Web.csproj`
 - `DigitalFortress.Web/Services/WebJsonContext.cs`
+- `DigitalFortress.Web/AntiforgeryRoots.cs`
+- `DigitalFortress.AotSmokeTests/DigitalFortress.AotSmokeTests.csproj`
 - `DigitalFortress.Kubernetes/KubernetesJsonContext.cs`
 - `DigitalFortress.Web/package.json`
 - `DigitalFortress.Web/vite.config.mts`

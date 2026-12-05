@@ -25,6 +25,7 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Web.Tests/ClientManifestEndpointTests.cs`
 - `DigitalFortress.Web.Tests/CompositeDigitalFortressProviderTests.cs`
 - `DigitalFortress.Kubernetes.Tests/KubernetesDigitalFortressProviderTests.cs`
+- `DigitalFortress.AotSmokeTests/Program.cs`
 - `DigitalFortress.Kubernetes.Tests/KubernetesPodStatusTests.cs`
 - `DigitalFortress.Web.Tests/DigitalFortressProviderRegistrationTests.cs`
 - `DigitalFortress.Kubernetes.Tests/KubernetesProviderRegistrationTests.cs`

@@ -63,6 +63,22 @@ test('Native AOT publish fails on IL warnings outside the reviewed allowlist', (
 });
 
 // @spec DELIVERY-034
+// @spec SITE-031 SITE-033 SITE-046 AUTH-006
+test('each architecture executes the published Native AOT regressions before packaging', async () => {
+  const image = job('server-image');
+  const regressions = image.indexOf('- name: Test Native AOT watch decoding and antiforgery persistence');
+  const packaging = image.indexOf('- name: Publish Native AOT OCI archive');
+  assert.ok(regressions >= 0 && regressions < packaging, 'runtime regressions precede image packaging');
+  const step = image.slice(regressions, packaging);
+  assert.match(step, /dotnet publish DigitalFortress\.AotSmokeTests\/DigitalFortress\.AotSmokeTests\.csproj/);
+  assert.match(step, /--runtime \$\{\{ matrix\.rid \}\}/);
+  assert.match(step, /--output "\$RUNNER_TEMP\/aot-smoke"/);
+  assert.match(step, /"\$RUNNER_TEMP\/aot-smoke\/DigitalFortress\.AotSmokeTests"/);
+  const project = await readFile(new URL('../../DigitalFortress.AotSmokeTests/DigitalFortress.AotSmokeTests.csproj', import.meta.url), 'utf8');
+  assert.match(project, /<PublishAot>true<\/PublishAot>/);
+});
+
+// @spec DELIVERY-034
 test('each Native AOT image is smoke-tested before it is uploaded for publishing', () => {
   const image = job('server-image');
   const smoke = image.indexOf('Smoke test container');
