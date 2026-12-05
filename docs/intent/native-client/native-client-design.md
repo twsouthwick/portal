@@ -168,8 +168,11 @@ A profile `unavailable` event means that notification delivery cannot be
 guaranteed; it does not mean the profile is invalid. Unlike the catalog
 stream, it therefore keeps the current profile, its cache, and the managed
 catalog unchanged and reports the profile connection as reconnecting through a
-`profile-connection` event. A `503`, disconnect, or failed read does the same
-and reconnects with bounded backoff; the next successful connect re-reads and
+`profile-connection` event. It then closes the stream, because a stream that
+cannot guarantee delivery would otherwise keep the profile unrefreshed while
+heartbeats continue. A `503`, disconnect, or failed read does the same and
+reconnects with bounded backoff, which keeps growing while each new
+connection's initial read fails; the next successful connect re-reads and
 reports the profile connection as connected. When the refreshed token is also
 rejected, or no refresh credential remains, the host publishes a
 sign-in-required profile view that keeps the last valid profile visible and
@@ -184,8 +187,14 @@ personal sites in place, keeps same-scope unsaved preference and personal-site
 input, and lets the existing navigation reconciliation return to the nearest
 still-visible parent when a removed site was selected. An edited site deleted
 elsewhere keeps its draft; the existing conflict handling requires an explicit
-retry. A save that the server confirmed clears its draft even when a newer
-pushed view supersedes the response. Embedded and external personal-site
+retry. Because a pushed view advances the host's cached profile validator,
+an edited personal site's draft records the saved site it started from and
+sends it with the save; the host reports a conflict without writing when the
+cached site differs, and the draft then adopts the current version so a
+second explicit save can proceed. A save or legacy-migration response that a
+newer pushed view supersedes still applies its outcome: a confirmed save
+clears its draft, a confirmed migration completes its journal, and a failure
+or conflict is shown with the draft it belongs to. Embedded and external personal-site
 launches continue to resolve only against the Rust host's current profile.
 While the profile connection is reconnecting, Settings states that personal
 customizations may not update automatically.

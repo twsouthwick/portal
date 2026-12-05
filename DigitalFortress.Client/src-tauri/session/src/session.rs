@@ -663,9 +663,12 @@ impl SessionManager {
         }
     }
 
-    /// @spec CLIENT-113 CLIENT-114 CLIENT-108 CLIENT-109
+    /// @spec CLIENT-113 CLIENT-114 CLIENT-108 CLIENT-109 CLIENT-121
+    /// `expected` is the site the draft was based on; a different cached site is a conflict
+    /// because live updates may have advanced the cached validator since the draft started.
     pub async fn save_personal_site(
-        &self, origin: &DigitalFortressOrigin, scope: &str, id: Option<&str>, fields: Option<serde_json::Value>,
+        &self, origin: &DigitalFortressOrigin, scope: &str, id: Option<&str>, expected: Option<&serde_json::Value>,
+        fields: Option<serde_json::Value>,
     ) -> ProfileView {
         let mut state = self.state.lock().await;
         self.load(&mut state);
@@ -685,6 +688,11 @@ impl SessionManager {
         let cached = active.cached_profile.as_ref().expect("ready profile");
         if id.is_some_and(|id| !cached.profile.sites().contains_key(id)) {
             return self.profile_view(active, ProfileStatus::UpToDate, Some(ProfileFailure::MissingSite.message()), Some(ProfileOutcome::Conflict));
+        }
+        if let (Some(id), Some(expected)) = (id, expected) && cached.profile.sites().get(id) != Some(expected) {
+            return self.profile_view(active, ProfileStatus::UpToDate,
+                Some("This personal site changed in another session. Review your draft and explicitly retry.".into()),
+                Some(ProfileOutcome::Conflict));
         }
         let previous = ProfileSnapshot { profile: cached.profile.clone(), etag: cached.etag.clone() };
         let result = self.call_profile(&mut state, origin, ProfileCall::Site { previous: &previous, id, fields: fields.as_ref() }).await;
@@ -1319,7 +1327,7 @@ mod tests {
         sign_in(&session, &origin).await;
         let initial = session.refresh_profile(&origin).await;
         let scope = initial.scope.unwrap();
-        let saved = session.save_personal_site(&origin, &scope, None, Some(fields.clone())).await;
+        let saved = session.save_personal_site(&origin, &scope, None, None, Some(fields.clone())).await;
         assert_eq!(saved.outcome, Some(ProfileOutcome::Saved));
         assert_eq!(saved.sites[id], fields);
         assert!(saved.hide_offline_apps);
@@ -1333,10 +1341,10 @@ mod tests {
         let restored = manager(dir.path(), store).profile_startup(&origin).await;
         assert_eq!(restored.sites, saved.sites);
         assert!(!restored.can_write);
-        let conflict = session.save_personal_site(&origin, &scope, Some(id), Some(fields)).await;
+        let conflict = session.save_personal_site(&origin, &scope, Some(id), None, Some(fields)).await;
         assert_eq!(conflict.outcome, Some(ProfileOutcome::Conflict));
         assert!(conflict.can_write);
-        let deleted = session.save_personal_site(&origin, &scope, Some(id), None).await;
+        let deleted = session.save_personal_site(&origin, &scope, Some(id), None, None).await;
         assert_eq!(deleted.outcome, Some(ProfileOutcome::Saved));
         assert!(deleted.sites.is_empty());
         let requests = fortress.profile_requests();
@@ -1391,12 +1399,21 @@ mod tests {
             serde_json::json!({"name":"Bad","url":"javascript:alert(1)"}),
             serde_json::json!({"name":"Bad","url":"https://same.test","roles":["admin"]}),
         ] {
-            let rejected = session.save_personal_site(&origin, &scope, Some(id), Some(invalid)).await;
+            let rejected = session.save_personal_site(&origin, &scope, Some(id), None, Some(invalid)).await;
             assert_eq!(rejected.outcome, Some(ProfileOutcome::Failed));
             assert_eq!(rejected.sites[id], initial["sites"][id]);
         }
         assert_eq!(fortress.profile_requests().len(), 1);
-        let saved = session.save_personal_site(&origin, &scope, Some(id), Some(serde_json::json!({
+        // @spec CLIENT-119: a draft based on an older version of the site is not saved over a pushed change.
+        let changed_basis = serde_json::json!({"name":"Before another session's edit","url":"https://mine.test"});
+        let stale = session.save_personal_site(&origin, &scope, Some(id), Some(&changed_basis), Some(serde_json::json!({
+            "name":"Edited","url":"http://plain.test"
+        }))).await;
+        assert_eq!(stale.outcome, Some(ProfileOutcome::Conflict));
+        assert!(stale.error.unwrap().contains("changed in another session"));
+        assert_eq!(stale.sites[id], initial["sites"][id]);
+        assert_eq!(fortress.profile_requests().len(), 1);
+        let saved = session.save_personal_site(&origin, &scope, Some(id), Some(&initial["sites"][id]), Some(serde_json::json!({
             "name":" Edited ","url":" http://plain.test "
         }))).await;
         assert_eq!(saved.outcome, Some(ProfileOutcome::Saved));
@@ -1410,20 +1427,20 @@ mod tests {
         assert_eq!(serde_json::from_str::<serde_json::Value>(&requests[1].body).unwrap(), serde_json::json!({
             "sites":{id:{"name":"Edited","url":"http://plain.test","description":null,"icon":null,"categories":null}}
         }));
-        let conflict = session.save_personal_site(&origin, &scope, Some(id), None).await;
+        let conflict = session.save_personal_site(&origin, &scope, Some(id), None, None).await;
         assert_eq!(conflict.outcome, Some(ProfileOutcome::Conflict));
         assert_eq!(fortress.profile_requests().len(), 4);
-        let failed = session.save_personal_site(&origin, &scope, Some(id), None).await;
+        let failed = session.save_personal_site(&origin, &scope, Some(id), None, None).await;
         assert_eq!(failed.status, ProfileStatus::Stale);
         assert!(!failed.can_write);
         assert_eq!(failed.sites, conflict.sites);
-        session.save_personal_site(&origin, &scope, Some(id), None).await;
+        session.save_personal_site(&origin, &scope, Some(id), None, None).await;
         assert_eq!(fortress.profile_requests().len(), 5);
         idp.behavior.lock().unwrap().subject_override = Some("another-account".into());
         sign_in(&session, &origin).await;
         assert!(session.embedded_site(&origin, &format!("personal:{other_id}")).await.is_none());
         assert!(session.profile_startup(&origin).await.sites.is_empty());
-        session.save_personal_site(&origin, &scope, None, Some(fields)).await;
+        session.save_personal_site(&origin, &scope, None, None, Some(fields)).await;
         assert_eq!(fortress.profile_requests().len(), 5);
     }
 
@@ -2449,6 +2466,57 @@ mod tests {
         assert!(views[0].hide_offline_apps, "the last valid profile remains visible");
         assert!(!views[0].can_write);
         assert_eq!(updates.last(), Some(&ProfileLiveUpdate::Connection(LiveConnection::Stopped)));
+    }
+
+    // @spec CLIENT-117
+    #[tokio::test]
+    async fn profile_stream_reconnects_after_unavailable_or_failed_read_on_an_open_stream() {
+        use crate::live::{LiveConnection, ProfileLiveUpdate, live_client, run_profile_updates};
+        use crate::profile::ProfileStatus;
+        use crate::test_server::HOLD_OPEN;
+
+        let held = |body: &str| {
+            let (status, mut headers, body) = sse(body);
+            headers.push((HOLD_OPEN.into(), "1".into()));
+            (status, headers, body)
+        };
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = fortress.server.origin();
+        sign_in(&manager, &origin).await;
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"p1\"", profile_json("instance-a", Some(true))),
+            (500, vec![], String::new()),
+            profile_response(200, "\"p2\"", profile_json("instance-a", Some(true))),
+        ]);
+        fortress.profile_changes.lock().unwrap().extend([
+            held("event: unavailable\ndata: unavailable\n\n: heartbeat\n\n"),
+            held(": heartbeat\n\n"),
+            held(": heartbeat\n\n"),
+        ]);
+        let generation = manager.live_generation(&origin).await.unwrap();
+        let updates = Arc::new(StdMutex::new(Vec::new()));
+        let published = updates.clone();
+
+        let _ = tokio::time::timeout(
+            Duration::from_millis(600),
+            run_profile_updates(&manager, &live_client().unwrap(), &origin, generation, live_options(), move |update| {
+                published.lock().unwrap().push(update)
+            }),
+        )
+        .await;
+
+        // unavailable and the failed re-read each close the open stream and reconnect.
+        assert_eq!(fortress.profile_change_requests().len(), 3);
+        let updates = updates.lock().unwrap().clone();
+        let views = profile_views(&updates);
+        assert_eq!(views.iter().map(|view| view.status).collect::<Vec<_>>(),
+            [ProfileStatus::UpToDate, ProfileStatus::Stale, ProfileStatus::UpToDate]);
+        assert!(views.iter().all(|view| view.hide_offline_apps), "a failed read keeps the last valid profile");
+        let last_connection = updates.iter().rev().find(|update| matches!(update, ProfileLiveUpdate::Connection(_)));
+        assert_eq!(last_connection, Some(&ProfileLiveUpdate::Connection(LiveConnection::Connected)));
     }
 
     // @spec CLIENT-118

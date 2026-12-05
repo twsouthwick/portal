@@ -181,6 +181,8 @@ fn queue_changed(
 /// What the subscription does after applying a notification.
 enum Flow {
     Continue,
+    /// Close this stream and reconnect with backoff, keeping current state.
+    Reconnect,
     /// The session generation changed; end silently.
     Stale,
     /// Sign-in is required; the feed already published its final view.
@@ -336,7 +338,7 @@ impl Feed for ProfileFeed {
             }
             _ => {
                 self.degrade(publish);
-                Flow::Continue
+                Flow::Reconnect
             }
         }
     }
@@ -352,7 +354,7 @@ impl Feed for ProfileFeed {
             return Flow::Stale;
         }
         self.degrade(publish);
-        Flow::Continue
+        Flow::Reconnect
     }
 
     async fn sign_in_required(
@@ -474,15 +476,17 @@ async fn run<F: Feed>(
         match connect(client, origin, F::PATH, &token, PROBE_TIMEOUT).await {
             Connect::Stream(response) => {
                 retried_unauthorized = false;
-                backoff = options.initial_backoff;
                 publish(feed.connection(LiveConnection::Connected));
-                match apply(&mut feed, manager, origin, generation, ChangeEvent::Changed, &publish).await {
-                    Flow::Continue => {}
-                    _ => return,
-                }
-                match listen(&mut feed, manager, origin, generation, &options, response, &publish).await {
-                    Flow::Continue => {}
-                    _ => return,
+                let flow = match apply(&mut feed, manager, origin, generation, ChangeEvent::Changed, &publish).await {
+                    // A failed initial read keeps growing the backoff instead of reconnecting hot.
+                    Flow::Continue => {
+                        backoff = options.initial_backoff;
+                        listen(&mut feed, manager, origin, generation, &options, response, &publish).await
+                    }
+                    flow => flow,
+                };
+                if matches!(flow, Flow::Stale | Flow::Stop) {
+                    return;
                 }
             }
             Connect::Unauthorized if !retried_unauthorized => {
@@ -500,8 +504,8 @@ async fn run<F: Feed>(
             }
             Connect::Unavailable => {
                 match apply(&mut feed, manager, origin, generation, ChangeEvent::Unavailable, &publish).await {
-                    Flow::Continue => {}
-                    _ => return,
+                    Flow::Continue | Flow::Reconnect => {}
+                    Flow::Stale | Flow::Stop => return,
                 }
             }
             Connect::Failed => {}

@@ -230,13 +230,13 @@ async fn refresh_profile(app: AppHandle, session: State<'_, SessionManager>) -> 
     Ok(session.refresh_profile(&saved_origin(&app)?).await)
 }
 
-/// @spec CLIENT-113 CLIENT-114 CLIENT-108
+/// @spec CLIENT-113 CLIENT-114 CLIENT-108 CLIENT-121
 #[tauri::command]
 async fn save_personal_site(
     app: AppHandle, session: State<'_, SessionManager>, scope: String,
-    id: Option<String>, fields: Option<serde_json::Value>,
+    id: Option<String>, expected: Option<serde_json::Value>, fields: Option<serde_json::Value>,
 ) -> Result<ProfileView, String> {
-    Ok(session.save_personal_site(&saved_origin(&app)?, &scope, id.as_deref(), fields).await)
+    Ok(session.save_personal_site(&saved_origin(&app)?, &scope, id.as_deref(), expected.as_ref(), fields).await)
 }
 
 /// @spec CLIENT-107 CLIENT-108

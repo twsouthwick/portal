@@ -421,6 +421,74 @@ it('clears confirmed save drafts even when a pushed view supersedes the response
   assert.match(elements['site-groups'].textContent, /Mine/);
 });
 
+// @spec CLIENT-119
+it('saves an edited personal site against the version it started from and retries explicitly after a conflict', async () => {
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  const original = { name: 'Mine', url: 'https://mine.test' };
+  const pushed = { name: 'Mine', url: 'https://moved.test' };
+  let conflicted = false;
+  const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
+    profile_startup: () => profileView(false, { sites: { [id]: original } }),
+    refresh_profile: () => profileView(false, { sites: { [id]: original } }),
+    save_personal_site: ({ expected, fields }) => {
+      if (JSON.stringify(expected) !== JSON.stringify(pushed)) {
+        conflicted = true;
+        return profileView(false, { sites: { [id]: pushed }, outcome: 'conflict', error: 'This personal site changed in another session.' });
+      }
+      return profileView(false, { sites: { [id]: fields }, outcome: 'saved' });
+    },
+  } });
+  const { elements } = page;
+  await elements['site-groups'].querySelectorAll('.site-details-action')
+    .find(entry => entry.dataset.siteId === `personal:${id}`).click();
+  await elements['site-details'].querySelectorAll('.personal-edit-action')[0].click();
+  elements['personal-name'].value = 'Renamed';
+  await page.emit('profile-view', profileView(false, { revision: 1000, sites: { [id]: pushed } }));
+  await elements['personal-save'].click();
+  const saves = page.calls.filter(call => call.command === 'save_personal_site');
+  assert.deepEqual(saves[0].args.expected, original);
+  assert.ok(conflicted);
+  assert.equal(elements['personal-editor'].hidden, false);
+  assert.equal(elements['personal-name'].value, 'Renamed');
+  assert.match(elements['personal-status'].textContent, /changed in another session/);
+
+  await elements['personal-save'].click();
+  assert.deepEqual(page.calls.filter(call => call.command === 'save_personal_site')[1].args.expected, pushed);
+  assert.equal(elements['personal-editor'].hidden, true);
+});
+
+// @spec CLIENT-108 CLIENT-119
+it('shows a failed save outcome even when a pushed view supersedes the response', async () => {
+  let finishPreference;
+  let finishSite;
+  const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
+    profile_startup: () => profileView(false, { sites: {} }), refresh_profile: () => profileView(false, { sites: {} }),
+    save_hide_offline_apps: () => new Promise(resolve => { finishPreference = resolve; }),
+    save_personal_site: () => new Promise(resolve => { finishSite = resolve; }),
+  } });
+  const { elements } = page;
+  const savingPreference = elements['hide-offline-apps'].change(true);
+  await settle();
+  await page.emit('profile-view', profileView(false, { revision: 1000, sites: {} }));
+  finishPreference(profileView(false, { outcome: 'conflict', error: 'Preference conflict. Review and retry.', sites: {} }));
+  await savingPreference;
+  await settle();
+  assert.match(elements['offline-filter-status'].textContent, /Unsaved/);
+  assert.match(elements['offline-filter-status'].textContent, /Preference conflict/);
+
+  await elements['personal-add'].click();
+  elements['personal-name'].value = 'Mine';
+  elements['personal-url'].value = 'https://mine.test';
+  const savingSite = elements['personal-save'].click();
+  await settle();
+  await page.emit('profile-view', profileView(false, { revision: 1001, sites: {} }));
+  finishSite(profileView(false, { outcome: 'failed', error: 'The server rejected the profile fields.', sites: {} }));
+  await savingSite;
+  await settle();
+  assert.equal(elements['personal-editor'].hidden, false);
+  assert.match(elements['personal-status'].textContent, /server rejected the profile fields/);
+});
+
 // @spec CLIENT-108 CLIENT-114
 it('rejects a late personal-site save after sign-out without restoring the old account', async () => {
   let finishSave;
@@ -855,6 +923,28 @@ it('still migrates a legacy value when a pushed profile view supersedes the refr
   assert.equal(migration?.args.value, true);
   assert.equal(storage.has('hideOfflineApps'), false);
   assert.equal(page.elements['hide-offline-apps'].checked, true);
+});
+
+// @spec CLIENT-105 CLIENT-119
+it('completes a confirmed legacy migration when a pushed profile view supersedes its response', async () => {
+  const storage = new Map([['hideOfflineApps', 'true']]);
+  let resolveMigration;
+  const page = await catalogPage({ sites: [] }, {
+    storage,
+    waitForStartup: false,
+    commands: {
+      refresh_profile: () => profileView(false, { isSet: false }),
+      migrate_hide_offline_apps: () => new Promise(resolve => { resolveMigration = resolve; }),
+    },
+  });
+  for (let attempt = 0; attempt < 10 && !resolveMigration; attempt++) await settle();
+  assert.ok(resolveMigration, 'migration was started');
+  await page.emit('profile-view', profileView(true, { revision: 1000 }));
+  resolveMigration(profileView(true, { outcome: 'imported' }));
+  await page.startup;
+  assert.equal(storage.has('hideOfflineApps'), false);
+  assert.equal(JSON.parse(storage.get('hideOfflineApps.accountMigration.v1')).status, 'complete');
+  assert.doesNotMatch(page.elements['offline-filter-status'].textContent, /migration/i);
 });
 
 // @spec CLIENT-111 CLIENT-108 CLIENT-109

@@ -25,6 +25,9 @@ impl Request {
     }
 }
 
+/// Response header name that holds a response open after its body.
+pub const HOLD_OPEN: &str = "x-test-hold-open";
+
 pub type Response = (u16, Vec<(String, String)>, String);
 
 pub fn json(status: u16, body: impl Into<String>) -> Response {
@@ -55,14 +58,22 @@ impl TestServer {
                         return;
                     };
                     log.lock().unwrap().push(request.clone());
-                    let (status, headers, body) = handler(&request);
-                    let mut response = format!("HTTP/1.1 {status} X\r\nConnection: close\r\nContent-Length: {}\r\n", body.len());
+                    let (status, mut headers, body) = handler(&request);
+                    // A HOLD_OPEN header streams the body until close and keeps the connection open.
+                    let hold = headers.iter().position(|(name, _)| name == HOLD_OPEN).map(|index| headers.remove(index)).is_some();
+                    let mut response = format!("HTTP/1.1 {status} X\r\nConnection: close\r\n");
+                    if !hold {
+                        response.push_str(&format!("Content-Length: {}\r\n", body.len()));
+                    }
                     for (name, value) in headers {
                         response.push_str(&format!("{name}: {value}\r\n"));
                     }
                     response.push_str("\r\n");
                     response.push_str(&body);
                     let _ = socket.write_all(response.as_bytes()).await;
+                    if hold {
+                        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                    }
                     let _ = socket.shutdown().await;
                 });
             }

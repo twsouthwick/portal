@@ -94,8 +94,10 @@ function clearPersonalDraft() {
 /** @spec CLIENT-113 CLIENT-114 */
 function editPersonalSite(site = null, deleting = false) {
   if (personalDraft || preferenceBusy || signingIn || !preferenceView?.canWrite) return;
-  personalDraft = { scope: preferenceView.scope, id: site?.personalId ?? null, deleting, confirmed: true,
-    categories: site?.categories ?? [] };
+  const id = site?.personalId ?? null;
+  // basis is the saved site the draft started from, so a pushed change to it is reported as a conflict.
+  personalDraft = { scope: preferenceView.scope, id, deleting, confirmed: true,
+    categories: site?.categories ?? [], basis: id ? preferenceView.sites?.[id] ?? null : null, error: null };
   for (const [key, field] of Object.entries(personalFields)) {
     field.value = key === 'categories' ? (site?.categories ?? []).join(', ') : site?.[key] ?? '';
   }
@@ -122,6 +124,7 @@ function renderPersonalSites() {
   if (!preferenceView?.canWrite) messages.push('Personal sites are read-only. Connect, sign in and Refresh before making changes.');
   if (preferenceView?.status === 'stale') messages.push('Last saved personal sites are stale.');
   if (preferenceView?.error) messages.push(preferenceView.error);
+  if (personalDraft?.error) messages.push(personalDraft.error);
   if (scopeWarning) messages.push(scopeWarning);
   $('personal-status').textContent = messages.join(' ');
   $('personal-status').hidden = !messages.length;
@@ -137,13 +140,19 @@ async function savePersonalSite() {
     .map(([key, field]) => [key, key === 'categories'
       ? categoriesForSave(field.value, draft.categories) : field.value]));
   preferenceBusy = true;
+  draft.error = null;
   render();
   try {
-    const result = await invoke('save_personal_site', { scope: draft.scope, id: draft.id, fields });
-    setPreference(result, epoch);
-    // A newer pushed view may supersede the response; the confirmed save still ends the draft.
-    if (epoch === preferenceEpoch && personalDraft === draft && result?.scope === draft.scope &&
-        result.outcome === 'saved') clearPersonalDraft();
+    const result = await invoke('save_personal_site', { scope: draft.scope, id: draft.id, expected: draft.basis, fields });
+    const accepted = setPreference(result, epoch);
+    // A newer pushed view may supersede the response; its outcome still applies to this draft.
+    if (epoch === preferenceEpoch && personalDraft === draft && result?.scope === draft.scope) {
+      if (result.outcome === 'saved') clearPersonalDraft();
+      else {
+        if (result.outcome === 'conflict' && draft.id) draft.basis = preferenceView?.sites?.[draft.id] ?? null;
+        if (!accepted) draft.error = result.error ?? null;
+      }
+    }
   } catch (error) {
     if (epoch === preferenceEpoch) {
       preferenceView = { ...preferenceView, status: 'stale', canWrite: false,
@@ -250,6 +259,7 @@ function renderPreference() {
   else if (preferenceView?.status === 'signInRequired') messages.push('Sign in again to edit your account preference.');
   else if (preferenceView?.status === 'loading') messages.push('Loading your account preference.');
   if (preferenceView?.error) messages.push(preferenceView.error);
+  if (draft?.error) messages.push(draft.error);
   if (profileConnection === 'reconnecting') {
     messages.push('Personal customizations may not update automatically until the connection recovers.');
   }
@@ -365,7 +375,9 @@ async function refreshPreference(epoch = preferenceEpoch) {
     migrationPending = true;
     const result = await invoke('migrate_hide_offline_apps', { scope: entry.scope, id: entry.id, value: entry.value });
     migrationPending = false;
-    if (!setPreference(result, epoch)) return;
+    // A newer pushed view may supersede the response; a confirmed outcome still completes the journal.
+    setPreference(result, epoch);
+    if (epoch !== preferenceEpoch) return;
     if (result.scope === entry.scope && (result.outcome === 'imported' || result.outcome === 'skipped')) {
       completeMigration(entry);
       migrationError = null;
@@ -390,13 +402,16 @@ async function savePreference() {
   const epoch = preferenceEpoch;
   if (!draft || preferenceBusy || !preferenceView?.canWrite || preferenceView.scope !== draft.scope) return;
   preferenceBusy = true;
+  draft.error = null;
   if (view) render();
   try {
     const result = await invoke('save_hide_offline_apps', { scope: draft.scope, value: draft.value });
-    setPreference(result, epoch);
-    // A newer pushed view may supersede the response; the confirmed save still ends the draft.
-    if (epoch === preferenceEpoch && preferenceDraft === draft && result?.scope === draft.scope &&
-        result.outcome === 'saved') preferenceDraft = null;
+    const accepted = setPreference(result, epoch);
+    // A newer pushed view may supersede the response; its outcome still applies to this draft.
+    if (epoch === preferenceEpoch && preferenceDraft === draft && result?.scope === draft.scope) {
+      if (result.outcome === 'saved') preferenceDraft = null;
+      else if (!accepted) draft.error = result.error ?? null;
+    }
   } catch (error) {
     if (epoch === preferenceEpoch) {
       preferenceView = { ...preferenceView, status: 'stale', canWrite: false, error: `Could not save your preference: ${String(error)}` };
