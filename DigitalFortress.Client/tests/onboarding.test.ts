@@ -1,37 +1,48 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readScript } from './source.ts';
 import { runInNewContext } from 'node:vm';
 import { it } from 'node:test';
 
-const script = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
+const script = await readScript('../src/main.ts');
 
 function element() {
-  const listeners = {};
+  const listeners: Record<string, any> = {};
   return {
-    dataset: {},
+    dataset: {} as Record<string, string>,
     disabled: false,
     hidden: false,
     textContent: '',
     value: '',
-    addEventListener(type, listener) { listeners[type] = listener; },
-    dispatch(type) { return listeners[type]({ preventDefault() {} }); },
+    addEventListener(type: string, listener: unknown) { listeners[type] = listener; },
+    dispatch(type: string) { return listeners[type]({ preventDefault() {} }); },
   };
+}
+
+type Fake = (...args: any[]) => Promise<unknown>;
+
+interface PageOptions {
+  check: Fake;
+  save?: Fake;
+  connect?: Fake;
+  appVersion?: Fake;
+  savedVersion?: Fake;
 }
 
 async function page({
   check,
-  save = async origin => origin,
+  save = async (origin: string) => origin,
   connect = async () => {},
   appVersion = async () => '1.2.3',
   savedVersion = async () => null,
-}) {
+}: PageOptions) {
   const elements = Object.fromEntries([
     'digital-fortress-url-form', 'digital-fortress-url', 'digital-fortress-status', 'digital-fortress-connect',
     'app-version', 'website-version',
   ].map(id => [id, element()]));
   elements['website-version'].hidden = true;
 
-  const invoke = async (command, args) => {
+  const invoke = async (command: string, args: any) => {
     if (command === 'saved_digital_fortress_url') return null;
     if (command === 'app_version') return appVersion();
     if (command === 'saved_digital_fortress_version') return savedVersion();
@@ -40,7 +51,7 @@ async function page({
     throw new Error(`Unexpected command: ${command}`);
   };
   runInNewContext(script, {
-    document: { getElementById: id => elements[id] },
+    document: { getElementById: (id: string) => elements[id] },
     window: { __TAURI__: { core: { invoke } }, digitalFortressApp: { showDigitalFortress: connect } },
   });
   await new Promise(resolve => setTimeout(resolve));
@@ -49,13 +60,13 @@ async function page({
 
 // @spec CLIENT-011 CLIENT-013 CLIENT-028 CLIENT-071 CLIENT-072
 it('checks, saves, and automatically hands off to browser sign-in in order', async () => {
-  let resolveCheck;
+  let resolveCheck!: (value: unknown) => void;
   const checked = new Promise(resolve => { resolveCheck = resolve; });
-  const calls = [];
+  const calls: unknown[] = [];
   const elements = await page({
     check: () => { calls.push('check'); return checked; },
-    save: async origin => { calls.push(['save', origin]); return origin; },
-    connect: async (origin, options) => { calls.push(['connect', origin, options.autoSignIn]); },
+    save: async (origin: string) => { calls.push(['save', origin]); return origin; },
+    connect: async (origin: string, options: { autoSignIn: boolean }) => { calls.push(['connect', origin, options.autoSignIn]); },
   });
   const input = elements['digital-fortress-url'];
   const status = elements['digital-fortress-status'];
@@ -85,9 +96,9 @@ it('checks, saves, and automatically hands off to browser sign-in in order', asy
 
 // @spec CLIENT-012 CLIENT-013 CLIENT-028
 it('distinguishes errors and does not restore an outdated result', async () => {
-  let resolveCheck;
+  let resolveCheck!: (value: unknown) => void;
   const checked = new Promise(resolve => { resolveCheck = resolve; });
-  const elements = await page({ check: input => input === 'bad' ? Promise.reject('Invalid address') : checked });
+  const elements = await page({ check: (input: string) => input === 'bad' ? Promise.reject('Invalid address') : checked });
   const input = elements['digital-fortress-url'];
   const status = elements['digital-fortress-status'];
 
@@ -119,11 +130,11 @@ it('presents an unsuccessful connection check as an error', async () => {
 
 // @spec CLIENT-013 CLIENT-026 CLIENT-071
 it('saves and displays the discovered origin, not the entered alias, without another confirmation', async () => {
-  const calls = [];
+  const calls: unknown[] = [];
   const elements = await page({
     check: async () => ({ origin: 'https://digital-fortress.example.com', outcome: { kind: 'signInRequired' } }),
-    save: async origin => { calls.push(['save', origin]); return origin; },
-    connect: async origin => { calls.push(['connect', origin]); },
+    save: async (origin: string) => { calls.push(['save', origin]); return origin; },
+    connect: async (origin: string) => { calls.push(['connect', origin]); },
   });
   elements['digital-fortress-url'].value = 'https://alias.example.com';
   await elements['digital-fortress-url-form'].dispatch('submit');
@@ -134,13 +145,13 @@ it('saves and displays the discovered origin, not the entered alias, without ano
 
 // @spec CLIENT-028 CLIENT-071 CLIENT-072
 it('does not save or sign in after an edit invalidates a check, even if a newer check completes first', async () => {
-  let resolveOld;
+  let resolveOld!: (value: unknown) => void;
   const old = new Promise(resolve => { resolveOld = resolve; });
-  const calls = [];
+  const calls: unknown[] = [];
   const elements = await page({
-    check: async input => input === 'old.example.com' ? old : { origin: 'https://new.example.com', outcome: { kind: 'reachable' } },
-    save: async origin => { calls.push(['save', origin]); return origin; },
-    connect: async origin => { calls.push(['connect', origin]); },
+    check: async (input: string) => input === 'old.example.com' ? old : { origin: 'https://new.example.com', outcome: { kind: 'reachable' } },
+    save: async (origin: string) => { calls.push(['save', origin]); return origin; },
+    connect: async (origin: string) => { calls.push(['connect', origin]); },
   });
   elements['digital-fortress-url'].value = 'old.example.com';
   const pending = elements['digital-fortress-url-form'].dispatch('submit');
@@ -154,8 +165,8 @@ it('does not save or sign in after an edit invalidates a check, even if a newer 
 
 // @spec CLIENT-071 CLIENT-072
 it('locks editing while saving and handing off, and surfaces save failures without starting login', async () => {
-  let rejectSave;
-  let resolveConnect;
+  let rejectSave!: (reason: unknown) => void;
+  let resolveConnect!: (value?: unknown) => void;
   const saving = new Promise((resolve, reject) => { rejectSave = reject; });
   const handoff = new Promise(resolve => { resolveConnect = resolve; });
   let signIns = 0;
@@ -198,7 +209,7 @@ it('discovery errors are visible and cannot be confirmed', async () => {
     [{ kind: 'discoveryInvalid' }, /invalid/],
     [{ kind: 'discoveryTooLarge' }, /8 KiB/],
     [{ kind: 'discoveryResponse', status: 403 }, /HTTP 403/],
-  ]) {
+  ] as [object, RegExp][]) {
     const elements = await page({
       check: async () => ({ origin: 'https://alias.example.com', outcome }),
     });
@@ -235,7 +246,7 @@ it('omits the website version silently when the startup probe fails', async () =
 
 // @spec CLIENT-032
 it('shows the checked website version and clears it on edit or a failed check', async () => {
-  let outcome = { kind: 'signInRequired' };
+  let outcome: { kind: string } = { kind: 'signInRequired' };
   const elements = await page({
     check: async () => ({ origin: 'https://digital-fortress.example.com', outcome, digitalFortressVersion: '1.5.0' }),
     savedVersion: async () => '1.4.0',

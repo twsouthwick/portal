@@ -371,7 +371,7 @@ the embedded WebView and activity, not Digital Fortress. The cookie-clear plugin
 packages this activity and chrome.
 
 Run the frontend regressions with
-`node --test DigitalFortress.Client/tests/embedded-frame.test.js DigitalFortress.Client/tests/sites.test.js DigitalFortress.Client/tests/theme.test.js`.
+`node --test DigitalFortress.Client/tests/embedded-frame.test.ts DigitalFortress.Client/tests/sites.test.ts DigitalFortress.Client/tests/theme.test.ts`.
 After `npm run tauri -- android init --ci` and an Android build have generated
 the Gradle project and plugin wiring, run
 `cd DigitalFortress.Client/src-tauri/gen/android && ./gradlew :tauri-plugin-embedded-cookie-clear:testDebugUnitTest`.
@@ -458,8 +458,15 @@ and the UI helpers have Node unit tests:
 cd DigitalFortress.Client/src-tauri
 cargo test --locked -p digital-fortress-session
 cd ..
-node --test tests/onboarding.test.js tests/sites.test.js
+npm run typecheck
+node --test tests/onboarding.test.ts tests/sites.test.ts
 ```
+
+The frontend and tests are TypeScript. `npm run typecheck` runs strict `tsc`
+for the browser sources (`tsconfig.json`) and the Node tests and Vite config
+(`tsconfig.node.json`). Node runs the tests directly with its built-in type
+stripping, so they must use only erasable TypeScript syntax and `.ts` import
+specifiers.
 
 Release builds require HTTPS. To check a local HTTP Digital Fortress on a loopback
 address, run a debug build with the development-only feature:
@@ -537,7 +544,7 @@ cargo install tauri-driver --version 2.1.0 --locked
 npm ci --prefix DigitalFortress.Client
 Push-Location DigitalFortress.Client
 npm run tauri -- build --debug --no-bundle
-$env:DIGITAL_FORTRESS_CLIENT_TEST_ADAPTER = './adapters/windows-tauri.js'
+$env:DIGITAL_FORTRESS_CLIENT_TEST_ADAPTER = './adapters/windows-tauri.ts'
 npm run test:e2e
 Pop-Location
 ./DigitalFortress.Client/smoke-windows.ps1
@@ -609,7 +616,7 @@ configuration described below.
 
 ### Client test architecture
 
-The shared tests in `DigitalFortress.Client/tests/client.test.js` define the UI
+The shared tests in `DigitalFortress.Client/tests/client.test.ts` define the UI
 assertions once. They use a small adapter contract (`launch`, `isVisible`,
 `captureScreenshot`, `diagnostics`, and `cleanup`) selected with
 `DIGITAL_FORTRESS_CLIENT_TEST_ADAPTER`. Each adapter exports `createAdapter()` returning

@@ -1092,7 +1092,7 @@ cookies. Linux and Windows retain their existing child-webview frame.
 | Manual Digital Fortress URL check | Rust host optionally resolves an externally supplied well-known document, then probes `/api/manifest` without credentials or redirects; the confirmed origin is saved untrusted. **[issues #15 and #16]** | Probe from the WebView; follow redirects; save on entry. | Keeps the network policy out of the WebView CSP, avoids leaking requests to redirect targets, and preserves confirmation and no-trust criteria. |
 | Visual identity | System light/dark Fluent-style neutrals and blue controls, the concentric-walls mark shared with the app icon and web service, and category colors assigned by display order. **[owner-selected 2026-11-30]** | Match the portal's dark scheme only; replace category colors with neutral cards. | Aligns the app with the web Digital Fortress while retaining the owner's preferred system themes and category distinctions. |
 | Website version source | `Digital-Fortress-Version` header on the existing manifest probe; startup re-probes the saved origin. **[owner-selected 2026-11-28]** | Anonymous `/api/version` endpoint; field in the well-known document. | No extra request during a check; works without a well-known document. |
-| UI verification | Shared Node E2E assertions use platform adapters. **[inferred]** | Separate assertions for each platform. | `DigitalFortress.Client/tests/client.test.js` shares assertions and adapters. |
+| UI verification | Shared Node E2E assertions use platform adapters. **[inferred]** | Separate assertions for each platform. | `DigitalFortress.Client/tests/client.test.ts` shares assertions and adapters. |
 
 ## Open Questions & Future Decisions
 

@@ -1,25 +1,28 @@
-const invoke = window.__TAURI__.core.invoke;
-const $ = id => document.getElementById(id);
-const back = $('frame-back');
+import type { FrameInfo, LoadState } from './types.ts';
+
+const tauri = window.__TAURI__!;
+const invoke = tauri.core.invoke;
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const back = $<HTMLButtonElement>('frame-back');
 const divider = $('frame-divider');
 const pageTitle = $('page-title');
 const error = $('frame-error');
 const loading = $('frame-loading');
 const progress = $('frame-progress');
 
-function report(cause) {
+function report(cause: unknown) {
   error.textContent = `Could not control the embedded site: ${String(cause)}`;
   error.hidden = false;
 }
 
 /** @spec CLIENT-095 CLIENT-096 */
-function showLoading(state) {
+function showLoading(state: LoadState) {
   loading.hidden = state.loaded;
   progress.hidden = !(state.loaded && state.loading);
 }
 
 /** @spec CLIENT-087 CLIENT-088 CLIENT-097 */
-function showTitle(title) {
+function showTitle(title: string | null | undefined) {
   const shown = typeof title === 'string' && title.length > 0;
   pageTitle.textContent = shown ? title : '';
   pageTitle.hidden = !shown;
@@ -27,7 +30,7 @@ function showTitle(title) {
 }
 
 /** @spec CLIENT-064 CLIENT-065 CLIENT-066 */
-async function navigate(command) {
+async function navigate(command: string) {
   back.disabled = true;
   error.hidden = true;
   try {
@@ -51,12 +54,12 @@ async function resize() {
 
 async function start() {
   try {
-    const unlisten = await window.__TAURI__.event.listen(
+    const unlisten = await tauri.event.listen<string | null>(
       'embedded-title',
       event => showTitle(event.payload),
     );
     window.addEventListener('beforeunload', unlisten, { once: true });
-    const unlistenLoading = await window.__TAURI__.event.listen(
+    const unlistenLoading = await tauri.event.listen<LoadState>(
       'embedded-loading',
       event => showLoading(event.payload),
     );
@@ -65,7 +68,7 @@ async function start() {
     report(cause);
   }
   try {
-    const info = await invoke('embedded_frame_info');
+    const info = await invoke<FrameInfo>('embedded_frame_info');
     $('site-name').textContent = info.siteName;
     showTitle(info.pageTitle);
     showLoading(info);
@@ -87,7 +90,7 @@ async function start() {
     if (refreshing) return;
     refreshing = true;
     try {
-      const info = await invoke('embedded_frame_info');
+      const info = await invoke<FrameInfo>('embedded_frame_info');
       showTitle(info.pageTitle);
       showLoading(info);
     } catch (cause) {

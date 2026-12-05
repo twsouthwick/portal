@@ -172,8 +172,8 @@ whenever `server` is.
 | `DigitalFortress.slnx`, other `*.csproj` | `server`, `release-info` |
 | `DigitalFortress.Web/**` (including `package*.json`, `ts/`, `css/`, `sites/`), `DigitalFortress.Web.Tests/**`, `DigitalFortress.Core/**`, `DigitalFortress.Kubernetes/**`, `DigitalFortress.Kubernetes.Tests/**`, `DigitalFortress.ServiceDefaults/**`, `DigitalFortress.AppHost/**`, `aspire.config.json` | `server` |
 | `chart/**` | `release-checks` |
-| `DigitalFortress.Client/smoke-windows.ps1`, `DigitalFortress.Client/setup-webdriver-windows.ps1`, `DigitalFortress.Client/tests/adapters/windows-tauri.js` | `windows-client` |
-| `DigitalFortress.Client/smoke-linux.sh`, `DigitalFortress.Client/tests/adapters/linux-tauri.js` | `linux-client`, `windows-client` (the Windows adapter imports the Linux adapter) |
+| `DigitalFortress.Client/smoke-windows.ps1`, `DigitalFortress.Client/setup-webdriver-windows.ps1`, `DigitalFortress.Client/tests/adapters/windows-tauri.ts` | `windows-client` |
+| `DigitalFortress.Client/smoke-linux.sh`, `DigitalFortress.Client/tests/adapters/linux-tauri.ts` | `linux-client`, `windows-client` (the Windows adapter imports the Linux adapter) |
 | `DigitalFortress.Client/scripts/android-smoke.sh` | `android` and native `android` |
 | `DigitalFortress.Client/tests/**` (shared suite and Android adapters, whose unit tests run on every platform) | `linux-client`, `windows-client`, `android` |
 | Other `DigitalFortress.Client/**` (sources, `src-tauri/`, `package*.json`, `Cargo.*`, config) | All client jobs, `release-info`, and native builds |

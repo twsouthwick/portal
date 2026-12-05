@@ -18,15 +18,15 @@ test('pull requests select only the jobs their paths can affect', () => {
     ['shared .NET project', ['DigitalFortress.ServiceDefaults/DigitalFortress.ServiceDefaults.csproj', 'DigitalFortress.slnx'], ['server', 'release-info']],
     ['tests and AppHost', ['DigitalFortress.Web.Tests/FooTests.cs', 'DigitalFortress.Kubernetes.Tests/FooTests.cs', 'DigitalFortress.AppHost/AppHost.cs', 'aspire.config.json'], ['server']],
     ['chart-only', ['chart/values.yaml', 'chart/README.md'], ['release-checks']],
-    ['client source', ['DigitalFortress.Client/src/main.js'], client],
+    ['client source', ['DigitalFortress.Client/src/main.ts'], client],
     ['client lockfile', ['DigitalFortress.Client/src-tauri/Cargo.lock'], client],
-    ['shared UI tests', ['DigitalFortress.Client/tests/client.test.js'], ['linux-client', 'windows-client', 'android']],
-    ['Android adapter', ['DigitalFortress.Client/tests/adapters/android-webview.js'], ['linux-client', 'windows-client', 'android']],
-    ['Linux adapter', ['DigitalFortress.Client/tests/adapters/linux-tauri.js'], ['linux-client', 'windows-client']],
+    ['shared UI tests', ['DigitalFortress.Client/tests/client.test.ts'], ['linux-client', 'windows-client', 'android']],
+    ['Android adapter', ['DigitalFortress.Client/tests/adapters/android-webview.ts'], ['linux-client', 'windows-client', 'android']],
+    ['Linux adapter', ['DigitalFortress.Client/tests/adapters/linux-tauri.ts'], ['linux-client', 'windows-client']],
     ['Linux smoke', ['DigitalFortress.Client/smoke-linux.sh'], ['linux-client', 'windows-client']],
-    ['Windows adapter', ['DigitalFortress.Client/tests/adapters/windows-tauri.js', 'DigitalFortress.Client/smoke-windows.ps1', 'DigitalFortress.Client/setup-webdriver-windows.ps1'], ['windows-client']],
+    ['Windows adapter', ['DigitalFortress.Client/tests/adapters/windows-tauri.ts', 'DigitalFortress.Client/smoke-windows.ps1', 'DigitalFortress.Client/setup-webdriver-windows.ps1'], ['windows-client']],
     ['Android smoke script', ['DigitalFortress.Client/scripts/android-smoke.sh'], ['android']],
-    ['cross-component', ['DigitalFortress.Web/Program.cs', 'chart/values.yaml', 'DigitalFortress.Client/tests/adapters/windows-tauri.js'], ['server', 'release-checks', 'windows-client']],
+    ['cross-component', ['DigitalFortress.Web/Program.cs', 'chart/values.yaml', 'DigitalFortress.Client/tests/adapters/windows-tauri.ts'], ['server', 'release-checks', 'windows-client']],
   ];
   for (const [name, files, expected] of cases) {
     const selection = pr(files);

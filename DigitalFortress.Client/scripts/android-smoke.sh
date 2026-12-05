@@ -103,7 +103,7 @@ ui_test() {
   echo "::group::Run shared Android UI tests"
   (
     cd DigitalFortress.Client
-    DIGITAL_FORTRESS_CLIENT_TEST_ADAPTER=./adapters/android-uiautomator2.js npm run test:e2e
+    DIGITAL_FORTRESS_CLIENT_TEST_ADAPTER=./adapters/android-uiautomator2.ts npm run test:e2e
   )
   echo "::endgroup::"
 }

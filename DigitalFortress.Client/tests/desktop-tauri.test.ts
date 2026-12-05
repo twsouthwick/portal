@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { isVisible } from './adapters/linux-tauri.js';
+import { isVisible } from './adapters/linux-tauri.ts';
 
-function driverFor(elements) {
+interface FakeElement {
+  tag: string;
+  text: string;
+  visible: boolean;
+}
+
+function driverFor(elements: FakeElement[]): any {
   return {
-    async wait(condition) { return condition(); },
-    async findElements(locator) {
+    async wait(condition: () => unknown) { return condition(); },
+    async findElements(locator: { value: string }) {
       const selectors = locator.value.split(',').map(selector => selector.trim());
       return elements.filter(element => selectors.includes(`main ${element.tag}`)).map(element => ({
         async isDisplayed() { return element.visible; },

@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { createSession, isVisible } from './adapters/android-uiautomator2.js';
+import { createSession, isVisible } from './adapters/android-uiautomator2.ts';
 
-function driverFor(attributes, text = '') {
+function driverFor(attributes: Record<string, string>, text = ''): any {
   const element = {
     async getText() { return text; },
-    async getDomAttribute(name) { return attributes[name] ?? null; },
+    async getDomAttribute(name: string) { return attributes[name] ?? null; },
     async isDisplayed() { throw new Error('Native visibility must not execute JavaScript'); },
   };
   return {
-    async wait(condition) { return condition(); },
+    async wait(condition: () => unknown) { return condition(); },
     async findElements() {
       return [{ async findElements() { return [element]; } }];
     },
@@ -26,7 +26,7 @@ it('checks native visibility for matching WebView content', async () => {
 });
 
 it('records matching native visibility when an assertion fails', async () => {
-  const observations = [];
+  const observations: string[] = [];
   assert.equal(await isVisible(
     driverFor({ displayed: 'false' }, 'Digital Fortress'),
     { text: 'Digital Fortress' },
@@ -38,7 +38,7 @@ it('records matching native visibility when an assertion fails', async () => {
 // @spec DELIVERY-030
 it('retries session creation once after adb reports the device unavailable', async () => {
   for (const message of ["Error executing adbExec. Original error: 'adb: device offline'", "error: device 'emulator-5554' not found"]) {
-    const events = [];
+    const events: string[] = [];
     let attempts = 0;
     const session = await createSession(async () => {
       if (++attempts === 1) throw new Error(message);

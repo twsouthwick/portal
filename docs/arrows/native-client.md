@@ -20,18 +20,20 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/native-client/native-client-specs.md`
 
 ### Tests
-- `DigitalFortress.Client/tests/client.test.js`
-- `DigitalFortress.Client/tests/desktop-tauri.test.js`
-- `DigitalFortress.Client/tests/header-layout.js`
-- `DigitalFortress.Client/tests/onboarding.test.js`
-- `DigitalFortress.Client/tests/sites.test.js`
-- `DigitalFortress.Client/tests/embedded-frame.test.js`
-- `DigitalFortress.Client/tests/theme.test.js`
+- `DigitalFortress.Client/tests/client.test.ts`
+- `DigitalFortress.Client/tests/desktop-tauri.test.ts`
+- `DigitalFortress.Client/tests/header-layout.ts`
+- `DigitalFortress.Client/tests/adapters/types.ts` — shared adapter interface
+- `DigitalFortress.Client/tests/source.ts` — loads frontend TypeScript sources as JavaScript for VM-based tests
+- `DigitalFortress.Client/tests/onboarding.test.ts`
+- `DigitalFortress.Client/tests/sites.test.ts`
+- `DigitalFortress.Client/tests/embedded-frame.test.ts`
+- `DigitalFortress.Client/tests/theme.test.ts`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/test/java/app/swick/digitalfortress/client/EmbeddedFrameTest.kt`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/test/java/app/swick/digitalfortress/client/EmbeddedSiteActivityTest.kt`
-- `DigitalFortress.Client/tests/android-plugin-config.test.js`
-- `DigitalFortress.Client/tests/android-uiautomator2.test.js`
-- `DigitalFortress.Client/tests/android-webview.test.js`
+- `DigitalFortress.Client/tests/android-plugin-config.test.ts`
+- `DigitalFortress.Client/tests/android-uiautomator2.test.ts`
+- `DigitalFortress.Client/tests/android-webview.test.ts`
 - `DigitalFortress.Client/smoke-linux.sh`
 - `DigitalFortress.Client/smoke-windows.ps1`
 - `.github/scripts/native-release.test.mjs`
@@ -43,9 +45,12 @@ navigation only; update it when references or spec ranges change.
 
 ### Code
 - `DigitalFortress.Client/index.html`
-- `DigitalFortress.Client/src/main.js`
-- `DigitalFortress.Client/src/digital-fortress.js`
-- `DigitalFortress.Client/src/sites.js`
+- `DigitalFortress.Client/src/main.ts`
+- `DigitalFortress.Client/src/digital-fortress.ts`
+- `DigitalFortress.Client/src/sites.ts`
+- `DigitalFortress.Client/src/types.ts` — frontend types for host command and event payloads
+- `DigitalFortress.Client/src/globals.d.ts`
+- `DigitalFortress.Client/tsconfig.json`, `DigitalFortress.Client/tsconfig.node.json` — strict type-checking (`npm run typecheck`)
 - `DigitalFortress.Client/src/style.css`
 - `DigitalFortress.Client/src/theme.css`
 - `DigitalFortress.Client/src-tauri/onboarding/`
@@ -53,7 +58,7 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Client/src-tauri/src/lib.rs` — Tauri commands and live subscription wiring
 - `DigitalFortress.Client/src-tauri/src/embedded.rs`
 - `DigitalFortress.Client/embedded-frame.html`
-- `DigitalFortress.Client/src/embedded-frame.js`
+- `DigitalFortress.Client/src/embedded-frame.ts`
 - `DigitalFortress.Client/src/embedded-frame.css`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/main/java/app/swick/digitalfortress/client/EmbeddedFrame.kt`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/main/java/app/swick/digitalfortress/client/EmbeddedSiteActivity.kt`
@@ -114,7 +119,7 @@ smoke scripts.
 ## Key Findings
 
 CLIENT-067–069 are cited by the bootstrap HTML, style, startup routing, and
-`sites.test.js`. The initial HTML hides onboarding and digital fortress views; startup
+`sites.test.ts`. The initial HTML hides onboarding and digital fortress views; startup
 errors dismiss loading and remain visible.
 
 1. The Rust host registers onboarding commands plus session startup, refresh,
@@ -123,7 +128,7 @@ errors dismiss loading and remain visible.
    (`DigitalFortress.Client/src-tauri/src/lib.rs`).
 2. The Digital Fortress onboarding page presents a compact Connect form,
    asynchronous checking, and automatic save and browser sign-in (`DigitalFortress.Client/index.html`,
-   `DigitalFortress.Client/src/main.js`, `DigitalFortress.Client/src/style.css`).
+   `DigitalFortress.Client/src/main.ts`, `DigitalFortress.Client/src/style.css`).
 3. Without a usable OS credential store, the session falls back to memory
    only and the cache is not persisted (`credential_store()` in
    `DigitalFortress.Client/src-tauri/src/lib.rs`).
