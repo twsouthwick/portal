@@ -352,9 +352,12 @@ async function refreshPreference(epoch = preferenceEpoch) {
   let migrationPending = false;
   try {
     const loaded = await invoke('refresh_profile');
-    if (!setPreference(loaded, epoch) || loaded.status !== 'upToDate' || !loaded.canWrite || !loaded.scope) return;
+    // A pushed profile view may supersede this response; migrate against it when it is for the same scope.
+    const current = setPreference(loaded, epoch) ? loaded
+      : epoch === preferenceEpoch && preferenceView?.scope === loaded.scope ? preferenceView : null;
+    if (!current || current.status !== 'upToDate' || !current.canWrite || !current.scope) return;
     profileLoaded = true;
-    const entry = claimMigration(loaded.scope);
+    const entry = claimMigration(current.scope);
     if (!entry) {
       migrationError = null;
       return;

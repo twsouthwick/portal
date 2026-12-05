@@ -834,6 +834,29 @@ it('does not remove a changed legacy value after a migration response', async ()
   assert.match(page.elements['offline-filter-status'].textContent, /retained/i);
 });
 
+// @spec CLIENT-105 CLIENT-117
+it('still migrates a legacy value when a pushed profile view supersedes the refresh response', async () => {
+  const storage = new Map([['hideOfflineApps', 'true']]);
+  let resolveRefresh;
+  const page = await catalogPage({ sites: [] }, {
+    storage,
+    waitForStartup: false,
+    commands: {
+      refresh_profile: () => new Promise(resolve => { resolveRefresh = resolve; }),
+      migrate_hide_offline_apps: ({ value }) => profileView(value, { revision: 2000, outcome: 'imported' }),
+    },
+  });
+  for (let attempt = 0; attempt < 10 && !resolveRefresh; attempt++) await settle();
+  assert.ok(resolveRefresh, 'refresh was started');
+  await page.emit('profile-view', profileView(false, { revision: 1000, isSet: false }));
+  resolveRefresh(profileView(false, { isSet: false }));
+  await page.startup;
+  const migration = page.calls.find(call => call.command === 'migrate_hide_offline_apps');
+  assert.equal(migration?.args.value, true);
+  assert.equal(storage.has('hideOfflineApps'), false);
+  assert.equal(page.elements['hide-offline-apps'].checked, true);
+});
+
 // @spec CLIENT-111 CLIENT-108 CLIENT-109
 it('keeps an abandoned migration visible and never sends it to a new scope', async () => {
   const storage = new Map([
