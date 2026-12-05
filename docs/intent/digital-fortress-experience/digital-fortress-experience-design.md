@@ -149,6 +149,12 @@ Used launch counts are synchronized to the signed-in account (see Account Most
 Used synchronization). Browser detection and app launch
 are implemented in `DigitalFortress.Web/ts/` and called through `IClientBrowserSession`.
 
+Browser module imports and new-tab launches log JavaScript exceptions and
+rethrow them to the caller; they do not turn a failed operation into success.
+Preference toolbar event handlers rely on Blazor's event rendering and the
+preference model's change notifications, including asynchronous loading and
+completion, rather than issuing duplicate renders.
+
 ### Browser personal sites (approved under owner delegation; issue #96)
 
 The web experience combines the caller's personal profile with the

@@ -6,6 +6,8 @@ using System.Text;
 using System.Text.Json;
 using DigitalFortress.Web.Browser;
 using DigitalFortress.Web.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.JSInterop;
 using Xunit;
@@ -14,6 +16,75 @@ namespace DigitalFortress.Web.Tests;
 
 public sealed class BrowserOfflinePreferenceTests
 {
+    // @spec UX-007
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BrowserInteropFailuresAreLoggedAndRethrown(bool failImport)
+    {
+        var failure = new JSException("Browser operation failed");
+        var logging = new InteropLoggerProvider();
+        var services = new ServiceCollection();
+        services.AddLogging(builder => builder.AddProvider(logging));
+        services.AddSingleton<IJSRuntime>(new FailingBrowserRuntime(failure, failImport));
+        services.AddClientBrowserSession();
+        var provider = services.BuildServiceProvider();
+        var browser = provider.GetRequiredService<IClientBrowserSession>();
+
+        try
+        {
+            var thrown = await Assert.ThrowsAsync<JSException>(() => browser.OpenUrlInNewTabAsync("https://site.test/"));
+            Assert.Same(failure, thrown);
+            Assert.Contains(logging.Exceptions, exception => ReferenceEquals(exception, failure));
+        }
+        finally
+        {
+            if (failImport)
+                await Assert.ThrowsAsync<JSException>(() => provider.DisposeAsync().AsTask());
+            else
+                await provider.DisposeAsync();
+        }
+    }
+
+    private sealed class FailingBrowserRuntime(JSException failure, bool failImport) : IJSRuntime
+    {
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
+            failImport
+                ? ValueTask.FromException<TValue>(failure)
+                : ValueTask.FromResult((TValue)(object)new FailingBrowserModule(failure));
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
+            failImport
+                ? ValueTask.FromException<TValue>(failure)
+                : ValueTask.FromResult((TValue)(object)new FailingBrowserModule(failure));
+    }
+
+    private sealed class FailingBrowserModule(JSException failure) : IJSObjectReference
+    {
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
+            ValueTask.FromException<TValue>(failure);
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
+            ValueTask.FromException<TValue>(failure);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class InteropLoggerProvider : ILoggerProvider
+    {
+        public List<Exception?> Exceptions { get; } = [];
+        public ILogger CreateLogger(string categoryName) => new InteropLogger(Exceptions);
+        public void Dispose() { }
+
+        private sealed class InteropLogger(List<Exception?> exceptions) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+                Func<TState, Exception?, string> formatter) => exceptions.Add(exception);
+        }
+    }
+
     // @spec UX-024 UX-028
     [Theory]
     [InlineData(null, false)]
