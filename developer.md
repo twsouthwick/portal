@@ -118,8 +118,10 @@ returns `503`, not an empty success.
 
 The browser Hide offline apps switch calls this service in process, using the
 current profile ETag. Initial interactive loading and **Refresh preference**
-read the server; refresh discards unsaved drafts. Stale saves refetch but require
-an explicit retry. Legacy browser migration uses the separate failure-propagating
+read the server; refresh discards unsaved drafts. Account-scoped invalidations
+also refresh open browser circuits, retaining an unsaved value and its original
+validator until a conflict is reported. Stale saves refetch but require an
+explicit retry. Legacy browser migration uses the separate failure-propagating
 `IPreferenceMigrationStorage`, not the fallback-returning local-storage helpers.
 Its `hideOfflineApps.accountMigration.v1` journal uses Web Locks for cross-tab
 claims and binds a pending UUID/value to an opaque instance/issuer/subject hash.
@@ -135,6 +137,10 @@ site-scoped merge patches, each with the current ETag. Stale (`412`) or
 missing-site (`404`) writes refresh the list and ETag but keep the draft for an
 explicit retry. `BrowserProfileSnapshots` shares successful writes so the Hide
 offline apps preference and personal sites in one circuit keep the latest ETag.
+It arbitrates reads and write responses by circuit revision; when a successful
+write is overtaken, it re-reads rather than treating opaque ETags as ordered.
+If that revalidation fails, the UI distinguishes a confirmed write from an
+unavailable current profile.
 `SiteProvider` composes personal sites with the filtered managed catalog only
 for presentation; entries are identified by `(SiteInfo.Source, Id)` and
 personal sites are never click-tracked or added to the shared catalog snapshot.
@@ -223,11 +229,14 @@ repeat a read if another invalidation arrives during it. ETags are opaque
 equality validators; discard obsolete responses and use the latest accepted
 ETag for conditional writes. The stream closes at token expiry, so clients
 refresh credentials and reconnect. Blazor circuits use the in-process
-`UserProfileService.Subscribe` method and dispose it on account changes or
-circuit shutdown. Automatic client presentation remains separate from this
-server notification infrastructure. Profile-watch failures do not signal the
-managed catalog stream; `unavailable` indicates notification delivery is
-unsynchronized, not necessarily that an individual profile read has failed.
+`UserProfileService.Subscribe` method before their first profile read and
+dispose it on account changes or circuit shutdown. `BrowserProfileObserver`
+coalesces invalidations, re-reads on recovery, and dispatches accepted updates
+to the renderer. It reports monitoring unavailability separately from profile
+and managed-catalog failures. Native client presentation still uses manual
+refresh. Profile-watch failures do not signal the managed catalog stream;
+`unavailable` indicates notification delivery is unsynchronized, not
+necessarily that an individual profile read has failed.
 
 To check the bundled site roles, sign in as `admin` and verify Site 1 and
 `/site1/content/icon.png` are accessible. In a separate browser session, sign

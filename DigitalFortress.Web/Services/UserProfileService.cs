@@ -20,6 +20,8 @@ public sealed record UserProfileMigration(string Outcome, UserProfileSnapshot Sn
 /// </summary>
 public sealed class UserProfileService(IUserProfileProvider provider, UserProfileStoreOptions options)
 {
+    internal string? InstanceId => options.InstanceId?.Trim();
+
     // @spec AUTH-038 SITE-045
     public UserProfileChangeSubscription Subscribe(ClaimsPrincipal principal) =>
         provider.Subscribe(ResolveIdentity(principal));

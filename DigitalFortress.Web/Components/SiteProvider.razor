@@ -18,6 +18,7 @@
             </FluentStack>
         </FluentCard>
     </div>
+    <PersonalSitesManager />
 }
 else if (_filtered is { } && ChildContent is { } && _browserInfo is { })
 {
@@ -47,7 +48,7 @@ else
     private bool _unavailable;
     private IDisposable? _subscription;
     private int _version;
-    private int _authGeneration;
+    private int _identityVersion;
     private bool _disposed;
 
     [Parameter]
@@ -66,6 +67,15 @@ else
     public BrowserPersonalSites PersonalSites { get; set; } = null!;
 
     [Inject]
+    public BrowserOfflinePreference Preference { get; set; } = null!;
+
+    [Inject]
+    public BrowserProfileSnapshots ProfileSnapshots { get; set; } = null!;
+
+    [Inject]
+    public BrowserProfileObserver ProfileObserver { get; set; } = null!;
+
+    [Inject]
     public ILogger<SiteProvider> Logger { get; set; } = null!;
 
     // @spec UX-018
@@ -80,28 +90,40 @@ else
 
     private void OnPersonalSitesChanged() => _ = InvokeAsync(Compose);
 
-    // @spec UX-029
-    private void OnAuthenticationStateChanged(Task<AuthenticationState> state) => _ = InvokeAsync(async () =>
+    // @spec UX-029 UX-032
+    private void OnAuthenticationStateChanged(Task<AuthenticationState> state)
     {
-        var generation = ++_authGeneration;
-        _version++;
-        _managed = null;
-        _lastManaged = null;
-        _managedFailed = false;
-        _filtered = null;
-        _unavailable = false;
-        PersonalSites.Clear();
-        StateHasChanged();
-        var user = (await state).User;
-        if (_disposed || _browserInfo is null || generation != _authGeneration) return;
-        await Task.WhenAll(PersonalSites.RefreshAsync(user), RefreshAsync());
-    });
+        var current = Interlocked.Increment(ref _identityVersion);
+        PersonalSites.InvalidatePending();
+        Preference.InvalidatePending();
+        _ = InvokeAsync(async () =>
+        {
+            if (!CurrentIdentity(current)) return;
+            ProfileObserver.Stop();
+            ProfileSnapshots.Reset();
+            _version++;
+            _managed = null;
+            _lastManaged = null;
+            _filtered = null;
+            _managedFailed = false;
+            _unavailable = false;
+            PersonalSites.Clear();
+            Preference.Clear();
+            StateHasChanged();
+            var user = (await state).User;
+            if (!CurrentIdentity(current) || _browserInfo is null) return;
+            StartProfileUpdates(user, current);
+            await Task.WhenAll(PersonalSites.RefreshAsync(user), RefreshAsync());
+        });
+    }
 
+    // @spec UX-031 UX-032
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
             var browserInfo = await BrowserSession.GetBrowserInfoAsync();
+            if (_disposed) return;
 
             Logger.LogInformation(
                 "Browser Info - Browser: {Browser} [{BrowserVersion}], Platform: {Platform}, Version: {PlatformVersion}, Architecture: {Architecture}, IsMobile: {IsMobile}, IsPrivate: {IsPrivate}",
@@ -114,12 +136,19 @@ else
                 browserInfo.IsPrivate);
 
             _browserInfo = browserInfo;
-            var generation = _authGeneration;
+            var current = Volatile.Read(ref _identityVersion);
             var state = await AuthStateProvider.GetAuthenticationStateAsync();
-            if (_disposed || generation != _authGeneration) return;
+            if (!CurrentIdentity(current)) return;
+            StartProfileUpdates(state.User, current);
             await Task.WhenAll(PersonalSites.RefreshAsync(state.User), RefreshAsync());
         }
     }
+
+    private void StartProfileUpdates(ClaimsPrincipal user, int identityVersion) =>
+        ProfileObserver.Start(user, work => InvokeAsync(work), () => CurrentIdentity(identityVersion));
+
+    private bool CurrentIdentity(int identityVersion) =>
+        !_disposed && identityVersion == Volatile.Read(ref _identityVersion);
 
     // @spec UX-018 UX-019 UX-020
     private async Task RefreshAsync()
@@ -178,9 +207,16 @@ else
     public void Dispose()
     {
         _disposed = true;
+        Interlocked.Increment(ref _identityVersion);
+        PersonalSites.InvalidatePending();
+        Preference.InvalidatePending();
+        ProfileObserver.Stop();
+        ProfileSnapshots.Reset();
         _subscription?.Dispose();
         PersonalSites.Changed -= OnPersonalSitesChanged;
         AuthStateProvider.AuthenticationStateChanged -= OnAuthenticationStateChanged;
+        PersonalSites.Clear();
+        Preference.Clear();
     }
 
     private IEnumerable<SiteInfo> Filter(IEnumerable<SiteInfo> other, ClaimsPrincipal user, BrowserInfo browserInfo)
