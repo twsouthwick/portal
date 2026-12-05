@@ -9,7 +9,7 @@ export const JOBS = [
 
 // Workflow job IDs gated by each aggregate `required` job, mapped to selection keys.
 export const WORKFLOW_JOBS = {
-  build: { server: 'server', 'release-checks': 'release-checks', 'linux-client': 'linux-client', 'windows-client': 'windows-client' },
+  build: { server: 'server', 'server-image': 'server', 'release-checks': 'release-checks', 'linux-client': 'linux-client', 'windows-client': 'windows-client' },
   android: { android: 'android' },
   native: { 'release-info': 'release-info', linux: 'native-linux', windows: 'native-windows', android: 'native-android' },
 };

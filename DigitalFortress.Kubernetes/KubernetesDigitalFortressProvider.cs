@@ -14,8 +14,6 @@ namespace DigitalFortress.Kubernetes;
 /// </summary>
 public sealed partial class KubernetesDigitalFortressProvider(KubernetesCatalogSnapshotStore store) : IDigitalFortressProvider
 {
-    internal static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
     // @spec SITE-030 SITE-035 SITE-036
     public ValueTask<DigitalFortressDetails> GetSiteDetailsAsync(CancellationToken cancellationToken = default)
     {

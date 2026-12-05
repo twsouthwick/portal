@@ -18,13 +18,16 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/build-delivery/build-delivery-design.md`
 
 ### EARS
-- `docs/intent/build-delivery/build-delivery-specs.md` — 31 specs
+- `docs/intent/build-delivery/build-delivery-specs.md` — 36 specs
 
 ### Tests
 - Server tests invoked by `.github/workflows/build.yaml`
 - Client tests: `DigitalFortress.Client/tests/`
 - Release workflow tests: `.github/scripts/*.test.mjs`
 - CI selection and aggregate gate tests: `.github/scripts/ci-scope.test.mjs`
+- Native AOT warning-gate tests: `.github/scripts/aot-warnings.test.mjs`
+- Native AOT warning parser and reviewed allowlist:
+  `.github/scripts/aot-warnings.mjs`, `.github/aot-warnings.allow.txt`
 - Smoke scripts: `DigitalFortress.Client/smoke-linux.sh`,
   `DigitalFortress.Client/smoke-windows.ps1`,
   `DigitalFortress.Client/scripts/android-smoke.sh`
@@ -38,8 +41,12 @@ navigation only; update it when references or spec ranges change.
 - `.github/scripts/ci-scope.mjs`
 - `.github/scripts/prerelease.mjs`
 - `.github/scripts/configure-android-signing.mjs`
+- `.github/scripts/aot-warnings.mjs`
+- `.github/aot-warnings.allow.txt`
 - `chart/`
 - `DigitalFortress.Web/DigitalFortress.Web.csproj`
+- `DigitalFortress.Web/Services/WebJsonContext.cs`
+- `DigitalFortress.Kubernetes/KubernetesJsonContext.cs`
 - `DigitalFortress.Web/package.json`
 - `DigitalFortress.Client/package.json`
 - `.devcontainer/`
@@ -51,7 +58,8 @@ navigation only; update it when references or spec ranges change.
 publish server artifacts on configured push triggers.
 
 **Key components:** .NET/npm build integration; xUnit server suite; cross-OS
-Tauri jobs; Android emulator workflow; container packaging validation; GHCR
+Tauri jobs; Android emulator workflow; Native AOT container builds on native
+x64 and arm64 runners with an IL warning gate and container smoke tests; GHCR
 multi-architecture image and OCI chart publication; versioned native
 prereleases and stable releases; devcontainer toolchain.
 
@@ -66,11 +74,12 @@ prereleases and stable releases; devcontainer toolchain.
 | Change-aware PR checks and aggregate gates | DELIVERY-023, DELIVERY-024, DELIVERY-025, DELIVERY-026, DELIVERY-027, DELIVERY-028 |
 | Android emulator resilience | DELIVERY-029, DELIVERY-030 |
 | Native artifact discovery | DELIVERY-031 |
+| Native AOT server images | DELIVERY-032, DELIVERY-033, DELIVERY-034, DELIVERY-035, DELIVERY-036 |
 
 ## Key Findings
 
-1. Pull requests validate affected builds, tests, multi-architecture container
-   packaging, and Helm lint; main and stable-tag pushes publish GHCR artifacts
+1. Pull requests validate affected builds, tests, per-architecture Native AOT
+   container builds and smoke tests, and Helm lint; main and stable-tag pushes publish GHCR artifacts
    (`.github/workflows/build.yaml`).
 2. Separate workflows exercise Linux/Windows desktop and Android debug client
    targets (`.github/workflows/build.yaml` client jobs,

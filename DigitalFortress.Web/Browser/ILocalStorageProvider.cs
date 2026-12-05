@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace DigitalFortress.Web.Browser;
 
 /// <summary>
@@ -6,12 +8,21 @@ namespace DigitalFortress.Web.Browser;
 public interface ILocalStorageProvider
 {
     /// <summary>
+    /// Members JSON interop needs to deserialize a stored value.
+    /// </summary>
+    internal const DynamicallyAccessedMemberTypes JsonSerializedMembers =
+        DynamicallyAccessedMemberTypes.PublicConstructors |
+        DynamicallyAccessedMemberTypes.PublicFields |
+        DynamicallyAccessedMemberTypes.PublicProperties;
+
+    /// <summary>
     /// Gets a value from localStorage and deserializes it from JSON
     /// </summary>
     /// <typeparam name="T">The type to deserialize to</typeparam>
     /// <param name="key">The storage key</param>
     /// <returns>The deserialized value, or null if not found or error occurred</returns>
-    Task<T?> GetItemAsync<T>(string key);
+    // @spec DELIVERY-036
+    Task<T?> GetItemAsync<[DynamicallyAccessedMembers(JsonSerializedMembers)] T>(string key);
 
     /// <summary>
     /// Serializes a value to JSON and saves it to localStorage

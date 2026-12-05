@@ -25,3 +25,11 @@ public enum SiteViewMode
     /// </summary>
     Frequency
 }
+
+// Razor component metadata roots nested types, which triggers an AOT warning for nested enums.
+internal enum SiteBrowsingLayout
+{
+    Categories,
+    AllSites,
+    Frequency
+}

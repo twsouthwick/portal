@@ -3,18 +3,87 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 
-const buildWorkflow = await readFile(new URL('../workflows/build.yaml', import.meta.url), 'utf8');
+const buildWorkflow = (await readFile(new URL('../workflows/build.yaml', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
 const webProject = await readFile(new URL('../../DigitalFortress.Web/DigitalFortress.Web.csproj', import.meta.url), 'utf8');
 const chartValues = await readFile(new URL('../../chart/values.yaml', import.meta.url), 'utf8');
 const deployment = await readFile(new URL('../../chart/templates/deployment.yaml', import.meta.url), 'utf8');
 
-// @spec DELIVERY-013 DELIVERY-014 DELIVERY-015 DELIVERY-016
+const job = (name) => {
+  const start = buildWorkflow.indexOf(`\n  ${name}:\n`);
+  assert.notEqual(start, -1, `${name} job`);
+  const next = buildWorkflow.slice(start + 1).search(/\n  [\w-]+:\n/);
+  return next === -1 ? buildWorkflow.slice(start) : buildWorkflow.slice(start, start + 1 + next);
+};
+
+// @spec DELIVERY-032
+test('server image is compiled with Native AOT per architecture on matching runners', () => {
+  assert.match(webProject, /<PublishAot>true<\/PublishAot>/);
+  assert.match(webProject, /<ContainerBaseImage>mcr\.microsoft\.com\/dotnet\/runtime-deps:11\.0-resolute-chiseled-extra<\/ContainerBaseImage>/);
+  assert.match(webProject, /ContainerEnvironmentVariable Include="ASPNETCORE_HTTP_PORTS" Value="8080"/);
+  assert.doesNotMatch(webProject, /dotnet\/aspnet:/);
+  const image = job('server-image');
+  assert.match(image, /runner: ubuntu-24\.04\n\s+rid: linux-x64\n\s+arch: amd64/);
+  assert.match(image, /runner: ubuntu-24\.04-arm\n\s+rid: linux-arm64\n\s+arch: arm64/);
+  assert.match(image, /runs-on: \$\{\{ matrix\.runner \}\}/);
+  assert.match(image, /dotnet publish DigitalFortress\.Web\/DigitalFortress\.Web\.csproj[\s\S]*--runtime \$\{\{ matrix\.rid \}\}[\s\S]*\/t:PublishContainer/);
+  assert.match(image, /\/p:ContainerImageFormat=OCI/);
+  assert.match(job('server'), /dotnet test DigitalFortress\.slnx/);
+  assert.doesNotMatch(job('server'), /PublishContainer/);
+});
+
+// @spec DELIVERY-013 DELIVERY-014 DELIVERY-032
+test('server image resolves a nonempty MinVer version after restoring the project', () => {
+  const image = job('server-image');
+  const restore = image.indexOf('dotnet restore DigitalFortress.Web/DigitalFortress.Web.csproj');
+  const version = image.indexOf('- name: Determine version');
+  assert.ok(restore >= 0 && restore < version, 'restore precedes version resolution');
+  assert.match(image, /version="\$\(dotnet msbuild DigitalFortress\.Web\/DigitalFortress\.Web\.csproj -target:MinVer -getProperty:MinVerVersion\)"/);
+  assert.match(image, /test -n "\$version"/);
+  assert.match(image, /\/p:Version=\$\{\{ steps\.version\.outputs\.version \}\}/);
+});
+
+// @spec DELIVERY-033
+test('Native AOT publish fails on IL warnings outside the reviewed allowlist', () => {
+  const image = job('server-image');
+  assert.match(image, /tee "\$RUNNER_TEMP\/aot-publish\.log"/);
+  assert.match(image, /node \.github\/scripts\/aot-warnings\.mjs "\$RUNNER_TEMP\/aot-publish\.log" \.github\/aot-warnings\.allow\.txt/);
+});
+
+// @spec DELIVERY-034
+test('each Native AOT image is smoke-tested before it is uploaded for publishing', () => {
+  const image = job('server-image');
+  const smoke = image.indexOf('Smoke test container');
+  const upload = image.indexOf('actions/upload-artifact');
+  assert.ok(smoke > 0 && upload > smoke, 'smoke test precedes upload');
+  const setup = image.indexOf('uses: docker/setup-docker-action@v5');
+  assert.ok(setup >= 0 && setup < smoke, 'OCI-capable image store precedes smoke test');
+  assert.match(image.slice(setup, smoke), /"containerd-snapshotter": true/);
+  assert.match(image, /docker image load --input "\$RUNNER_TEMP\/digital-fortress-linux-\$\{\{ matrix\.arch \}\}\.tar"/);
+  assert.match(image, /ASPNETCORE_ENVIRONMENT=Development/);
+  assert.match(image, /ASPNETCORE_HTTP_PORTS=8080/);
+  assert.match(image, /Oidc__RequireHttpsMetadata=false/);
+  assert.match(image, /\/alive/);
+  assert.match(image, /\/_framework\/blazor\.web\.js/);
+  assert.match(image, /\/api\/manifest[\s\S]*401[\s\S]*application\/problem\+json/);
+});
+
+// @spec DELIVERY-013 DELIVERY-014 DELIVERY-015 DELIVERY-016 DELIVERY-035
 test('container release workflow uses MinVer channels and publishes both Linux architectures', () => {
-  assert.match(webProject, /<RuntimeIdentifiers>linux-x64;linux-arm64<\/RuntimeIdentifiers>/);
   assert.doesNotMatch(buildWorkflow, /ContainerRuntimeIdentifiers=/);
   assert.doesNotMatch(buildWorkflow, /dotnet publish[\s\S]{0,200}--no-restore/);
   assert.match(buildWorkflow, /containerTags/);
   assert.match(buildWorkflow, /MinVerVersion/);
+  const publish = job('publish');
+  assert.match(publish, /actions\/download-artifact/);
+  assert.doesNotMatch(publish, /dotnet publish/);
+  const setup = publish.indexOf('uses: docker/setup-docker-action@v5');
+  const load = publish.indexOf('docker image load');
+  assert.ok(setup >= 0 && setup < load, 'OCI-capable image store precedes archive load');
+  assert.match(publish.slice(setup, load), /"containerd-snapshotter": true/);
+  assert.match(publish, /docker image load --input "\$RUNNER_TEMP\/server-images\/server-image-linux-\$arch\/digital-fortress-linux-\$arch\.tar"/);
+  assert.match(publish, /docker tag digital-fortress:smoke "ghcr\.io\/\$IMAGE_REPOSITORY:\$VERSION-linux-\$arch"/);
+  assert.match(publish, /docker push "ghcr\.io\/\$IMAGE_REPOSITORY:\$VERSION-linux-\$arch"/);
+  assert.match(publish, /docker buildx imagetools create --tag "ghcr\.io\/\$IMAGE_REPOSITORY:\$tag"[^\n]*"ghcr\.io\/\$IMAGE_REPOSITORY:\$VERSION-linux-amd64"[^\n]*"ghcr\.io\/\$IMAGE_REPOSITORY:\$VERSION-linux-arm64"/);
   assert.match(buildWorkflow, /docker buildx imagetools inspect/);
   assert.match(buildWorkflow, /grep -Eq 'Platform:\[\[:space:\]\]\+linux\/amd64'/);
   assert.match(buildWorkflow, /grep -Eq 'Platform:\[\[:space:\]\]\+linux\/arm64'/);

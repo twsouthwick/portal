@@ -524,8 +524,9 @@ and [ruleset permissions and availability](https://docs.github.com/en/repositori
 
 The workflows under `.github/workflows` run on pull requests to `main` and on
 pushes to `main` or `v*` tags. The main build workflow's `server` job
-restores, builds, and tests `DigitalFortress.slnx` and validates container packaging
-without pushing; its `release-checks` job lints the Helm chart and runs
+restores, builds, and tests `DigitalFortress.slnx`; its `server-image` job
+publishes and smoke-tests Native AOT containers on native Linux x64 and ARM64
+runners without pushing; and its `release-checks` job lints the Helm chart and runs
 `.github/scripts` tests; and its client jobs build/test the Linux and Windows
 native clients on x86_64 and ARM64. The separate Android workflow builds and smoke-tests an x86_64 debug
 APK. The native release workflow versions its desktop and Android artifacts
@@ -569,8 +570,8 @@ an unselected job runs. Branch protection should require only these checks
 The repository's `main` ruleset is currently disabled. An administrator
 enabling it should add these three as required status checks rather than
 individual build jobs, which are skipped when not selected. The `publish` job
-needs `server`, `release-checks`, and `required` and only runs for a full
-selection on `main` or `v*` pushes.
+needs `server`, `server-image`, `release-checks`, and `required` and only runs
+for a full selection on `main` or `v*` pushes.
 
 Replaying the last 40 merges to `main` through the selector (using average
 hosted job durations from recent runs) reduced estimated runner time from
@@ -591,9 +592,11 @@ packages must grant this repository's Actions workflow access. New packages
 are private by default; pulling them requires registry credentials unless
 their visibility is changed.
 
-The container uses the .NET 11 Ubuntu Resolute chiseled-extra ASP.NET image
-from MCR. The `server` job validates multi-architecture container packaging into
-a temporary archive without pushing. This requires access to MCR and its blob
+The server is published as a Native AOT binary in the .NET 11 Ubuntu Resolute
+chiseled-extra `runtime-deps` image from MCR. CI compiles each architecture on
+its matching native runner, rejects unreviewed trim/AOT warnings, starts each
+archive, and verifies liveness, a Blazor static asset, and the manifest's
+anonymous 401 challenge before upload. This requires access to MCR and its blob
 storage. Actual GHCR image and Helm chart pushes run only on successful main
 or stable-tag pushes; pull requests cannot validate GHCR package permissions
 or pushes.

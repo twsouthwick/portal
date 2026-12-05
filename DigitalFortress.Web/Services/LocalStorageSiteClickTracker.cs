@@ -82,7 +82,7 @@ public sealed class LocalStorageSiteClickTracker : ISiteClickTracker
         return data ?? new SiteClickData();
     }
 
-    private sealed class SiteClickData
+    internal sealed class SiteClickData
     {
         public Dictionary<string, int> ClickCounts { get; set; } = new();
     }

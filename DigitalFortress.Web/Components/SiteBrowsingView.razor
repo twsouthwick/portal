@@ -24,14 +24,14 @@
     [CascadingParameter(Name = SiteSearchBar.CatalogSitesName)]
     public IEnumerable<SiteInfo>? CatalogSites { get; set; }
 
-    private BrowsingLayout? previousLayout;
+    private SiteBrowsingLayout? previousLayout;
     private bool focusNewLayout;
 
     protected override void OnParametersSet()
     {
         var layout = Mode == SiteViewMode.Frequency
-            ? BrowsingLayout.Frequency
-            : UsesCategories(Mode) ? BrowsingLayout.Categories : BrowsingLayout.AllSites;
+            ? SiteBrowsingLayout.Frequency
+            : UsesCategories(Mode) ? SiteBrowsingLayout.Categories : SiteBrowsingLayout.AllSites;
         focusNewLayout |= previousLayout is not null && previousLayout != layout;
         previousLayout = layout;
     }
@@ -54,11 +54,4 @@
         .OrderBy(site => site.Name, StringComparer.CurrentCultureIgnoreCase)
         .ThenBy(site => site.Id, StringComparer.Ordinal)
         .ToArray();
-
-    private enum BrowsingLayout
-    {
-        Categories,
-        AllSites,
-        Frequency
-    }
 }

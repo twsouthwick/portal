@@ -279,6 +279,8 @@ Main builds publish the mutable `dev` image tag; stable `vMAJOR.MINOR.PATCH`
 releases publish version, major/minor, major, and `latest` tags. No stable
 release exists yet, so `latest` is not published; pin an exact main-build
 version instead. The Helm chart uses its matching `appVersion` by default.
+Server containers are compiled with Native AOT for Linux x86_64 and ARM64 and
+use the .NET 11 Ubuntu Resolute chiseled-extra `runtime-deps` base image.
 
 ## Further documentation
 
