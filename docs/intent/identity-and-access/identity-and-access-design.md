@@ -138,16 +138,19 @@ endpoints:
 - `DELETE /api/profile` resets user-editable settings and sites while keeping
   the generation-bearing profile record.
 
-All mutation requests require `If-Match` with the current strong profile
-ETag. A missing precondition returns `428`; an outdated ETag returns `412`.
-The conditional check and provider write are one atomic operation. A
-successful patch returns `200` with the profile and new ETag, site creation
-returns `201` with the created site and new ETag, and reset returns `204` with
-the new ETag. A successful or safely skipped migration returns `200` with its
-outcome, the resulting profile, and new ETag; repeating the same migration ID
-and body returns the recorded outcome, while reusing that ID with a different
-body returns `409`. Concurrent first writes use create-if-absent so only one
-competing request can win.
+All mutation requests require `If-Match` with a specific strong profile
+ETag; wildcard and weak validators are rejected. A missing precondition
+returns `428`; an outdated ETag returns `412`. The strong ETag reflects both
+the selected representation and stored generation, including a stable
+validator for an absent profile. The conditional check and provider write are
+one atomic operation. A successful patch returns `200` with the profile and
+new ETag, site creation returns `201` with the created site and new ETag, and
+reset returns `204` with the new ETag. A successful or safely skipped
+migration returns `200` with its outcome, current profile, and ETag;
+repeating the same migration ID and body returns the recorded outcome before
+checking a stale ETag, while reusing that ID with a different body returns
+`409`. Concurrent first writes use create-if-absent so only one competing
+request can win.
 
 Profile responses use RFC 9457 problem details for explicit authentication,
 authorization, validation, precondition, request-size, media-type, not-found,

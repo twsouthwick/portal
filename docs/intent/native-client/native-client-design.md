@@ -92,9 +92,10 @@ fallback-to-globe behavior as its existing manifest icon renderer; it does not
 accept arbitrary remote asset URLs or arbitrary CSS classes.
 
 If the native local store contains the legacy `hideOfflineApps` key, it may
-be submitted only as the approved one-time migration when the server has no
-explicit value. The migration is attempted at most once per local store and
-is not reused after an account or instance switch. The old value remains
+be submitted only as the approved one-time migration; the server determines
+whether an explicit value or reset requires a safe skip. The migration is
+attempted at most once per local store and is not reused after an account or
+instance switch. The old value remains
 available until import or safe skip is confirmed; an uncertain result is
 retried idempotently using a persisted migration ID only for the original
 account and instance through
