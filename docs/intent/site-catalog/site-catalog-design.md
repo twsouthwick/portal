@@ -234,9 +234,12 @@ per account:
   256 characters, and has no control characters. At most 500 keys are stored;
   when an update exceeds that, the lowest counts (ties by ordinal key) are
   removed. Counts saturate at the 32-bit maximum instead of overflowing.
-- `operations`: the UUIDs of the 128 most recently applied launch batches.
+- `operations`: the version 7 UUIDs of the 128 most recently applied launch
+  batches.
+- `evictedThrough`: the latest UUIDv7 generation time, in Unix milliseconds,
+  among batch UUIDs evicted from `operations`.
 
-No URLs, names, timestamps, or browser identifiers are stored.
+No URLs, names, launch timestamps, or browser identifiers are stored.
 
 `UserSiteUsageService` exposes the operations used by the browser circuit and
 is shaped for a later authenticated native endpoint:
@@ -244,7 +247,11 @@ is shaped for a later authenticated native endpoint:
 - **Read** returns the account's counts, or no counts when no state exists.
 - **Record** applies a batch identified by a client UUID. A batch has 1 to 100
   keys with increments from 1 to 10,000. A batch whose UUID is in `operations`
-  is a replay: it returns the current counts without adding again.
+  is a replay: it returns the current counts without adding again. A batch
+  whose UUID is absent but was generated no later than `evictedThrough` may be
+  an evicted replay, so it is rejected as a conflict instead of counted again;
+  a fresh batch from a lagging clock may be lost, which is preferred to double
+  counting.
 - **Clear** removes all counts and keeps `operations`, so replaying an
   earlier batch cannot restore cleared counts.
 

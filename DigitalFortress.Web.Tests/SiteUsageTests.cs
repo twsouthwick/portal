@@ -16,6 +16,10 @@ public sealed class SiteUsageTests
     private static ClaimsPrincipal Alice => UserProfileEndpointTests.Principal("alice");
     private static ClaimsPrincipal Bob => UserProfileEndpointTests.Principal("bob");
     private static readonly SiteInfo Photos = new() { Id = "photos", Name = "Photos" };
+    private static long batchClock = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    private static Guid NextBatch() =>
+        Guid.CreateVersion7(DateTimeOffset.FromUnixTimeMilliseconds(Interlocked.Increment(ref batchClock)));
 
     // @spec SITE-049 SITE-050 K8S-033
     [Fact]
@@ -23,7 +27,7 @@ public sealed class SiteUsageTests
     {
         var client = new ResourceClient();
         var service = new UserSiteUsageService(new KubernetesUserSiteUsageStore(Options, client), Options);
-        var batch = Guid.NewGuid();
+        var batch = NextBatch();
         var increments = new Dictionary<string, int> { ["managed:photos"] = 2, ["personal:notes"] = 1 };
 
         var first = await service.RecordAsync(Alice, batch, increments);
@@ -52,13 +56,13 @@ public sealed class SiteUsageTests
         {
             var increments = Enumerable.Range(block * 100, 100)
                 .ToDictionary(index => $"managed:s{index:D3}", index => index < 2 ? 1 : 2);
-            await service.RecordAsync(Alice, Guid.NewGuid(), increments);
+            await service.RecordAsync(Alice, NextBatch(), increments);
         }
         for (var index = 0; index < 130; index++)
-            await service.RecordAsync(Alice, Guid.NewGuid(), new Dictionary<string, int> { ["managed:big"] = 10_000 });
+            await service.RecordAsync(Alice, NextBatch(), new Dictionary<string, int> { ["managed:big"] = 10_000 });
         var key = client.Resources.Keys.Single();
         client.Resources[key]["spec"]!["counts"]!["managed:big"] = int.MaxValue - 1;
-        await service.RecordAsync(Alice, Guid.NewGuid(), new Dictionary<string, int> { ["managed:big"] = 10 });
+        await service.RecordAsync(Alice, NextBatch(), new Dictionary<string, int> { ["managed:big"] = 10 });
 
         var counts = await service.GetAsync(Alice);
         Assert.Equal(500, counts.Count);
@@ -69,6 +73,26 @@ public sealed class SiteUsageTests
         Assert.Equal(128, client.Resources.Single().Value["spec"]!["operations"]!.AsArray().Count);
     }
 
+    // @spec SITE-049 SITE-050
+    [Fact]
+    public async Task Service_RejectsUnknownBatchesNoNewerThanEvictedOnes()
+    {
+        var client = new ResourceClient();
+        var service = new UserSiteUsageService(new KubernetesUserSiteUsageStore(Options, client), Options);
+        var photos = new Dictionary<string, int> { ["managed:photos"] = 1 };
+        var older = NextBatch();
+        var lost = NextBatch();
+        await service.RecordAsync(Alice, lost, photos);
+        for (var index = 0; index < 128; index++)
+            await service.RecordAsync(Alice, NextBatch(), photos);
+
+        var replay = await Assert.ThrowsAsync<UserProfileRequestException>(() => service.RecordAsync(Alice, lost, photos));
+        Assert.Equal(409, replay.StatusCode);
+        await Assert.ThrowsAsync<UserProfileRequestException>(() => service.RecordAsync(Alice, older, photos));
+        Assert.Equal(129, (await service.GetAsync(Alice))["managed:photos"]);
+        Assert.Equal(130, (await service.RecordAsync(Alice, NextBatch(), photos))["managed:photos"]);
+    }
+
     // @spec SITE-053
     [Fact]
     public async Task Store_RetriesConcurrentChangesWithoutLosingIncrementsAndGivesUpAfterFiveRetries()
@@ -76,19 +100,19 @@ public sealed class SiteUsageTests
         var client = new ResourceClient();
         var store = new KubernetesUserSiteUsageStore(Options, client);
         var service = new UserSiteUsageService(store, Options);
-        await service.RecordAsync(Alice, Guid.NewGuid(), new Dictionary<string, int> { ["managed:photos"] = 1 });
+        await service.RecordAsync(Alice, NextBatch(), new Dictionary<string, int> { ["managed:photos"] = 1 });
         client.BeforeReplace = () =>
         {
             client.BeforeReplace = null;
-            service.RecordAsync(Alice, Guid.NewGuid(), new Dictionary<string, int> { ["managed:photos"] = 10 }).GetAwaiter().GetResult();
+            service.RecordAsync(Alice, NextBatch(), new Dictionary<string, int> { ["managed:photos"] = 10 }).GetAwaiter().GetResult();
         };
-        var counts = await service.RecordAsync(Alice, Guid.NewGuid(), new Dictionary<string, int> { ["managed:photos"] = 100 });
+        var counts = await service.RecordAsync(Alice, NextBatch(), new Dictionary<string, int> { ["managed:photos"] = 100 });
         Assert.Equal(111, counts["managed:photos"]);
 
         client.AlwaysConflict = true;
         var attempts = client.ReplaceAttempts;
         await Assert.ThrowsAsync<UserProfileConflictException>(() =>
-            service.RecordAsync(Alice, Guid.NewGuid(), new Dictionary<string, int> { ["managed:photos"] = 1 }));
+            service.RecordAsync(Alice, NextBatch(), new Dictionary<string, int> { ["managed:photos"] = 1 }));
         Assert.Equal(6, client.ReplaceAttempts - attempts);
     }
 
@@ -102,14 +126,15 @@ public sealed class SiteUsageTests
 
         var client = new ResourceClient();
         var service = new UserSiteUsageService(new KubernetesUserSiteUsageStore(Options, client), Options);
-        await service.RecordAsync(Alice, Guid.NewGuid(), new Dictionary<string, int> { ["managed:photos"] = 1 });
+        await service.RecordAsync(Alice, NextBatch(), new Dictionary<string, int> { ["managed:photos"] = 1 });
         var key = client.Resources.Keys.Single();
         foreach (var corrupt in new Action<JsonObject>[]
         {
             spec => spec["instanceId"] = "instance-b",
             spec => spec["counts"] = new JsonObject { ["photos"] = 1 },
             spec => spec["counts"] = new JsonObject { ["managed:photos"] = 0 },
-            spec => spec["operations"] = new JsonArray((JsonNode)"not-a-uuid")
+            spec => spec["operations"] = new JsonArray((JsonNode)"not-a-uuid"),
+            spec => spec["evictedThrough"] = -1
         })
         {
             var resource = JsonNode.Parse(client.Resources[key].ToJsonString())!.AsObject();
@@ -118,7 +143,7 @@ public sealed class SiteUsageTests
             var replaced = client.ReplaceAttempts;
             await Assert.ThrowsAsync<UserProfileDataException>(() => service.GetAsync(Alice));
             await Assert.ThrowsAsync<UserProfileDataException>(() =>
-                service.RecordAsync(Alice, Guid.NewGuid(), new Dictionary<string, int> { ["managed:photos"] = 1 }));
+                service.RecordAsync(Alice, NextBatch(), new Dictionary<string, int> { ["managed:photos"] = 1 }));
             Assert.Equal(replaced, client.ReplaceAttempts);
         }
     }
@@ -131,14 +156,15 @@ public sealed class SiteUsageTests
         foreach (var (id, values) in new (Guid, Dictionary<string, int>)[]
         {
             (Guid.Empty, new() { ["managed:a"] = 1 }),
-            (Guid.NewGuid(), new()),
-            (Guid.NewGuid(), Enumerable.Range(0, 101).ToDictionary(index => $"managed:{index}", _ => 1)),
-            (Guid.NewGuid(), new() { ["managed:a"] = 0 }),
-            (Guid.NewGuid(), new() { ["managed:a"] = 10_001 }),
-            (Guid.NewGuid(), new() { ["photos"] = 1 }),
-            (Guid.NewGuid(), new() { ["managed:"] = 1 }),
-            (Guid.NewGuid(), new() { ["managed:a\nb"] = 1 }),
-            (Guid.NewGuid(), new() { ["managed:" + new string('a', 257)] = 1 })
+            (Guid.NewGuid(), new() { ["managed:a"] = 1 }),
+            (NextBatch(), new()),
+            (NextBatch(), Enumerable.Range(0, 101).ToDictionary(index => $"managed:{index}", _ => 1)),
+            (NextBatch(), new() { ["managed:a"] = 0 }),
+            (NextBatch(), new() { ["managed:a"] = 10_001 }),
+            (NextBatch(), new() { ["photos"] = 1 }),
+            (NextBatch(), new() { ["managed:"] = 1 }),
+            (NextBatch(), new() { ["managed:a\nb"] = 1 }),
+            (NextBatch(), new() { ["managed:" + new string('a', 257)] = 1 })
         })
         {
             var error = await Assert.ThrowsAsync<UserProfileRequestException>(() => service.RecordAsync(Alice, id, values));
@@ -151,7 +177,7 @@ public sealed class SiteUsageTests
     public async Task Service_ClearDoesNotAllowReplaysToRestoreCounts()
     {
         var service = new UserSiteUsageService(new KubernetesUserSiteUsageStore(Options, new ResourceClient()), Options);
-        var batchId = Guid.NewGuid();
+        var batchId = NextBatch();
         var batch = new Dictionary<string, int> { ["managed:photos"] = 2 };
         Assert.Equal(2, (await service.RecordAsync(Alice, batchId, batch))["managed:photos"]);
         Assert.Equal(2, (await service.RecordAsync(Alice, batchId, batch))["managed:photos"]);
@@ -244,6 +270,59 @@ public sealed class SiteUsageTests
         Assert.Empty(await store.Service.GetAsync(Alice));
     }
 
+    // @spec UX-038
+    [Fact]
+    public async Task TransientLoadFailures_KeepQueuedLaunchesForTheSameAccount()
+    {
+        var (model, store, time) = await Model();
+        model.RecordLaunch(Photos);
+        store.GetFailure = new UserProfileUnavailableException("Could not connect.", new HttpRequestException());
+        await model.RefreshAsync(Alice);
+
+        Assert.StartsWith("Most Used counts could not be loaded.", model.Error);
+        Assert.Equal(1, model.CountFor(Photos));
+        store.GetFailure = null;
+        time.FireAll();
+        Assert.Equal(1, Assert.Single(store.Batches).Increments["managed:photos"]);
+        await model.RefreshAsync();
+        Assert.Null(model.Error);
+        Assert.Equal(1, model.CountFor(Photos));
+    }
+
+    // @spec UX-037 UX-039
+    [Fact]
+    public async Task ClearCounts_WaitsForASavingBatchSoItsResponseCannotRestoreCounts()
+    {
+        var (model, store, time) = await Model();
+        model.RecordLaunch(Photos);
+        var hold = store.Hold = new();
+        time.FireAll();
+        var clear = model.ClearCountsAsync();
+        hold.SetResult();
+        await clear;
+
+        Assert.Single(store.Batches);
+        Assert.Equal(0, model.CountFor(Photos));
+        Assert.Empty(await store.Service.GetAsync(Alice));
+    }
+
+    // @spec UX-037
+    [Fact]
+    public async Task Disposal_WaitsForASavingBatchThenFlushesNewerLaunches()
+    {
+        var (model, store, time) = await Model();
+        model.RecordLaunch(Photos);
+        var hold = store.Hold = new();
+        time.FireAll();
+        model.RecordLaunch(Photos);
+        var dispose = model.DisposeAsync();
+        hold.SetResult();
+        await dispose;
+
+        Assert.Equal(2, store.Batches.Count);
+        Assert.Equal(2, (await store.Service.GetAsync(Alice))["managed:photos"]);
+    }
+
     // @spec UX-037
     [Fact]
     public async Task Disposal_FlushesPendingLaunches()
@@ -258,7 +337,7 @@ public sealed class SiteUsageTests
     {
         var store = new UsageStore();
         if (aliceCounts is not null)
-            store.Service.RecordAsync(Alice, Guid.NewGuid(), aliceCounts).GetAwaiter().GetResult();
+            store.Service.RecordAsync(Alice, NextBatch(), aliceCounts).GetAwaiter().GetResult();
         services.AddSingleton<IUserSiteUsageStore>(store);
         services.AddScoped(_ => new UserSiteUsageService(store, Options));
         services.AddScoped<BrowserSiteUsage>();
@@ -282,16 +361,26 @@ public sealed class SiteUsageTests
         public List<Guid> Attempts { get; } = [];
         public List<(Guid Id, Dictionary<string, int> Increments)> Batches { get; } = [];
 
-        public Task<UserSiteUsageState?> GetAsync(UserProfileIdentity identity, CancellationToken cancellationToken = default) =>
-            Task.FromResult(states.TryGetValue(identity, out var state) ? Copy(state) : null);
+        public Exception? GetFailure { get; set; }
+        public TaskCompletionSource? Hold { get; set; }
 
-        public Task<UserSiteUsageState> UpdateAsync(
+        public Task<UserSiteUsageState?> GetAsync(UserProfileIdentity identity, CancellationToken cancellationToken = default) =>
+            GetFailure is { } failure
+                ? Task.FromException<UserSiteUsageState?>(failure)
+                : Task.FromResult(states.TryGetValue(identity, out var state) ? Copy(state) : null);
+
+        public async Task<UserSiteUsageState> UpdateAsync(
             UserProfileIdentity identity, Func<UserSiteUsageState, bool> mutate, CancellationToken cancellationToken = default)
         {
+            if (Hold is { } hold)
+            {
+                Hold = null;
+                await hold.Task;
+            }
             var state = states.TryGetValue(identity, out var stored) ? Copy(stored) : new UserSiteUsageState();
             var operations = state.Operations.Count;
             var before = new Dictionary<string, int>(state.Counts);
-            if (!mutate(state)) return Task.FromResult(state);
+            if (!mutate(state)) return state;
             if (state.Operations.Count > operations)
             {
                 var id = Guid.Parse(state.Operations[^1]);
@@ -299,13 +388,13 @@ public sealed class SiteUsageTests
                 if (Failures > 0)
                 {
                     Failures--;
-                    return Task.FromException<UserSiteUsageState>(new UserProfileUnavailableException("Unavailable"));
+                    throw new UserProfileUnavailableException("Unavailable");
                 }
                 Batches.Add((id, state.Counts.ToDictionary(pair => pair.Key, pair => pair.Value - before.GetValueOrDefault(pair.Key))
                     .Where(pair => pair.Value > 0).ToDictionary()));
             }
             states[identity] = Copy(state);
-            return Task.FromResult(state);
+            return state;
         }
 
         private static UserSiteUsageState Copy(UserSiteUsageState source)
@@ -313,6 +402,7 @@ public sealed class SiteUsageTests
             var copy = new UserSiteUsageState();
             foreach (var (key, value) in source.Counts) copy.Counts[key] = value;
             copy.Operations.AddRange(source.Operations);
+            copy.EvictedThrough = source.EvictedThrough;
             return copy;
         }
     }

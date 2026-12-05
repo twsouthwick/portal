@@ -51,7 +51,12 @@
     private List<SiteInfo> sitesWithoutClicks = new();
     private bool confirmingClear;
 
-    protected override void OnInitialized() => Usage.Changed += OnUsageChanged;
+    // @spec UX-038
+    protected override Task OnInitializedAsync()
+    {
+        Usage.Changed += OnUsageChanged;
+        return Usage.RefreshAsync();
+    }
 
     protected override void OnParametersSet() => BuildFrequencySortedSites();
 

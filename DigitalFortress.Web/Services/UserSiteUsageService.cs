@@ -26,14 +26,25 @@ public sealed class UserSiteUsageService(IUserSiteUsageStore store, UserProfileS
         Validate(batchId, increments);
         var identity = UserProfileService.ResolveIdentity(principal, options);
         var operation = batchId.ToString("D");
+        var timestamp = UserSiteUsageLimits.Timestamp(batchId);
+        var stale = false;
         var state = await store.UpdateAsync(identity, state =>
         {
+            stale = false;
             if (state.Operations.Contains(operation, StringComparer.OrdinalIgnoreCase)) return false;
+            // An unknown batch no newer than an evicted one may already have been applied; reject it.
+            if (timestamp <= state.EvictedThrough)
+            {
+                stale = true;
+                return false;
+            }
             foreach (var (key, increment) in increments)
                 state.Counts[key] = UserSiteUsageLimits.Add(state.Counts.GetValueOrDefault(key), increment);
             state.Operations.Add(operation);
             return true;
         }, cancellationToken);
+        if (stale)
+            throw new UserProfileRequestException(409, "The Most Used batch is too old to apply safely.");
         return Snapshot(state);
     }
 
@@ -51,8 +62,8 @@ public sealed class UserSiteUsageService(IUserSiteUsageStore store, UserProfileS
 
     private static void Validate(Guid id, IReadOnlyDictionary<string, int> values)
     {
-        if (id == Guid.Empty)
-            throw new UserProfileRequestException(400, "A Most Used batch requires an identifier.");
+        if (id.Version != 7)
+            throw new UserProfileRequestException(400, "A Most Used batch requires a UUIDv7 identifier.");
         if (values.Count is 0 || values.Count > MaxBatchKeys)
             throw new UserProfileRequestException(400, $"A Most Used batch must contain 1 to {MaxBatchKeys} sites.");
         foreach (var (key, value) in values)

@@ -99,6 +99,8 @@ else
         var current = Interlocked.Increment(ref _identityVersion);
         PersonalSites.InvalidatePending();
         Preference.InvalidatePending();
+        // @spec UX-038
+        Usage.Clear();
         _ = InvokeAsync(async () =>
         {
             if (!CurrentIdentity(current)) return;

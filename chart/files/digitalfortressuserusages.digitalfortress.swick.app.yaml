@@ -48,3 +48,7 @@ spec:
                   items:
                     type: string
                     maxLength: 64
+                evictedThrough:
+                  type: integer
+                  format: int64
+                  minimum: 0

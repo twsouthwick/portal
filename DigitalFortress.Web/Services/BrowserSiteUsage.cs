@@ -17,9 +17,12 @@ public sealed class BrowserSiteUsage : IAsyncDisposable
     private readonly ILogger<BrowserSiteUsage> logger;
     private readonly TimeProvider time;
     private readonly object gate = new();
+    // Serializes storage reads and writes so an older response cannot overwrite a newer one.
+    private readonly SemaphoreSlim io = new(1, 1);
     private readonly Dictionary<string, int> server = new(StringComparer.Ordinal);
     private Dictionary<string, int> pending = new(StringComparer.Ordinal);
     private Batch? inFlight;
+    private TaskCompletionSource? flushDone;
     private ClaimsPrincipal? principal;
     private ITimer? timer;
     private TimeSpan retryDelay = FlushDelay;
@@ -71,6 +74,14 @@ public sealed class BrowserSiteUsage : IAsyncDisposable
     }
 
     // @spec UX-038
+    public Task RefreshAsync()
+    {
+        ClaimsPrincipal? user;
+        lock (gate) user = principal;
+        return user is null ? Task.CompletedTask : RefreshAsync(user);
+    }
+
+    // @spec UX-038
     public async Task RefreshAsync(ClaimsPrincipal user)
     {
         int operation;
@@ -88,17 +99,28 @@ public sealed class BrowserSiteUsage : IAsyncDisposable
         }
         try
         {
-            var counts = await service.GetAsync(user);
-            lock (gate)
+            await io.WaitAsync();
+            try
             {
                 if (!Current(operation)) return;
-                server.Clear();
-                foreach (var (key, count) in counts) server[key] = count;
-                IsLoaded = true;
-                Error = null;
+                var counts = await service.GetAsync(user);
+                lock (gate)
+                {
+                    if (!Current(operation)) return;
+                    server.Clear();
+                    foreach (var (key, count) in counts) server[key] = count;
+                    IsLoaded = true;
+                    Error = null;
+                }
+            }
+            finally
+            {
+                io.Release();
             }
         }
-        catch (Exception ex) when (ex is UserProfileUnavailableException or UserProfileRequestException { StatusCode: 401 or 403 })
+        // Unconfigured storage has no inner cause; connectivity and read failures are transient and keep queued launches.
+        catch (Exception ex) when (ex is UserProfileUnavailableException { InnerException: null } or
+            UserProfileRequestException { StatusCode: 401 or 403 })
         {
             lock (gate)
             {
@@ -121,8 +143,8 @@ public sealed class BrowserSiteUsage : IAsyncDisposable
                 if (!Current(operation)) return;
                 logger.LogWarning(ex, "Most Used counts could not be loaded");
                 Error = BrowserProfileSnapshots.IsProfileFailure(ex)
-                    ? $"Most Used counts could not be loaded. Refresh to retry. {ex.Message}"
-                    : "Most Used counts could not be loaded. Refresh to retry.";
+                    ? $"Most Used counts could not be loaded. Open Most Used again to retry. {ex.Message}"
+                    : "Most Used counts could not be loaded. Open Most Used again to retry.";
             }
             Notify();
             return;
@@ -140,22 +162,36 @@ public sealed class BrowserSiteUsage : IAsyncDisposable
             if (principal is null || unavailable || IsBusy) return;
             user = principal;
             operation = revision;
-            pending.Clear();
-            if (inFlight is null)
-            {
-                timer?.Dispose();
-                timer = null;
-            }
             IsBusy = true;
             ActionError = null;
         }
         Notify();
         try
         {
-            await service.ClearAsync(user);
-            lock (gate)
+            await io.WaitAsync();
+            try
             {
-                if (Current(operation)) server.Clear();
+                lock (gate)
+                {
+                    if (!Current(operation)) return;
+                    // No batch is being sent while io is held; unsent launches are part of what is cleared.
+                    pending.Clear();
+                    inFlight = null;
+                    timer?.Dispose();
+                    timer = null;
+                }
+                await service.ClearAsync(user);
+                lock (gate)
+                {
+                    if (!Current(operation)) return;
+                    server.Clear();
+                    SyncError = null;
+                    retryDelay = FlushDelay;
+                }
+            }
+            finally
+            {
+                io.Release();
             }
         }
         catch (Exception ex) when (BrowserProfileSnapshots.IsProfileFailure(ex))
@@ -184,6 +220,7 @@ public sealed class BrowserSiteUsage : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         int operation;
+        Task active;
         lock (gate)
         {
             if (disposed) return;
@@ -191,75 +228,112 @@ public sealed class BrowserSiteUsage : IAsyncDisposable
             timer?.Dispose();
             timer = null;
             operation = revision;
+            active = flushDone?.Task ?? Task.CompletedTask;
         }
         try
         {
-            // One best-effort attempt each for a retried batch and any newer pending launches.
-            await FlushAsync(operation).WaitAsync(DisposeFlushTimeout);
-            await FlushAsync(operation).WaitAsync(DisposeFlushTimeout);
+            await FinalFlushAsync().WaitAsync(DisposeFlushTimeout);
         }
         catch (TimeoutException)
         {
         }
         lock (gate) ResetLocked();
+
+        async Task FinalFlushAsync()
+        {
+            // Let an active save finish, then make one best-effort attempt each for a retried batch and newer launches.
+            await active;
+            await FlushAsync(operation);
+            await FlushAsync(operation);
+        }
     }
 
     // @spec UX-037
     private async Task FlushAsync(int operation)
     {
-        ClaimsPrincipal user;
-        Batch batch;
+        TaskCompletionSource done;
         lock (gate)
         {
             if (!Current(operation)) return;
             timer?.Dispose();
             timer = null;
-            if (flushing || principal is null) return;
-            if (inFlight is null)
-            {
-                if (pending.Count == 0) return;
-                inFlight = TakeBatchLocked();
-            }
-            (user, batch) = (principal, inFlight);
+            if (flushing || principal is null || (inFlight is null && pending.Count == 0)) return;
             flushing = true;
+            flushDone = done = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
         try
         {
-            var counts = await service.RecordAsync(user, batch.Id, batch.Increments);
-            lock (gate)
-            {
-                if (!Current(operation)) return;
-                server.Clear();
-                foreach (var (key, count) in counts) server[key] = count;
-                inFlight = null;
-                flushing = false;
-                SyncError = null;
-                retryDelay = FlushDelay;
-                if (pending.Count > 0) ScheduleLocked(FlushDelay);
-            }
+            await FlushLockedAsync(operation);
         }
-        catch (Exception ex)
+        finally
         {
-            lock (gate)
-            {
-                if (!Current(operation)) return;
-                flushing = false;
-                logger.LogWarning(ex, "Most Used counts could not be saved");
-                if (ex is UserProfileRequestException { StatusCode: 400 })
-                {
-                    inFlight = null;
-                    SyncError = "Some launches could not be counted.";
-                    if (pending.Count > 0) ScheduleLocked(FlushDelay);
-                }
-                else
-                {
-                    SyncError = "Most Used counts are not saved yet. Retrying.";
-                    ScheduleLocked(retryDelay);
-                    retryDelay = TimeSpan.FromTicks(Math.Min(retryDelay.Ticks * 2, MaxRetryDelay.Ticks));
-                }
-            }
+            done.TrySetResult();
         }
         Notify();
+    }
+
+    private async Task FlushLockedAsync(int operation)
+    {
+        await io.WaitAsync();
+        try
+        {
+            ClaimsPrincipal user;
+            Batch batch;
+            lock (gate)
+            {
+                if (!Current(operation)) return;
+                if (inFlight is null)
+                {
+                    if (pending.Count == 0)
+                    {
+                        flushing = false;
+                        return;
+                    }
+                    inFlight = TakeBatchLocked();
+                }
+                (user, batch) = (principal!, inFlight);
+            }
+            try
+            {
+                var counts = await service.RecordAsync(user, batch.Id, batch.Increments);
+                lock (gate)
+                {
+                    if (!Current(operation)) return;
+                    server.Clear();
+                    foreach (var (key, count) in counts) server[key] = count;
+                    inFlight = null;
+                    flushing = false;
+                    SyncError = null;
+                    retryDelay = FlushDelay;
+                    if (pending.Count > 0) ScheduleLocked(FlushDelay);
+                }
+            }
+            catch (Exception ex)
+            {
+                lock (gate)
+                {
+                    if (!Current(operation)) return;
+                    flushing = false;
+                    logger.LogWarning(ex, "Most Used counts could not be saved");
+                    if (ex is UserProfileRequestException { StatusCode: 400 or 409 })
+                    {
+                        inFlight = null;
+                        SyncError = "Some launches could not be counted.";
+                        if (pending.Count > 0) ScheduleLocked(FlushDelay);
+                    }
+                    else
+                    {
+                        SyncError = "Most Used counts are not saved yet. Retrying.";
+                        ScheduleLocked(retryDelay);
+                        retryDelay = TimeSpan.FromTicks(Math.Min(retryDelay.Ticks * 2, MaxRetryDelay.Ticks));
+                    }
+                }
+            }
+        }
+        finally
+        {
+            io.Release();
+        }
     }
 
     private Batch TakeBatchLocked()
@@ -273,7 +347,7 @@ public sealed class BrowserSiteUsage : IAsyncDisposable
             if (value == taken) pending.Remove(key);
             else pending[key] = value - taken;
         }
-        return new(Guid.NewGuid(), increments);
+        return new(Guid.CreateVersion7(time.GetUtcNow()), increments);
     }
 
     private void ScheduleLocked(TimeSpan delay)

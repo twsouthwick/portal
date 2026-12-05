@@ -10,6 +10,9 @@ public sealed class UserSiteUsageState
 {
     public Dictionary<string, int> Counts { get; } = new(StringComparer.Ordinal);
     public List<string> Operations { get; } = [];
+
+    /// <summary>The newest UUIDv7 timestamp (Unix milliseconds) among evicted batch UUIDs.</summary>
+    public long EvictedThrough { get; set; }
 }
 
 public interface IUserSiteUsageStore
@@ -61,7 +64,22 @@ internal static class UserSiteUsageLimits
             }
         }
         if (state.Operations.Count > MaxOperations)
-            state.Operations.RemoveRange(0, state.Operations.Count - MaxOperations);
+        {
+            var evicted = state.Operations.Count - MaxOperations;
+            foreach (var operation in state.Operations.Take(evicted))
+                state.EvictedThrough = Math.Max(state.EvictedThrough, Timestamp(Guid.Parse(operation)));
+            state.Operations.RemoveRange(0, evicted);
+        }
+    }
+
+    // @spec SITE-050
+    public static long Timestamp(Guid id)
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        id.TryWriteBytes(bytes, bigEndian: true, out _);
+        long milliseconds = 0;
+        for (var index = 0; index < 6; index++) milliseconds = (milliseconds << 8) | bytes[index];
+        return milliseconds;
     }
 
     public static int Add(int current, int increment) =>
@@ -144,7 +162,8 @@ public sealed class KubernetesUserSiteUsageStore(UserProfileStoreOptions options
                 ["instanceId"] = instanceId,
                 ["identityHash"] = hash,
                 ["counts"] = counts,
-                ["operations"] = operations
+                ["operations"] = operations,
+                ["evictedThrough"] = state.EvictedThrough
             }
         };
         return JsonSerializer.SerializeToElement(resource, WebJsonContext.Default.JsonObject);
@@ -179,6 +198,13 @@ public sealed class KubernetesUserSiteUsageStore(UserProfileStoreOptions options
                     throw Invalid();
                 state.Operations.Add(operation.GetString()!);
             }
+        }
+        if (spec.TryGetProperty("evictedThrough", out var evictedThrough))
+        {
+            if (evictedThrough.ValueKind != JsonValueKind.Number ||
+                !evictedThrough.TryGetInt64(out var through) || through < 0)
+                throw Invalid();
+            state.EvictedThrough = through;
         }
         if (state.Counts.Count > UserSiteUsageLimits.MaxKeys ||
             state.Operations.Count > UserSiteUsageLimits.MaxOperations)
