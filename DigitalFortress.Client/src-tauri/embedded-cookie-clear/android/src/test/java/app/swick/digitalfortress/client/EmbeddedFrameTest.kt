@@ -296,6 +296,37 @@ class EmbeddedFrameTest {
         assertTrue(pageTitle.right <= header.width - header.paddingRight)
     }
 
+    // @spec CLIENT-097
+    @Test
+    fun dividerDoesNotShrinkASiteNameThatFitsOnItsOwn() {
+        val embedded = activity()
+        val view = WebView(embedded)
+        embedded.setContentView(view)
+        EmbeddedFrame.attach(embedded, view, "A moderately long site name", "https://media.example.com", "https://login.example.com")
+        val header = button(view, "Back").parent as LinearLayout
+        val name = header.findViewWithTag<TextView>("embedded-title")
+        val divider = header.findViewWithTag<TextView>("embedded-divider")
+        val pageTitle = header.findViewWithTag<TextView>("embedded-page-title")
+        EmbeddedFrame.updateTitle(view, "https://media.example.com/library", "Library")
+        val nameWidth = naturalWidth(name)
+        divider.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val naturalDividerWidth = divider.measuredWidth
+        val back = button(view, "Back")
+        val fixedWidth = header.paddingLeft + header.paddingRight + back.layoutParams.width +
+            (back.layoutParams as LinearLayout.LayoutParams).marginEnd
+        val constrainedRowWidth = nameWidth + naturalDividerWidth / 2
+        val headerWidth = fixedWidth + constrainedRowWidth
+        header.measure(
+            View.MeasureSpec.makeMeasureSpec(headerWidth, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        header.layout(0, 0, headerWidth, header.measuredHeight)
+
+        assertEquals(nameWidth, name.width)
+        assertTrue(divider.width < naturalDividerWidth)
+        assertTrue(pageTitle.right <= header.width - header.paddingRight)
+    }
+
     // @spec CLIENT-095 CLIENT-096
     @Test
     fun spinnerHidesTheSiteUntilFirstLoadEndsThenProgressTracksLaterLoads() {

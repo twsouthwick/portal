@@ -307,13 +307,18 @@ object EmbeddedFrame {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val available = MeasureSpec.getSize(widthMeasureSpec)
             val unbounded = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-            var used = 0
+            name.measure(
+                MeasureSpec.makeMeasureSpec(available, MeasureSpec.AT_MOST),
+                unbounded,
+            )
+            var used = name.measuredWidth
             if (divider.visibility != View.GONE) {
-                divider.measure(unbounded, unbounded)
+                divider.measure(
+                    MeasureSpec.makeMeasureSpec((available - used).coerceAtLeast(0), MeasureSpec.AT_MOST),
+                    unbounded,
+                )
                 used += divider.measuredWidth
             }
-            name.measure(MeasureSpec.makeMeasureSpec((available - used).coerceAtLeast(0), MeasureSpec.AT_MOST), unbounded)
-            used += name.measuredWidth
             if (pageTitle.visibility != View.GONE) {
                 pageTitle.measure(MeasureSpec.makeMeasureSpec((available - used).coerceAtLeast(0), MeasureSpec.AT_MOST), unbounded)
                 used += pageTitle.measuredWidth

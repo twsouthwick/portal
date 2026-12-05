@@ -215,6 +215,10 @@ fn build_frame(
     let title_navigation = navigation.clone();
     let load_title = title.clone();
     let load_state = load.clone();
+    #[cfg(target_os = "linux")]
+    let native_title = title.clone();
+    #[cfg(target_os = "linux")]
+    let native_navigation = navigation.clone();
     let builder = tauri::webview::WebviewBuilder::new(
         WINDOW_LABEL,
         WebviewUrl::External(site.site_url.clone()),
@@ -280,6 +284,9 @@ fn build_frame(
                 let native = platform_view.inner();
                 // Tao's window show recursively reveals GTK children unless they opt out.
                 native.set_no_show_all(true);
+                let title = native_title.clone();
+                let navigation = native_navigation.clone();
+                let title_app = app.clone();
                 native.connect_load_changed(move |view, event| {
                     if !matches!(event, LoadEvent::Started | LoadEvent::Finished) {
                         return;
@@ -290,6 +297,18 @@ fn build_frame(
                             let _ = view.show();
                         }
                         let _ = app.emit_to(FRAME_LABEL, "embedded-loading", *state);
+                    }
+                    if let Ok(mut state) = title.lock() {
+                        if finished {
+                            state.load_finished();
+                        } else {
+                            state.load_started();
+                        }
+                    }
+                    if finished {
+                        if let Some(url) = view.uri().and_then(|uri| Url::parse(&uri).ok()) {
+                            emit_title(&title_app, &navigation, &title, &url);
+                        }
                     }
                 });
             }

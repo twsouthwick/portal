@@ -147,7 +147,8 @@ it('renders a compact header with a borderless icon-only Back, the site name, an
   assert.match(rule('#frame-back'), /border:\s*1px solid transparent/);
   assert.match(rule('#frame-back'), /background:\s*transparent/);
   assert.match(rule('#frame-location'), /display:\s*flex/);
-  assert.match(rule('#site-name'), /flex:\s*0 1 auto/);
+  assert.match(rule('#site-name'), /flex:\s*0 0 auto/);
+  assert.match(rule('#site-name'), /max-width:\s*100%/);
   assert.match(rule('#page-title'), /flex:\s*1 1 0/);
 });
 

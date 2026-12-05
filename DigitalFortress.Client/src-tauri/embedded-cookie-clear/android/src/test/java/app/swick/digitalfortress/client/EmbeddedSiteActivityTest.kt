@@ -121,7 +121,7 @@ class EmbeddedSiteActivityTest {
         assertEquals("First page", shown())
         client.doUpdateVisitedHistory(view, "https://media.example.com/first?token=secret#fragment", false)
         assertEquals("First page", shown())
-        chrome.onReceivedTitle(view, "media.example.com/first")
+        chrome.onReceivedTitle(view, "media.example.com/first?token=secret#fragment")
         assertNull(shown())
         client.doUpdateVisitedHistory(view, "https://identity.example.com/authorize?code=secret", false)
         assertEquals("Sign in", shown())
