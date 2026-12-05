@@ -632,7 +632,7 @@ it('keeps a failed draft until the user cancels and preserves comma-containing c
   assert.equal(elements['personal-add'].disabled, false);
 });
 
-// @spec CLIENT-030 CLIENT-040 CLIENT-074 CLIENT-077 CLIENT-085 CLIENT-086 CLIENT-094
+// @spec CLIENT-030 CLIENT-040 CLIENT-074 CLIENT-077 CLIENT-085 CLIENT-086 CLIENT-094 CLIENT-122
 it('keeps the name, Sign in, and Settings gear in the header and the other controls in Settings', async () => {
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   const header = html.match(/<header class="app-header">([\s\S]*?)<\/header>/);
@@ -659,6 +659,19 @@ it('keeps the name, Sign in, and Settings gear in the header and the other contr
   }
   assert.doesNotMatch(html, /<footer\b/);
   assert.equal((html.match(/id="manifest-name"/g) ?? []).length, 1);
+});
+
+// @spec CLIENT-115 CLIENT-122
+it('keeps personal-site management in Settings and personal entries in the catalog', async () => {
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const catalog = html.match(/<section id="sites-panel"[^>]*>([\s\S]*?)<\/section>/);
+  const settings = html.match(/<section id="settings-panel"[^>]*>([\s\S]*?)<\/section>\s*<\/main>/);
+  assert.ok(catalog, 'catalog is present');
+  assert.ok(settings, 'settings is present');
+  for (const id of ['personal-sites', 'personal-add', 'personal-site-list', 'personal-editor', 'personal-delete']) {
+    assert.match(settings[1], new RegExp(`id="${id}"`), `${id} is in Settings`);
+    assert.doesNotMatch(catalog[1], new RegExp(`id="${id}"`), `${id} is not in the catalog`);
+  }
 });
 
 // @spec CLIENT-049 CLIENT-086

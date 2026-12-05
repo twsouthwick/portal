@@ -754,13 +754,17 @@ public sealed class DigitalFortressExperienceTests
         await using var renderer = new SiteProviderRenderer(provider);
 
         await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
-        await renderer.WaitFor(() => renderer.Text().Contains("Add personal site"));
+        await renderer.WaitFor(() => renderer.SiteNames().Contains("Photos"));
+        Assert.False(await renderer.Dispatcher.InvokeAsync(renderer.HasPersonalSitesManager));
         Assert.Equal(["Photos"], await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
 
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowSettings);
+        await renderer.WaitFor(() => renderer.Text().Contains("Add personal site"));
         await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Add personal site"));
         await renderer.Dispatcher.InvokeAsync(() => renderer.Type("Name", "Notes"));
         await renderer.Dispatcher.InvokeAsync(() => renderer.Type("URL", "https://notes.example/"));
         await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Save personal site"));
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
         await renderer.WaitFor(() => renderer.SiteNames().Contains("Notes"));
         Assert.Contains("Photos", await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
 
@@ -1410,6 +1414,9 @@ public sealed class DigitalFortressExperienceTests
             .Select(frame => ((SiteCard)frame.Component).Site.Name)
             .ToArray();
 
+        public bool HasPersonalSitesManager() => Frames(rootId!.Value)
+            .Any(frame => frame.FrameType == RenderTreeFrameType.Component && frame.Component is PersonalSitesManager);
+
         public Task HideOffline(bool value)
         {
             var control = Frames(rootId!.Value).Single(frame =>
@@ -1560,7 +1567,7 @@ public sealed class DigitalFortressExperienceTests
 
         public Task ShowHome(SiteViewMode mode)
         {
-            rootId = AssignRootComponentId(InstantiateComponent(typeof(SiteProvider)));
+            rootId ??= AssignRootComponentId(InstantiateComponent(typeof(SiteProvider)));
             RenderFragment<DigitalFortressDetails> content = _ => builder =>
             {
                 builder.OpenComponent<CascadingValue<SiteViewMode>>(0);
@@ -1571,6 +1578,20 @@ public sealed class DigitalFortressExperienceTests
                     child.OpenComponent<Home>(0);
                     child.CloseComponent();
                 }));
+                builder.CloseComponent();
+            };
+            return RenderRootComponentAsync(rootId.Value, ParameterView.FromDictionary(
+                new Dictionary<string, object?> { [nameof(SiteProvider.ChildContent)] = content }));
+        }
+
+        public Task ShowSettings()
+        {
+            var settingsType = typeof(Home).Assembly.GetType("DigitalFortress.Web.Components.Pages.Settings")
+                ?? throw new InvalidOperationException("The Settings page is missing.");
+            rootId ??= AssignRootComponentId(InstantiateComponent(typeof(SiteProvider)));
+            RenderFragment<DigitalFortressDetails> content = _ => builder =>
+            {
+                builder.OpenComponent(0, settingsType);
                 builder.CloseComponent();
             };
             return RenderRootComponentAsync(rootId.Value, ParameterView.FromDictionary(
