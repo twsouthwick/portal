@@ -94,6 +94,119 @@ access token and does not access provider implementations directly. ASP.NET
 Core's built-in OpenAPI support is enabled in development without a Swagger or
 Scalar UI.
 
+### Proposed server-backed user customization (issue #93)
+
+This proposal describes new behavior for issue #93, not current
+implementation. It adds an account-private profile alongside, not inside, the
+administrator-managed site catalog. The versioned representation has a
+`schemaVersion`, a server-controlled immutable `instanceId`, sparse `settings`,
+and an ID-keyed `sites` map. Version 1 starts with the default-off
+`hideOfflineApps` preference and personal sites
+with a required name and absolute HTTP(S) URL, plus optional description,
+Bootstrap icon, and categories. A missing preference remains distinct from an
+explicitly saved `false`. Initial bounds are 100 sites, 256 KiB for the serialized
+UTF-8 profile, a 120-character name, a 2048-byte URL, a 2000-byte description,
+a 64-character icon, and up to 20 categories of 64 bytes each. URLs are
+trimmed at the edges, require an absolute HTTP(S) form without user information,
+and are validated without fetching or rewriting them. Names are trimmed and
+must remain nonempty. Descriptions are trimmed. Icons must be Bootstrap icon
+classes using only `bi` and a `bi-[a-z0-9-]+` token. Categories are trimmed,
+nonempty, and deduplicated case-insensitively within one site while preserving
+the first spelling and order. Across sites, only exact case-sensitive category
+matches share a display group, matching current clients. Repeated URLs are
+allowed and remain separate entries.
+
+The server issues opaque UUID site IDs when a site is created; the combined
+catalog distinguishes a personal site from a managed site by source and ID,
+not by URL or ID alone. The web and native clients retain their existing
+category ordering (alphabetical in the web client and first-seen in the native
+client), including their existing `Other` category for uncategorized sites.
+Personal sites do not acquire managed-site roles, content, app protocols, or
+authorization to protected content. Native HTTPS sites may open in the
+embedded browser; HTTP sites open in the system browser.
+
+The profile service is backend-independent and separate from authentication,
+HTTP transport, and the managed-catalog provider. Its initial durable provider
+stores one namespaced Kubernetes custom resource per account, addressed by a
+server-controlled stable opaque instance ID plus the validated OIDC issuer and
+subject. The instance ID is operator-configured and remains stable across
+restarts and hostname changes. The service never joins accounts by email or
+display name. Kubernetes resource names are opaque derived identifiers; the
+custom resource is accessed through the Kubernetes API, not directly through
+etcd. The chart-managed CRD follows the retained-CRD and externally managed
+CRD pattern from #128. Operators must configure and verify Kubernetes
+encryption at rest for this custom resource; application-managed encryption
+keys are not introduced. Profile RBAC is namespaced and separate from
+managed-catalog permissions.
+
+The authenticated profile API returns a strong ETag and requires `If-Match`
+for every write. `GET /api/profile` returns the complete effective profile;
+`PATCH /api/profile` applies an edit; `POST /api/profile/sites` creates one
+personal site and returns its server-issued ID;
+`POST /api/profile/migrations/hide-offline-apps` performs the one-time legacy
+preference migration; and conditional `DELETE /api/profile` resets
+user-editable fields without deleting the generation-bearing record. Profile
+edits use JSON Merge Patch:
+
+- Omitted members remain unchanged; `null` removes a member; arrays are
+  replaced as a whole.
+- Unknown and server-owned fields are rejected, including when set to `null`;
+  the complete resulting profile is validated before persistence.
+- An update preserves fields introduced by a newer compatible schema or fails
+  explicitly if it cannot safely do so; it never silently drops unknown data.
+- A missing precondition returns `428`; a stale precondition returns `412`.
+  The provider compares versions atomically so concurrent updates and
+  simultaneous first creation cannot silently overwrite one another. An
+  identical migration retry replays its recorded outcome before a stale
+  precondition is rejected.
+- Site creation uses a conditional `POST` so the server can issue its UUID;
+  edits and removals use existing IDs in the ID-keyed profile. Reset requires
+  a current validator, clears user-editable fields, and preserves a new
+  generation and migration protection, with explicit user confirmation in
+  the client, so old validators cannot become valid again and a legacy value
+  is not re-imported.
+
+The existing local `hideOfflineApps` value is automatically imported only
+when the account has no explicit server value or intentional reset. Import is
+a one-time, server-atomic operation: an explicit server value or reset always
+wins, competing clients cannot overwrite it, and the old local value is
+retained until import is confirmed or safely skipped. The migration is
+attempted at most once per local store; a completed import or safe skip is
+not repeated after an account or instance switch. The legacy key is not
+account-scoped, so the first import
+can reflect a different person who used that browser or app. Most Used click
+history is separate and remains consent-based work in #126. A persisted
+client-generated migration ID makes retries safe after uncertain responses;
+reset preserves existing outcomes and prevents later imports.
+
+Profile loading and failure are independent of managed-catalog loading. A
+valid personal profile remains usable when the managed catalog explicitly
+reports unavailable; managed sites and their protected content continue to
+fail closed. If profile storage is unconfigured or unavailable, sign-in and
+the managed catalog remain usable, customization is visibly unavailable, and
+the profile API returns an explicit `503`; no local or ephemeral write may be
+reported as saved. The native client may display its last successfully saved
+profile from an encrypted account-scoped cache while disconnected, but edits
+require a connection. Blazor calls the shared profile service in process under
+its authenticated principal; native HTTP calls use the existing validated
+bearer-token boundary. Both resolve the same server-side identity and enforce
+the same profile validation and concurrency rules. Profile notifications are
+generic account-scoped invalidations, separate from the managed-catalog change
+stream; native SSE and Blazor in-process delivery are detailed in #129.
+
+The affected component designs keep the boundaries separate: Identity and
+Access owns validated account scope and endpoint authentication; Site Catalog
+owns the versioned profile contract, personal-site validation, and provider
+boundary; Digital Fortress Experience owns browser presentation and legacy
+preference migration; Native Client owns its presentation and encrypted
+account-scoped cache; Kubernetes Deployment owns the profile CRD, RBAC, and
+operator lifecycle.
+
+The provider supports concurrent writers, but this does not establish
+multi-replica web readiness: the current web deployment stores cookie
+data-protection keys under `/tmp`, and `docs/deployment.md` requires one
+replica.
+
 **[owner-approved design; issue #16]** Manual native-client onboarding first
 checks for an optional externally supplied, non-sensitive well-known
 discovery document. DNS-SD/mDNS LAN discovery is separate work (issues #14
@@ -169,6 +282,8 @@ flowchart LR
   Web --> Catalog[Composite site catalog]
   Catalog --> Files[Directory or ZIP manifests]
   Catalog --> K8s[DigitalFortressSite resources and ConfigMaps]
+  Web --> Profiles[User-profile service and API]
+  Profiles --> ProfileCRD[Namespaced user-profile CRD]
   Web --> Browser[Blazor UI and browser interop]
   Web --> Content[Authorized static-content endpoint]
   Aspire[DigitalFortress.AppHost] --> Web
@@ -178,13 +293,15 @@ flowchart LR
   User --> Client[DigitalFortress.Client Tauri shell]
   Client -->|System-browser OIDC / PKCE| Auth
   Client -->|Bearer GET /api/manifest| Web
+  Client -->|Bearer profile API| Web
   CI[GitHub Actions] --> Web
   CI --> Client
 ```
 
-The diagram describes current repository wiring. The native client uses the
-server's authenticated manifest API rather than connecting to catalog sources.
-The chart's CRD and RBAC configure the Kubernetes source consumed by the server.
+The catalog path describes current repository wiring. The profile path is the
+proposed issue #93 design: the native client uses the authenticated profile API,
+and the server accesses a separate namespaced custom resource rather than
+mixing personal data into the managed catalog.
 
 The mapped leaf designs are:
 
@@ -240,6 +357,7 @@ satisfaction.
 - Can the native client be validated against the real OIDC provider and
   platform credential stores on supported targets? See
   `docs/arrows/native-client.md`.
+- For #93, what reset confirmation should clients use, and how should personal
 - The existing `AGENTS.md` states .NET 10 and says there are no test projects;
   project files instead target .NET 11 and include `DigitalFortress.Web.Tests`. The
   repository's instructions and actual project state disagree.

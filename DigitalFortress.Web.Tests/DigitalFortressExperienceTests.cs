@@ -204,6 +204,174 @@ public sealed class DigitalFortressExperienceTests
         });
     }
 
+    // @spec UX-022
+    [Fact]
+    public async Task Browsing_AutomaticCountsOfflineFilteredCatalogButNotSearch()
+    {
+        await using var provider = BrowsingServices(new PreferenceStorage());
+        await using var renderer = new CategoryRenderer(provider);
+        var eight = Enumerable.Range(1, 8)
+            .Select(i => new SiteInfo { Id = $"site{i}", Name = $"App {(char)('I' - i)}", Categories = ["Media"] })
+            .ToArray();
+        var offline = new SiteInfo { Id = "offline", Name = "Offline app", IsAvailable = false, Categories = ["Tools"] };
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.ShowBrowsing(eight, SiteViewMode.Automatic);
+            Assert.False(renderer.HasCategoryButtons());
+            Assert.Contains("Sites", renderer.Text());
+            Assert.Equal(eight.Select(site => site.Name).Order(StringComparer.CurrentCultureIgnoreCase), renderer.SiteNames());
+
+            await renderer.ShowBrowsing([.. eight, offline], SiteViewMode.Automatic);
+            Assert.True(renderer.HasCategoryButtons());
+            Assert.Empty(renderer.SiteNames());
+
+            await renderer.Search("App A");
+            Assert.True(renderer.HasCategoryButtons());
+
+            await renderer.Search(string.Empty);
+            await renderer.HideOffline(true);
+            Assert.False(renderer.HasCategoryButtons());
+            Assert.DoesNotContain("Offline app", renderer.SiteNames());
+        });
+    }
+
+    // @spec UX-022
+    [Fact]
+    public async Task Browsing_ForcedLayoutsIgnoreCatalogSizeAndListEachSiteOnce()
+    {
+        await using var provider = BrowsingServices(new PreferenceStorage());
+        await using var renderer = new CategoryRenderer(provider);
+        var many = Enumerable.Range(1, 9)
+            .Select(i => new SiteInfo { Id = $"site{i}", Name = $"App {(char)('J' - i)}", Categories = ["Media", "Family"] })
+            .ToArray();
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.ShowBrowsing(many, SiteViewMode.AllSites);
+            Assert.False(renderer.HasCategoryButtons());
+            Assert.Equal(many.Select(site => site.Name).Order(StringComparer.CurrentCultureIgnoreCase), renderer.SiteNames());
+
+            await renderer.ShowBrowsing(many[..2], SiteViewMode.Categories);
+            Assert.True(renderer.HasCategoryButtons());
+            Assert.Empty(renderer.SiteNames());
+        });
+    }
+
+    // @spec UX-022
+    [Fact]
+    public async Task Browsing_LayoutChangeDiscardsCategorySelection()
+    {
+        await using var provider = BrowsingServices(new PreferenceStorage());
+        await using var renderer = new CategoryRenderer(provider);
+        var sites = new[]
+        {
+            new SiteInfo { Id = "photos", Name = "Photos app", Categories = ["Family"] },
+            new SiteInfo { Id = "films", Name = "Films app", Categories = ["Media"] }
+        };
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.ShowBrowsing(sites, SiteViewMode.Categories);
+            await renderer.Click("Family");
+            Assert.Equal(["Photos app"], renderer.SiteNames());
+            await renderer.ShowBrowsing(sites, SiteViewMode.AllSites);
+            Assert.Equal(["Films app", "Photos app"], renderer.SiteNames());
+            await renderer.ShowBrowsing(sites, SiteViewMode.Categories);
+            Assert.Empty(renderer.SiteNames());
+            Assert.True(renderer.HasCategoryButtons());
+        });
+    }
+
+    // @spec UX-022
+    [Fact]
+    public async Task Browsing_AutomaticLayoutChangesRestoreFocusToTheRenderedView()
+    {
+        var jsRuntime = new NoJavaScriptRuntime();
+        await using var provider = BrowsingServices(new PreferenceStorage(), jsRuntime);
+        await using var renderer = new CategoryRenderer(provider);
+        var sites = Enumerable.Range(1, 9)
+            .Select(i => new SiteInfo { Id = $"site{i}", Name = $"App {i}", Categories = ["Tools"] })
+            .ToArray();
+
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.ShowBrowsing(sites[..8], SiteViewMode.Automatic);
+            var before = jsRuntime.FocusCalls;
+
+            await renderer.ShowBrowsing(sites, SiteViewMode.Automatic);
+            Assert.True(renderer.HasCategoryButtons());
+            Assert.True(renderer.CurrentViewRequestsFocus());
+            Assert.Equal(before + 1, jsRuntime.FocusCalls);
+
+            before = jsRuntime.FocusCalls;
+            await renderer.ShowBrowsing(sites[..8], SiteViewMode.Automatic);
+            Assert.False(renderer.HasCategoryButtons());
+            Assert.Equal(before + 1, jsRuntime.FocusCalls);
+        });
+    }
+
+    // @spec UX-023
+    [Fact]
+    public async Task Browsing_PreferenceSavesLayoutChoicesButNotMostUsed()
+    {
+        var storage = new PreferenceStorage();
+        await using var provider = BrowsingServices(storage);
+        await using var renderer = new CategoryRenderer(provider);
+        SiteViewMode? current = null;
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.ShowSelector(SiteViewMode.Automatic, mode => current = mode);
+            Assert.Null(current);
+            Assert.Contains("Automatic", renderer.Text());
+            Assert.Contains("All sites", renderer.Text());
+            Assert.Contains("Most Used", renderer.Text());
+
+            await renderer.SelectViewMode(nameof(SiteViewMode.AllSites));
+            Assert.Equal(SiteViewMode.AllSites, current);
+            Assert.Equal(nameof(SiteViewMode.AllSites), storage.Items[SiteViewModeSelector.StorageKey]);
+
+            await renderer.SelectViewMode(nameof(SiteViewMode.Frequency));
+            Assert.Equal(SiteViewMode.Frequency, current);
+            Assert.Equal(nameof(SiteViewMode.AllSites), storage.Items[SiteViewModeSelector.StorageKey]);
+
+            await renderer.SelectViewMode(nameof(SiteViewMode.Categories));
+            Assert.Equal(nameof(SiteViewMode.Categories), storage.Items[SiteViewModeSelector.StorageKey]);
+        });
+
+        current = null;
+        await using var restored = new CategoryRenderer(provider);
+        await restored.Dispatcher.InvokeAsync(() => restored.ShowSelector(SiteViewMode.Automatic, mode => current = mode));
+        Assert.Equal(SiteViewMode.Categories, current);
+    }
+
+    // @spec UX-023
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Frequency")]
+    [InlineData("Unknown")]
+    public async Task Browsing_MissingOrInvalidPreferenceStartsAutomatic(string? saved)
+    {
+        var storage = new PreferenceStorage();
+        if (saved is not null)
+            storage.Items[SiteViewModeSelector.StorageKey] = saved;
+        await using var provider = BrowsingServices(storage);
+        await using var renderer = new CategoryRenderer(provider);
+        SiteViewMode? current = null;
+        await renderer.Dispatcher.InvokeAsync(() => renderer.ShowSelector(SiteViewMode.Automatic, mode => current = mode));
+        Assert.Null(current);
+    }
+
+    private static ServiceProvider BrowsingServices(PreferenceStorage storage, NoJavaScriptRuntime? jsRuntime = null)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddFluentUIComponents();
+        services.AddClientBrowserSession();
+        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        services.AddSingleton<IJSRuntime>(jsRuntime ?? new NoJavaScriptRuntime());
+        services.AddSingleton<NavigationManager, TestNavigationManager>();
+        services.AddSingleton<ILocalStorageProvider>(storage);
+        return services.BuildServiceProvider();
+    }
+
     // @spec UX-013
     [Fact]
     public async Task Categories_InitiallyRenderOnlyCategoriesWithCounts()
@@ -278,7 +446,8 @@ public sealed class DigitalFortressExperienceTests
             Assert.Matches("height:\\s*100%", card.Value);
         }
 
-        Assert.Contains("<h2>Tools</h2>", html);
+        Assert.Contains("<h2", html);
+        Assert.Contains("tabindex=\"-1\"", html);
         Assert.Contains("<h3>Short</h3>", html);
         Assert.Contains("<h3>Long</h3>", html);
         Assert.DoesNotContain("typo=\"Typography.", html);
@@ -393,11 +562,18 @@ public sealed class DigitalFortressExperienceTests
 
     private sealed class NoJavaScriptRuntime : IJSRuntime
     {
+        public int FocusCalls { get; private set; }
+
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
         {
-            if (identifier is "Blazor._internal.domWrapper.focus" or
-                "Microsoft.FluentUI.Blazor.Utilities.Attributes.observeAttributeChange" or
-                "Microsoft.FluentUI.Blazor.Components.TextInput.attachImmediateEvent")
+            if (identifier == "Blazor._internal.domWrapper.focus")
+            {
+                FocusCalls++;
+                return ValueTask.FromResult(default(TValue)!);
+            }
+            if (identifier is "Microsoft.FluentUI.Blazor.Utilities.Attributes.observeAttributeChange" or
+                "Microsoft.FluentUI.Blazor.Components.TextInput.attachImmediateEvent" or
+                "Microsoft.FluentUI.Blazor.Components.Select.Initialize")
                 return ValueTask.FromResult(default(TValue)!);
             throw new NotSupportedException($"Rendering must not invoke other JavaScript: {identifier}.");
         }
@@ -410,8 +586,9 @@ public sealed class DigitalFortressExperienceTests
     private sealed class PreferenceStorage : ILocalStorageProvider
     {
         public object? Saved { get; private set; }
-        public Task<T?> GetItemAsync<T>(string key) => Task.FromResult(Saved is T value ? value : default);
-        public Task SetItemAsync<T>(string key, T value) { Saved = value; return Task.CompletedTask; }
+        public Dictionary<string, object?> Items { get; } = [];
+        public Task<T?> GetItemAsync<T>(string key) => Task.FromResult(Items.GetValueOrDefault(key) is T value ? value : default);
+        public Task SetItemAsync<T>(string key, T value) { Saved = Items[key] = value; return Task.CompletedTask; }
         public Task RemoveItemAsync(string key) => throw new NotSupportedException();
         public Task ClearAsync() => throw new NotSupportedException();
         public Task<string[]> GetKeysAsync() => throw new NotSupportedException();
@@ -454,6 +631,61 @@ public sealed class DigitalFortressExperienceTests
                 }));
         }
 
+        public Task ShowBrowsing(SiteInfo[] sites, SiteViewMode mode)
+        {
+            rootId ??= AssignRootComponentId(InstantiateComponent(typeof(SiteSearchBar)));
+            return RenderRootComponentAsync(rootId.Value, ParameterView.FromDictionary(
+                new Dictionary<string, object?>
+                {
+                    [nameof(SiteSearchBar.Sites)] = sites,
+                    [nameof(SiteSearchBar.ChildContent)] = (RenderFragment<IEnumerable<SiteInfo>>)(filtered => builder =>
+                    {
+                        builder.OpenComponent<SiteBrowsingView>(0);
+                        builder.AddAttribute(1, nameof(SiteBrowsingView.Sites), filtered);
+                        builder.AddAttribute(2, nameof(SiteBrowsingView.Mode), mode);
+                        builder.CloseComponent();
+                    })
+                }));
+        }
+
+        public Task ShowSelector(SiteViewMode mode, Action<SiteViewMode> changed)
+        {
+            rootId ??= AssignRootComponentId(InstantiateComponent(typeof(SiteViewModeSelector)));
+            return RenderRootComponentAsync(rootId.Value, ParameterView.FromDictionary(
+                new Dictionary<string, object?>
+                {
+                    [nameof(SiteViewModeSelector.CurrentMode)] = mode,
+                    [nameof(SiteViewModeSelector.CurrentModeChanged)] = EventCallback.Factory.Create(new object(), changed)
+                }));
+        }
+
+        public Task SelectViewMode(string value)
+        {
+            var control = Frames(rootId!.Value).Single(frame =>
+                frame.FrameType == RenderTreeFrameType.Component && frame.Component is FluentSelect<string, string>);
+            return ((FluentSelect<string, string>)control.Component).ValueChanged.InvokeAsync(value);
+        }
+
+        public Task Search(string query)
+        {
+            var control = Frames(rootId!.Value).Single(frame =>
+                frame.FrameType == RenderTreeFrameType.Component && frame.ComponentType == typeof(FluentTextInput));
+            return ((FluentTextInput)control.Component).ValueChanged.InvokeAsync(query);
+        }
+
+        public bool HasCategoryButtons() => Frames(rootId!.Value).Any(frame =>
+            frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == "data-category");
+
+        public bool CurrentViewRequestsFocus() => Frames(rootId!.Value).Any(frame =>
+            frame.FrameType == RenderTreeFrameType.Component
+            && (frame.Component is SiteCategoryView { FocusOnRender: true }
+                || frame.Component is SiteGrid { FocusOnRender: true }));
+
+        public string[] SiteNames() => Frames(rootId!.Value)
+            .Where(frame => frame.FrameType == RenderTreeFrameType.Component && frame.Component is SiteCard)
+            .Select(frame => ((SiteCard)frame.Component).Site.Name)
+            .ToArray();
+
         public Task HideOffline(bool value)
         {
             var control = Frames(rootId!.Value).Single(frame =>
@@ -467,7 +699,8 @@ public sealed class DigitalFortressExperienceTests
             var searchIndex = Array.FindIndex(frames.Array, 0, frames.Count, frame =>
                 frame.FrameType == RenderTreeFrameType.Component && frame.ComponentType == typeof(FluentTextInput));
             var catalogIndex = Array.FindIndex(frames.Array, 0, frames.Count, frame =>
-                frame.FrameType == RenderTreeFrameType.Component && frame.ComponentType == typeof(SiteCategoryView));
+                frame.FrameType == RenderTreeFrameType.Component && (frame.ComponentType == typeof(SiteCategoryView)
+                    || frame.ComponentType == typeof(CascadingValue<IEnumerable<SiteInfo>>)));
             for (var i = 0; i < frames.Count; i++)
             {
                 var frame = frames.Array[i];

@@ -17,7 +17,7 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/native-client/native-client-design.md`
 
 ### EARS
-- `docs/intent/native-client/native-client-specs.md` — 91 specs
+- `docs/intent/native-client/native-client-specs.md`
 
 ### Tests
 - `DigitalFortress.Client/tests/client.test.js`
@@ -96,8 +96,9 @@ smoke scripts.
 | Settings page | CLIENT-086 |
 | Direct catalog launch | CLIENT-090 to CLIENT-092 |
 | Category navigation | CLIENT-041, CLIENT-048, CLIENT-049 |
+| Adaptive browsing layout and preference | CLIENT-093, CLIENT-094 |
 | Embedded site browsing | CLIENT-050 to CLIENT-054 |
-| Embedded navigation frame | CLIENT-063 to CLIENT-066, CLIENT-087 to CLIENT-088 |
+| Embedded navigation frame | CLIENT-063 to CLIENT-066, CLIENT-087 to CLIENT-088, CLIENT-095 to CLIENT-097 |
 | Android embedded return lifecycle | CLIENT-070 |
 | Visual identity | CLIENT-055 to CLIENT-058 |
 | Home-network presentation | CLIENT-059 to CLIENT-062 |
@@ -105,6 +106,7 @@ smoke scripts.
 | Offline availability and persisted filtering | CLIENT-075 to CLIENT-077 |
 | One-action connection | CLIENT-071 to CLIENT-073 |
 | Live catalog subscription | CLIENT-078 to CLIENT-084 |
+| Server-backed user profile | CLIENT-095–CLIENT-100 |
 
 ## Key Findings
 

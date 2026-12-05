@@ -5,12 +5,20 @@ namespace DigitalFortress.Web.Components;
 /// </summary>
 public enum SiteViewMode
 {
-    None,
+    /// <summary>
+    /// Show categories only when the visible catalog is larger than <see cref="SiteBrowsingView.FlatSiteLimit"/>
+    /// </summary>
+    Automatic,
 
     /// <summary>
     /// Group sites by their categories
     /// </summary>
     Categories,
+
+    /// <summary>
+    /// Show every site once in a single alphabetical list
+    /// </summary>
+    AllSites,
 
     /// <summary>
     /// Sort sites by frequency of use (most clicked first)

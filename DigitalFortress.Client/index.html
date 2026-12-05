@@ -82,11 +82,14 @@
 
         <section id="sites-panel" class="sites" aria-labelledby="manifest-name" hidden>
           <p id="network-status" class="digital-fortress-banner" data-state="warn" role="status" aria-live="polite" hidden></p>
-          <div id="site-groups"></div>
+          <div id="site-groups" tabindex="-1"></div>
           <section id="site-details" class="site-details" aria-labelledby="details-name" hidden></section>
+          <!-- @spec CLIENT-090 CLIENT-092 -->
+          <div id="app-chooser" class="app-chooser" role="dialog" aria-modal="true"
+            aria-labelledby="app-chooser-title" hidden></div>
         </section>
 
-        <!-- @spec CLIENT-030 CLIENT-032 CLIENT-033 CLIENT-040 CLIENT-077 CLIENT-086 -->
+        <!-- @spec CLIENT-030 CLIENT-032 CLIENT-033 CLIENT-040 CLIENT-077 CLIENT-086 CLIENT-094 -->
         <section id="settings-panel" class="settings" aria-labelledby="settings-title" hidden>
           <button id="settings-back" class="back-button" type="button">
             <i class="bi bi-arrow-left" aria-hidden="true"></i>Back
@@ -108,6 +111,16 @@
                 <span>Hide offline apps</span>
                 <input id="hide-offline-apps" type="checkbox" role="switch" />
               </label>
+            </div>
+            <!-- @spec CLIENT-094 -->
+            <div class="settings-row">
+              <fieldset class="browse-sites">
+                <legend>Browse sites</legend>
+                <label><input id="browse-sites-automatic" type="radio" name="browse-sites" value="automatic" /> Automatic</label>
+                <label><input id="browse-sites-categories" type="radio" name="browse-sites" value="categories" /> Categories</label>
+                <label><input id="browse-sites-all" type="radio" name="browse-sites" value="all" /> All sites</label>
+              </fieldset>
+              <p id="browse-sites-status" class="browse-sites-status" role="status" hidden></p>
             </div>
             <div class="settings-row">
               <button id="signout-button" class="chip-button" type="button">

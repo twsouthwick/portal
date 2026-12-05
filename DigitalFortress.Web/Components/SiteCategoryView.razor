@@ -10,7 +10,9 @@
 }
 else
 {
-    <FluentText As="TextTag.H2" Size="TextSize.Size600" Weight="TextWeight.Semibold">Categories</FluentText>
+    <FluentText As="TextTag.H2" Size="TextSize.Size600" Weight="TextWeight.Semibold">
+        <span @ref="categoriesHeading" tabindex="-1">Categories</span>
+    </FluentText>
     <FluentGrid Spacing="3" Style="width: 100%;">
         @foreach (var category in categorizedSites.Keys.OrderBy(k => k))
         {
@@ -30,17 +32,23 @@ else
     [Parameter, EditorRequired]
     public IEnumerable<SiteInfo> Sites { get; set; } = [];
 
+    [Parameter]
+    public bool FocusOnRender { get; set; }
+
     private Dictionary<string, List<SiteInfo>> categorizedSites = [];
     private readonly Dictionary<string, ElementReference> categoryButtons = [];
     private ElementReference backButton;
+    private ElementReference categoriesHeading;
     private string? selectedCategory;
     private string? focusCategory;
     private bool focusBack;
+    private bool focusView;
 
     protected override void OnParametersSet()
     {
         categorizedSites = [];
         categoryButtons.Clear();
+        focusView = FocusOnRender;
 
         foreach (var site in Sites)
         {
@@ -79,8 +87,16 @@ else
     {
         ElementReference? target = focusBack ? backButton
             : focusCategory is not null && categoryButtons.TryGetValue(focusCategory, out var button) ? button : null;
+        if (target is null && focusView)
+        {
+            var firstCategory = categorizedSites.Keys.OrderBy(k => k).FirstOrDefault();
+            target = firstCategory is not null && categoryButtons.TryGetValue(firstCategory, out var categoryButton)
+                ? categoryButton
+                : categoriesHeading;
+        }
         focusBack = false;
         focusCategory = null;
+        focusView = false;
         if (target is { } element)
         {
             try

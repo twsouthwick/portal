@@ -1,15 +1,26 @@
-@* @spec UX-013 *@
+@inject ILocalStorageProvider Storage
+
+@* @spec UX-013 UX-022 UX-023 *@
 <FluentStack Orientation="Orientation.Horizontal" HorizontalGap="8">
     <FluentLabel Typo="Typography.Body">View by:</FluentLabel>
     <FluentSelect Id="viewmode-selector"
                   Class="outline"
-                  @bind-Value="@selectedValue"
+                  Value="@CurrentMode.ToString()"
+                  ValueChanged="@((string? value) => OnSelectedAsync(value))"
                   TOption="string"
                   TValue="string"
                   Width="200px">
+        <FluentOption Id="viewmode-automatic" TOption="string" Value="@nameof(SiteViewMode.Automatic)">
+            <FluentIcon Value="@(new Icons.Regular.Size20.Sparkle())" Slot="start" />
+            Automatic
+        </FluentOption>
         <FluentOption Id="viewmode-categories" TOption="string" Value="@nameof(SiteViewMode.Categories)">
             <FluentIcon Value="@(new Icons.Regular.Size20.GridDots())" Slot="start" />
             Categories
+        </FluentOption>
+        <FluentOption Id="viewmode-allsites" TOption="string" Value="@nameof(SiteViewMode.AllSites)">
+            <FluentIcon Value="@(new Icons.Regular.Size20.TextBulletListLtr())" Slot="start" />
+            All sites
         </FluentOption>
         <FluentOption Id="viewmode-frequency" TOption="string" Value="@nameof(SiteViewMode.Frequency)">
             <FluentIcon Value="@(new Icons.Regular.Size20.ChartMultiple())" Slot="start" />
@@ -19,26 +30,54 @@
 </FluentStack>
 
 @code {
+    public const string StorageKey = "siteBrowsingPreference";
+    private bool selectionChanged;
+
     [Parameter]
-    public SiteViewMode CurrentMode
-    {
-        get;
-        set
-        {
-            if (field != value)
-            {
-                field = value;
-                CurrentModeChanged.InvokeAsync(value);
-            }
-        }
-    }
+    public SiteViewMode CurrentMode { get; set; }
 
     [Parameter]
     public EventCallback<SiteViewMode> CurrentModeChanged { get; set; }
 
-    private string selectedValue
+    // @spec UX-023
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        get => CurrentMode.ToString();
-        set => CurrentMode = Enum.Parse<SiteViewMode>(value);
+        if (!firstRender)
+            return;
+
+        string? saved;
+        try
+        {
+            saved = await Storage.GetItemAsync<string>(StorageKey);
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException)
+        {
+            return;
+        }
+
+        if (!selectionChanged && IsRemembered(saved, out var mode) && mode != CurrentMode)
+            await ChangeModeAsync(mode);
     }
+
+    private async Task OnSelectedAsync(string? value)
+    {
+        if (!Enum.TryParse<SiteViewMode>(value, out var mode) || value != mode.ToString())
+            return;
+
+        selectionChanged = true;
+        await ChangeModeAsync(mode);
+        if (mode != SiteViewMode.Frequency)
+            await Storage.SetItemAsync(StorageKey, mode.ToString());
+    }
+
+    private async Task ChangeModeAsync(SiteViewMode mode)
+    {
+        CurrentMode = mode;
+        await CurrentModeChanged.InvokeAsync(mode);
+        StateHasChanged();
+    }
+
+    private static bool IsRemembered(string? value, out SiteViewMode mode) =>
+        Enum.TryParse(value, out mode) && value == mode.ToString()
+        && mode is SiteViewMode.Automatic or SiteViewMode.Categories or SiteViewMode.AllSites;
 }

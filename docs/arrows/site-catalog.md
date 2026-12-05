@@ -18,7 +18,7 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/site-catalog/site-catalog-design.md`
 
 ### EARS
-- `docs/intent/site-catalog/site-catalog-specs.md` — 37 specs
+- `docs/intent/site-catalog/site-catalog-specs.md`
 
 ### Tests
 - `DigitalFortress.Web.Tests/ClientManifestTests.cs`
@@ -59,6 +59,7 @@ Running, Ready=True, and a missing deletion timestamp.
 | Home-network manifest configuration | SITE-027, SITE-028, SITE-029 |
 | Live snapshots and change tokens | SITE-030, SITE-031, SITE-032, SITE-033, SITE-034, SITE-035, SITE-036 |
 | Retained offline sites and additive availability | SITE-037 |
+| User profile contract and provider | SITE-038–SITE-044 |
 
 ## Key Findings
 

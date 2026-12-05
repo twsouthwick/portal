@@ -11,6 +11,9 @@ access control.
 - **Static content** served alongside each subsite
 - **Markdown usage guides** for subsites
 - **App protocol launching** with app-store fallbacks
+- **Native catalog launch** to platform-matched apps; sites without a matching
+  app open HTTPS in the isolated viewer or HTTP in the system browser, with
+  separate Details and usage-guide access
 - **Web private mode detection** to show private sites only in incognito mode
 - **Native home-network visibility** for internal sites
 - **Category-first browsing** in native apps and the web digital fortress: select a

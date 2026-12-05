@@ -12,6 +12,8 @@ import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.widget.Button
+import android.widget.ImageButton
+import android.widget.ProgressBar
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -37,10 +39,12 @@ class EmbeddedFrameTest {
         return controller.setup().get()
     }
 
-    private fun button(view: WebView, text: String): Button {
+    private fun button(view: WebView, text: String): View {
         val matches = ArrayList<View>()
-        (view.parent.parent as View).findViewsWithText(matches, text, View.FIND_VIEWS_WITH_TEXT)
-        return matches.filterIsInstance<Button>().single { it.text == text }
+        (view.parent.parent as View).findViewsWithText(
+            matches, text, View.FIND_VIEWS_WITH_TEXT or View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION,
+        )
+        return matches.single { (it is Button && it.text == text) || (it is ImageButton && it.contentDescription == text) }
     }
 
     // @spec CLIENT-064
@@ -108,8 +112,8 @@ class EmbeddedFrameTest {
         embedded.setContentView(view)
         EmbeddedFrame.attach(embedded, view, "Media")
         val frame = view.parent.parent as LinearLayout
-        val title = (frame.getChildAt(0) as LinearLayout).getChildAt(0) as TextView
-        val back = button(view, "Back")
+        val title = frame.findViewWithTag<TextView>("embedded-title")
+        val back = button(view, "Back") as ImageButton
         val backgrounds = mutableListOf<Int>()
 
         try {
@@ -138,7 +142,7 @@ class EmbeddedFrameTest {
                 val border = strokeColor(intArrayOf())
                 val focusedBorder = strokeColor(intArrayOf(android.R.attr.state_focused))
                 assertNull(back.backgroundTintList)
-                assertTrue(ColorUtils.calculateContrast(back.currentTextColor, buttonFill) >= 4.5)
+                assertTrue(ColorUtils.calculateContrast(back.imageTintList!!.defaultColor, buttonFill) >= 4.5)
                 assertNotEquals(border, focusedBorder)
                 for (adjacent in listOf(background, buttonFill)) {
                     assertTrue(ColorUtils.calculateContrast(border, adjacent) >= 3.0)
@@ -184,5 +188,97 @@ class EmbeddedFrameTest {
         assertEquals(24, frame.paddingTop)
         assertTrue(frame.getChildAt(0).top >= 24)
         assertTrue(content.bottom <= height - 16)
+    }
+
+    // @spec CLIENT-097
+    @Test
+    fun headerIsOneRowWithIconBackNameDividerAndRootPath() {
+        val embedded = activity()
+        val view = WebView(embedded)
+        embedded.setContentView(view)
+        EmbeddedFrame.attach(embedded, view, "Media", "https://media.example.com", "https://login.example.com")
+        val frame = view.parent.parent as LinearLayout
+        val back = button(view, "Back") as ImageButton
+        val header = back.parent as LinearLayout
+        assertEquals(LinearLayout.HORIZONTAL, header.orientation)
+        assertNotNull(back.drawable)
+        assertTrue(back.minimumWidth >= (44 * embedded.resources.displayMetrics.density).toInt())
+        assertTrue(back.minimumHeight >= (44 * embedded.resources.displayMetrics.density).toInt())
+        val title = frame.findViewWithTag<TextView>("embedded-title")
+        val divider = frame.findViewWithTag<TextView>("embedded-divider")
+        val breadcrumbs = frame.findViewWithTag<TextView>("embedded-breadcrumbs")
+        for (child in listOf(title, divider, breadcrumbs)) assertSame(header, child.parent)
+        assertEquals("Media", title.text.toString())
+        assertEquals("·", divider.text.toString())
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, divider.importantForAccessibility)
+        EmbeddedFrame.updateBreadcrumbs(view, "https://media.example.com/", "https://media.example.com", "https://login.example.com")
+        assertEquals("/", breadcrumbs.text.toString())
+    }
+
+    // @spec CLIENT-097
+    @Test
+    fun longSiteNameKeepsBreadcrumbsVisibleOnNarrowHeader() {
+        val embedded = activity()
+        val view = WebView(embedded)
+        embedded.setContentView(view)
+        EmbeddedFrame.attach(
+            embedded,
+            view,
+            "A very long site name that would otherwise fill the entire header",
+            "https://media.example.com",
+            "https://login.example.com",
+        )
+        val back = button(view, "Back") as ImageButton
+        val header = back.parent as LinearLayout
+        val title = header.findViewWithTag<TextView>("embedded-title")
+        val breadcrumbs = header.findViewWithTag<TextView>("embedded-breadcrumbs")
+        EmbeddedFrame.updateBreadcrumbs(
+            view,
+            "https://media.example.com/library/movies",
+            "https://media.example.com",
+            "https://login.example.com",
+        )
+
+        val width = (320 * embedded.resources.displayMetrics.density).toInt()
+        header.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        header.layout(0, 0, width, header.measuredHeight)
+
+        assertTrue(title.measuredWidth > 0)
+        assertTrue(breadcrumbs.measuredWidth > 0)
+    }
+
+    // @spec CLIENT-095 CLIENT-096
+    @Test
+    fun spinnerHidesTheSiteUntilFirstLoadEndsThenProgressTracksLaterLoads() {
+        val embedded = activity()
+        val view = WebView(embedded)
+        embedded.setContentView(view)
+        EmbeddedFrame.attach(embedded, view, "Media")
+        val frame = view.parent.parent as LinearLayout
+        val spinner = frame.findViewWithTag<ProgressBar>("embedded-spinner")
+        val progress = frame.findViewWithTag<ProgressBar>("embedded-progress")
+        assertTrue(spinner.isIndeterminate)
+        assertTrue(progress.isIndeterminate)
+        assertNotNull(spinner.contentDescription)
+        assertNotNull(progress.contentDescription)
+        assertEquals(View.VISIBLE, spinner.visibility)
+        assertEquals(View.INVISIBLE, view.visibility)
+        assertNotEquals(View.VISIBLE, progress.visibility)
+
+        EmbeddedFrame.loadStarted(view)
+        assertNotEquals(View.VISIBLE, progress.visibility)
+        EmbeddedFrame.loadFinished(view)
+        assertEquals(View.GONE, spinner.visibility)
+        assertEquals(View.VISIBLE, view.visibility)
+        assertNotEquals(View.VISIBLE, progress.visibility)
+
+        EmbeddedFrame.loadStarted(view)
+        assertEquals(View.VISIBLE, progress.visibility)
+        assertEquals(View.GONE, spinner.visibility)
+        EmbeddedFrame.loadFinished(view)
+        assertNotEquals(View.VISIBLE, progress.visibility)
     }
 }

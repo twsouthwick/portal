@@ -201,6 +201,8 @@ else
 }
 
 builder.AddDigitalFortressProvider(digitalFortress => digitalFortress.AddFile().AddKubernetes());
+// @spec K8S-025 K8S-029
+builder.Services.AddKubernetesUserProfiles(builder.Configuration);
 
 var app = builder.Build();
 

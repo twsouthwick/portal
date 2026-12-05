@@ -49,6 +49,66 @@ it does not change server provider registration. LAN discovery remains separate
 work. The implemented authentication flow is not evidence of validated
 Authelia or native-platform interoperability.
 
+## Server-backed User Profile (proposed for issue #93)
+
+The authenticated client fetches its account-private profile from the
+Digital Fortress profile API. It does not read or write Kubernetes resources.
+The profile's server-returned immutable instance ID, Digital Fortress origin,
+validated issuer, and validated subject scope the cached profile; the client
+never substitutes email or display name for account identity. The profile is
+cached separately from the managed manifest as encrypted data under the
+existing account cache key, with the profile ETag and refresh timestamp.
+Profile cache writes are atomic and are accepted only when account and
+instance metadata match the active session.
+
+On startup or refresh, the client can show its last successfully saved
+profile while disconnected or while the profile API is unavailable. That view
+is read-only: creating, editing, removing personal sites, or changing shared
+preferences requires a successful conditional server write using the current
+ETag. A write failure remains visible and must not be reported as saved.
+Profile-cache failure does not invalidate the managed manifest cache, and a
+managed-catalog synchronization failure does not invalidate a valid profile.
+Profile refresh and invalidation are independent of manifest-cache invalidation,
+including the existing manifest-key rotation fallback under CLIENT-082.
+The profile's server-provided `hideOfflineApps` value overrides the old local
+switch value, including explicit `false`.
+
+The native client presents personal sites alongside managed sites without
+merging their identity or permissions. Personal sites use the existing
+first-seen category ordering and `Other` for uncategorized entries. HTTPS
+personal sites can use the existing isolated embedded browser; HTTP personal
+sites open externally. Personal entries do not have managed usage guides,
+app protocols, or protected content. Personal and managed sites whose
+category labels match exactly, including case, share a group; case variants
+remain distinct to preserve current behavior.
+For embedded opening, the Rust host resolves the requested personal UUID from
+the active, validated profile and checks its HTTPS URL. It does not trust a
+URL supplied by the UI. Sign-out, account changes, and profile replacement
+clear or replace the active profile used for embedded-site resolution.
+
+The optional icon is a Bootstrap Icons CSS class: `bi` followed by one
+`bi-[a-z0-9-]+` token. The client applies the same token validation and
+fallback-to-globe behavior as its existing manifest icon renderer; it does not
+accept arbitrary remote asset URLs or arbitrary CSS classes.
+
+If the native local store contains the legacy `hideOfflineApps` key, it may
+be submitted only as the approved one-time migration; the server determines
+whether an explicit value or reset requires a safe skip. The migration is
+attempted at most once per local store and is not reused after an account or
+instance switch. The old value remains
+available until import or safe skip is confirmed; an uncertain result is
+retried idempotently using a persisted migration ID only for the original
+account and instance through
+`POST /api/profile/migrations/hide-offline-apps`. After confirmed import or
+safe skip, the client removes the legacy key and records a terminal local
+migration marker. Switching account or instance while a request is pending
+abandons the local migration, so the value is never sent to the new account.
+The client stores migration state separately from credentials.
+
+This initial work uses explicit refresh/startup fetches. Automatic cross-device
+profile invalidation through account-scoped SSE is a separate follow-up (#130);
+it must remain separate from the global managed-catalog stream.
+
 ## Manual Digital Fortress URL Onboarding (issue #15)
 
 ### One-action connection (owner-approved 2026-11-30)
@@ -215,7 +275,8 @@ offers a labeled gear (`bi-gear`) Settings button; onboarding, bootstrap, and
 sign-in screens do not show it. Settings replaces the catalog content below
 the header and contains, in order: a Back action; the connected Digital
 Fortress address; the refresh status with a Refresh button; the Hide offline
-apps switch; Sign out; and the native app version labeled `App:` (the Tauri
+apps switch; the Browse sites choice (see Adaptive category browsing); Sign
+out; and the native app version labeled `App:` (the Tauri
 package version through a host command, MinVer in release builds per
 CLIENT-007, `0.1.0` locally) and the website version labeled `Website:`,
 omitted when unavailable.
@@ -624,6 +685,24 @@ actions consume the same entries, and when refresh, sign-out, or saving a new
 address invalidates a step, the client discards its now-stale entries so a
 later platform Back does not land on a missing view.
 
+**[owner-approved 2026-12-04; issue #136]** Adaptive category browsing.
+Settings offers a labeled, keyboard-operable Browse sites radio group after
+Hide offline apps. Its choices are Automatic, Categories, and All sites. The
+choice is stored in WebView-local storage. Automatic applies when no valid
+preference is saved. Storage errors are reported visibly, like Hide offline
+apps. Automatic counts distinct visible sites after internal-network and Hide
+offline apps filtering. It shows categories only when more than eight sites
+remain; otherwise it shows all sites. Categories and All sites force their
+layouts. The flat view shows each visible site once, ordered alphabetically by
+name, as cards under a `Sites` heading. Each card uses the color of its first
+category (or `Other`) as it would appear in the category view. Details opened from the flat view return to it. Platform
+Back follows the same path; there is no category step. When visibility or the
+preference changes the layout, an open site stays open if it remains visible.
+Its Back destination becomes the new layout's list. Any category selection
+and its history entry are discarded when the flat view is shown. When
+switching to categories, an open site returns to the category chooser.
+Settings and the choice remain available for an empty catalog.
+
 Each site card shows the site's icon, name, description, and
 `Private` and `Internal` badges. Badges do not grant access. A private-site
 toggle remains planned; the home-network behavior below changes
@@ -742,6 +821,22 @@ the remote document, so site navigation cannot remove it or impersonate its
 controls. Its controls remain visible without overlapping site content and
 respect mobile safe areas and the client's system light/dark theme.
 
+**[owner-approved 2026-12-04; issue #147]** The frame header is a single
+compact row: an icon-only ← Back button (accessible name “Back”, 44px touch
+target), the manifest site name, a subtle “·” divider, and the current page as
+breadcrumbs joined with “›”. If width is constrained, the site name truncates
+before the current breadcrumb path is hidden. At the site root, the page shows
+“/”. Errors appear below that row.
+
+**[owner-approved 2026-12-04; issue #147]** Loading is indicated in trusted
+app chrome. When an embedded site opens, a centered indeterminate spinner
+fills the content area below the header and the remote view stays hidden
+until its first main-frame load ends, whether it succeeds or fails. During
+later main-frame loads, a thin indeterminate linear progress bar runs along
+the bottom edge of the header without covering site content. Indicators hide
+when the load ends; there is no timeout. Both are announced accessibly as
+busy/progress and follow the client theme.
+
 Back traverses the embedded site's actual webview history. When no previous
 page remains, Back closes the remote view and restores the Digital Fortress
 view that launched it. Android's back button and gesture use the same
@@ -796,6 +891,7 @@ cookies. Linux and Windows retain their existing child-webview frame.
 | Sign-in redirect | Fixed `http://127.0.0.1:49152/oidc-callback` on desktop; `digital-fortress:/oidc-callback` custom scheme on Android. **[owner-selected 2026-11-28; desktop path updated 2026-11-28]** | Ephemeral loopback port; verified HTTPS app link; loopback on Android. | Matches the Authelia registration; app links need a build-time domain that self-hosted Digital Fortresses cannot share. |
 | Cache protection | XChaCha20-Poly1305 file encrypted with a per-account key held in the platform credential store. **[owner-selected 2026-11-28]** | Owner-only file permissions. | Uses the credential store's protection on every target and makes sign-out cryptographically discard the cache. |
 | Site list presentation | Category-grouped card grid with Private/Internal badges and a details view rendering sanitized Markdown and current-platform apps. **[owner-selected 2026-11-28]** | Flat grid with filters; compact list; direct launch; hiding private sites. | Mirrors the web digital fortress's catalog while keeping launch decisions explicit. |
+| Category browsing | Browse sites on Settings offers Automatic, Categories, and All sites. Automatic uses categories only for more than eight visible sites. The choice is remembered per device. **[owner-selected 2026-12-04]** | Always category-first; a header control. | Small catalogs open sites directly. Settings keeps the header compact. |
 | Embedded site session | Separate remote webview; its own Authelia login and cookie session; only the current site and configured issuer origins may navigate; no Digital Fortress tokens or Tauri IPC. **[owner-approved 2026-11-29]** | Copying the system-browser cookie; injecting the Digital Fortress API token; opening all sites without navigation controls. | Browser cookie stores are not shared; the API token is audience-bound to Digital Fortress; per-site origin limits and no IPC keep remote content outside the native command boundary. |
 | Home-network presentation | **[owner-approved; issue #53]** Hide internal sites unless an assigned local interface matches the configured or default CIDRs. | Disable internal sites; check only the Digital Fortress route. | Uses the digital fortress's visibility hint without treating a private address as proof of trust. |
 | Manual Digital Fortress URL check | Rust host optionally resolves an externally supplied well-known document, then probes `/api/manifest` without credentials or redirects; the confirmed origin is saved untrusted. **[issues #15 and #16]** | Probe from the WebView; follow redirects; save on entry. | Keeps the network policy out of the WebView CSP, avoids leaking requests to redirect targets, and preserves confirmation and no-trust criteria. |

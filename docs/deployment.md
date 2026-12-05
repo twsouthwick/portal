@@ -288,6 +288,62 @@ specific ConfigMap names with `resourceNames`.
 - ConfigMaps referenced by `contentRef` are ordinary resources and are not
   deleted with the CRD.
 
+The chart also installs and retains the namespaced
+`DigitalFortressUserProfile` CRD. Deleting this CRD deletes every stored
+profile; back up the resources and schema before any deliberate CRD removal.
+Both CRDs follow `crds.install`, so set it to `false` only when both are
+installed and upgraded externally.
+
+### User profile storage
+
+The initial profile provider stores account data in namespaced
+`DigitalFortressUserProfile` resources through the Kubernetes API. Configure a
+stable opaque instance ID to enable it:
+
+```yaml
+userProfile:
+  instanceId: production-digital-fortress
+  # Optional; defaults to the Helm release namespace.
+  namespace: digital-fortress-profiles
+```
+
+The chart passes these values as `UserProfile__InstanceId` and
+`UserProfile__Namespace`. Changing the instance ID selects a new identity
+scope; existing resources remain in place and are not joined or migrated.
+When the instance ID is absent, profile storage is unconfigured and the
+provider has no in-memory fallback. If the namespace is explicitly set, the
+service account needs permissions there.
+
+For local development, use a Kubernetes context available through the normal
+`KUBECONFIG`/default kubeconfig, install the profile CRD, and configure the
+same `UserProfile:InstanceId` and `UserProfile:Namespace` values. Leave the
+instance ID unset to run without profile storage; profile API calls then
+return `503` while catalog and sign-in behavior remain independent.
+
+With `rbac.create=true`, the chart creates a separate namespaced Role and
+RoleBinding limited to `get`, `create`, and `update` on
+`digitalfortressuserprofiles`. It does not grant profile access through the
+cluster-wide catalog role. With `rbac.create=false`, supply equivalent
+permissions in the selected namespace. `crds.install=false` also requires the
+profile CRD to be managed externally.
+
+Profiles contain personal URLs and preferences. Before using profile storage
+in production, configure and verify Kubernetes API-server encryption at rest
+for the `digitalfortressuserprofiles` resource on Kubernetes 1.26 or later.
+Encrypting only Secrets does not protect custom resources, and Digital
+Fortress does not apply application-managed encryption to these records.
+Follow the [Kubernetes encryption-at-rest guidance](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/)
+and verify that the API-server encryption configuration covers this resource.
+Existing objects remain in their previous storage format until rewritten after
+encryption is enabled. Follow the Kubernetes guidance to rewrite existing
+profiles and verify the resulting ciphertext in the underlying datastore;
+configuration alone does not prove that existing objects are encrypted.
+Authorized Kubernetes API readers receive plaintext even when encryption at
+rest is enabled, so restrict profile API access using Kubernetes RBAC.
+Back up profiles with the cluster's normal backup process and
+protect the CRD from pruning. Uninstalling the Helm release keeps the CRD;
+explicitly deleting it removes all profiles.
+
 ## File-backed deployment in Kubernetes
 
 ### The Kubernetes provider turns itself on in pods

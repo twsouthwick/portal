@@ -29,8 +29,33 @@ the catalog and counts; a category removed by filtering returns navigation to
 the category chooser. Keyboard focus follows navigation and returns to the
 activating category. Existing card launch and usage-modal behavior is unchanged.
 
-Categories is the initial view, regardless of a previously saved view mode.
-The existing Most Used view remains available as an explicit user choice.
+The 2026-12-04 adaptive browsing decision below supersedes the fixed
+Categories initial view.
+
+### Adaptive category browsing (owner-approved 2026-12-04; issue #136)
+
+Small catalogs open sites directly; larger catalogs keep category browsing.
+The header's single View by list offers Automatic, Categories, All sites, and
+Most Used. Automatic, Categories, and All sites are the browsing preference.
+The preference is stored in browser-local storage. Automatic applies when no
+valid preference is saved. Most Used remains a per-visit choice and is not
+remembered; each visit starts from the saved browsing preference.
+
+Automatic counts distinct visible sites after role, private-browser, and
+Hide offline apps filtering, but before text search. The web shows internal
+sites disabled instead of hiding them, so they count. Automatic shows category
+browsing when more than eight sites remain. Otherwise it shows all sites.
+Search does not switch the layout. Categories always uses category browsing.
+All sites always shows the flat view.
+
+The flat view shows each visible site once, ordered alphabetically by name,
+under a `Sites` heading. Its cards have the same launch and usage actions.
+When the effective layout changes from category browsing to the flat view, the
+category selection is discarded. Focus moves to the View by control, or stays
+there if it started the change. When the layout changes to category browsing,
+the category chooser is shown. Search, membership, and the remaining category
+selection rules are unchanged. The View by list remains available when the
+catalog is empty.
 
 ### Owner-approved layout restoration
 
@@ -123,6 +148,44 @@ configured protocol and opens the corresponding store URL if it fails. Click
 frequency is stored in browser local storage. Browser detection and app launch
 are implemented in `DigitalFortress.Web/ts/` and called through `IClientBrowserSession`.
 
+### Server-backed preferences and personal sites (proposed for issue #93)
+
+The web experience combines the caller's personal profile with the
+administrator-managed catalog only at the UI boundary. Personal entries use
+source-qualified identity and cannot acquire managed roles, content,
+availability checks, app protocols, or Most Used counts. When the managed
+catalog explicitly reports unavailable but the profile is valid, the UI
+retains usable personal sites and reports the catalog failure separately;
+managed sites remain unavailable. A profile-storage failure does not turn
+into an empty profile or a false success.
+
+The server profile is authoritative for Hide offline apps when it contains an
+explicit value, including `false`. The existing browser-local
+`hideOfflineApps` value is considered only for the one-time migration. The
+migration is attempted at most once per local browser store, not reused after
+the user switches account or Digital Fortress instance. The UI explains that
+the legacy key is not account-scoped and can belong to a prior user. A local
+migration marker records pending, complete, or safely skipped state; the
+legacy value is retained until the server confirms import or a safe skip.
+The client uses a persisted idempotency ID with
+`POST /api/profile/migrations/hide-offline-apps`; an uncertain request can be
+retried with the same ID only for its original account and instance. After a
+confirmed import or skip, the client removes the legacy key and records a
+terminal local migration marker. Switching account or instance while a request
+is pending abandons that local migration, so the value is never sent to the
+new account.
+
+Preference changes and personal-site create/edit/remove operations require a
+connected profile service and use the current profile ETag. While the profile
+service is unavailable, the UI keeps managed-catalog and sign-in behavior
+usable, presents customization as unavailable, and does not report unsaved
+changes as persisted. Personal-site forms use the profile's shared name, URL,
+icon, description, category, and size validation. Existing web category
+ordering stays alphabetical; uncategorized personal sites use `Other`.
+Personal and managed sites whose category labels match exactly, including
+case, share a group; case variants remain distinct to preserve current
+behavior.
+
 ## Live Catalog Presentation (owner-approved design, 2026-11-30)
 
 The owner selected live web updates backed by the server's Kubernetes snapshot
@@ -156,6 +219,7 @@ catalog.
 | Browser boundary | Components consume `IClientBrowserSession`; TypeScript is bundled separately. **[inferred]** | Direct JS calls from each component. | Existing interface isolates JS interop (`DigitalFortress.Web/Browser/`). |
 | Version display | Footer in every layout with MinVer SemVer, build metadata removed. **[owner-selected 2026-11-28]** | Signed-in layout only; SemVer plus commit SHA. | Owner chose SemVer only, shown on both main and signed-out pages. |
 | Brand icons | Reuse the client's concentric-walls SVG for the favicon, header mark, apple-touch icon, and a `display: browser` web manifest. **[owner-selected 2026-11-30]** | Keep the existing favicon; a separate web mark; a standalone PWA. | The owner wants one abstract mark across the client and web service. `display: browser` adds home-screen icons without changing how launches behave. |
+| Category browsing | View by offers Automatic, Categories, All sites, and Most Used. Automatic uses categories only for more than eight visible sites. Only the first three choices are remembered in browser-local storage. **[owner-selected 2026-12-04]** | A separate toolbar control; also remembering Most Used; always starting in Categories. | Small catalogs no longer need an extra step. A single control keeps the header compact and preserves the Most Used choice. |
 | Private/internal visibility | Filter or disable in the UI based on browser state. **[inferred]** | Enforce only on the server or expose all sites. | Observed in `SiteProvider.razor` and `SiteCard.razor`; security implications remain open. |
 
 ## Open Questions & Future Decisions
