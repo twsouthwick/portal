@@ -148,6 +148,44 @@ configured protocol and opens the corresponding store URL if it fails. Click
 frequency is stored in browser local storage. Browser detection and app launch
 are implemented in `DigitalFortress.Web/ts/` and called through `IClientBrowserSession`.
 
+### Server-backed preferences and personal sites (proposed for issue #93)
+
+The web experience combines the caller's personal profile with the
+administrator-managed catalog only at the UI boundary. Personal entries use
+source-qualified identity and cannot acquire managed roles, content,
+availability checks, app protocols, or Most Used counts. When the managed
+catalog explicitly reports unavailable but the profile is valid, the UI
+retains usable personal sites and reports the catalog failure separately;
+managed sites remain unavailable. A profile-storage failure does not turn
+into an empty profile or a false success.
+
+The server profile is authoritative for Hide offline apps when it contains an
+explicit value, including `false`. The existing browser-local
+`hideOfflineApps` value is considered only for the one-time migration. The
+migration is attempted at most once per local browser store, not reused after
+the user switches account or Digital Fortress instance. The UI explains that
+the legacy key is not account-scoped and can belong to a prior user. A local
+migration marker records pending, complete, or safely skipped state; the
+legacy value is retained until the server confirms import or a safe skip.
+The client uses a persisted idempotency ID with
+`POST /api/profile/migrations/hide-offline-apps`; an uncertain request can be
+retried with the same ID only for its original account and instance. After a
+confirmed import or skip, the client removes the legacy key and records a
+terminal local migration marker. Switching account or instance while a request
+is pending abandons that local migration, so the value is never sent to the
+new account.
+
+Preference changes and personal-site create/edit/remove operations require a
+connected profile service and use the current profile ETag. While the profile
+service is unavailable, the UI keeps managed-catalog and sign-in behavior
+usable, presents customization as unavailable, and does not report unsaved
+changes as persisted. Personal-site forms use the profile's shared name, URL,
+icon, description, category, and size validation. Existing web category
+ordering stays alphabetical; uncategorized personal sites use `Other`.
+Personal and managed sites whose category labels match exactly, including
+case, share a group; case variants remain distinct to preserve current
+behavior.
+
 ## Live Catalog Presentation (owner-approved design, 2026-11-30)
 
 The owner selected live web updates backed by the server's Kubernetes snapshot

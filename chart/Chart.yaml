@@ -1,6 +1,6 @@
 apiVersion: v2
 name: digital-fortress
-description: Helm chart for installing the DigitalFortressSite CRD and example resources
+description: Helm chart for Digital Fortress, including site and user profile CRDs
 version: 0.1.0
 appVersion: "0.1.0"
 type: application

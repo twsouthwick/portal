@@ -26,9 +26,15 @@ forwardedHeaders:
   enabled: true
 
 crds:
-  # Set false when the DigitalFortressSite CRD is managed outside this release.
+  # Set false when the DigitalFortressSite or profile CRDs are managed outside this release.
   # The chart-managed CRD is kept on uninstall so site resources survive.
   install: true
+
+userProfile:
+  # Omit the instance ID to leave profile storage unconfigured.
+  instanceId: ""
+  # Defaults to the Helm release namespace.
+  namespace: ""
 
 dataProtection:
   # Shared key storage is enabled by default. Set false to use temporary storage.

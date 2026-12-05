@@ -116,6 +116,62 @@ the application's normal authenticated session. No Swagger or Scalar UI is
 added. Documentation does not change the DTO's JSON representation or weaken
 manifest authorization.
 
+## User Profile Authentication and API (proposed for issue #93)
+
+The user profile is account-private and separate from the managed catalog.
+Identity is resolved server-side from the configured Digital Fortress
+instance ID plus the validated OIDC issuer and subject. Email and display name
+are not identity keys. The instance ID is operator-configured and stable
+across restarts and host-name changes. Neither a request parameter nor a
+profile body may choose an instance or another account.
+
+The web experience calls the shared profile service in process from its
+authenticated Blazor circuit. Native clients use bearer-authenticated HTTP
+endpoints:
+
+- `GET /api/profile` reads the authenticated account's effective profile.
+- `PATCH /api/profile` applies an `application/merge-patch+json` document.
+- `POST /api/profile/sites` creates one personal site with a server-issued
+  UUID.
+- `POST /api/profile/migrations/hide-offline-apps` performs the legacy
+  preference import using a client-generated idempotency ID.
+- `DELETE /api/profile` resets user-editable settings and sites while keeping
+  the generation-bearing profile record.
+
+All mutation requests require `If-Match` with the current strong profile
+ETag. A missing precondition returns `428`; an outdated ETag returns `412`.
+The conditional check and provider write are one atomic operation. A
+successful patch returns `200` with the profile and new ETag, site creation
+returns `201` with the created site and new ETag, and reset returns `204` with
+the new ETag. A successful or safely skipped migration returns `200` with its
+outcome, the resulting profile, and new ETag; repeating the same migration ID
+and body returns the recorded outcome, while reusing that ID with a different
+body returns `409`. Concurrent first writes use create-if-absent so only one
+competing request can win.
+
+Profile responses use RFC 9457 problem details for explicit authentication,
+authorization, validation, precondition, request-size, media-type, not-found,
+and storage-unavailable errors. The API does not expose whether another
+account's profile exists. Profile responses are private and non-cacheable by
+shared HTTP caches; native encrypted profile caching is a separate client
+responsibility. The Development-only OpenAPI document describes the new
+bearer-protected endpoints without changing `/api/manifest` or its security
+policy.
+
+The local Aspire topology configures both `digital-fortress-web` and
+`digital-fortress-native` under the same Authelia issuer and claims policy.
+`DigitalFortress.AppHost/Authelia/configuration.yml` does not configure a
+`sector_identifier_uri`; the issue #98 design review cites Authelia's
+documented default public subject behavior as shared across client IDs. The
+native session currently records the validated ID-token subject, while the
+profile API validates the subject in the native bearer access token. This
+configuration is evidence of intended compatibility, not a live check that
+the web ID token and native access token contain matching `sub` values. Before
+implementation, verify those actual token claims against the configured
+provider where possible. Providers that issue pairwise subjects separately
+for the web and native clients require an operator-compatible OIDC
+configuration; never join the differing subjects by email or display name.
+
 ## Live Manifest Notifications (owner-approved design, 2026-11-30)
 
 For the owner-selected native live updates, the approved

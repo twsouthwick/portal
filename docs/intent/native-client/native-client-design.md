@@ -49,6 +49,65 @@ it does not change server provider registration. LAN discovery remains separate
 work. The implemented authentication flow is not evidence of validated
 Authelia or native-platform interoperability.
 
+## Server-backed User Profile (proposed for issue #93)
+
+The authenticated client fetches its account-private profile from the
+Digital Fortress profile API. It does not read or write Kubernetes resources.
+The profile's server-returned immutable instance ID, Digital Fortress origin,
+validated issuer, and validated subject scope the cached profile; the client
+never substitutes email or display name for account identity. The profile is
+cached separately from the managed manifest as encrypted data under the
+existing account cache key, with the profile ETag and refresh timestamp.
+Profile cache writes are atomic and are accepted only when account and
+instance metadata match the active session.
+
+On startup or refresh, the client can show its last successfully saved
+profile while disconnected or while the profile API is unavailable. That view
+is read-only: creating, editing, removing personal sites, or changing shared
+preferences requires a successful conditional server write using the current
+ETag. A write failure remains visible and must not be reported as saved.
+Profile-cache failure does not invalidate the managed manifest cache, and a
+managed-catalog synchronization failure does not invalidate a valid profile.
+Profile refresh and invalidation are independent of manifest-cache invalidation,
+including the existing manifest-key rotation fallback under CLIENT-082.
+The profile's server-provided `hideOfflineApps` value overrides the old local
+switch value, including explicit `false`.
+
+The native client presents personal sites alongside managed sites without
+merging their identity or permissions. Personal sites use the existing
+first-seen category ordering and `Other` for uncategorized entries. HTTPS
+personal sites can use the existing isolated embedded browser; HTTP personal
+sites open externally. Personal entries do not have managed usage guides,
+app protocols, or protected content. Personal and managed sites whose
+category labels match exactly, including case, share a group; case variants
+remain distinct to preserve current behavior.
+For embedded opening, the Rust host resolves the requested personal UUID from
+the active, validated profile and checks its HTTPS URL. It does not trust a
+URL supplied by the UI. Sign-out, account changes, and profile replacement
+clear or replace the active profile used for embedded-site resolution.
+
+The optional icon is a Bootstrap Icons CSS class: `bi` followed by one
+`bi-[a-z0-9-]+` token. The client applies the same token validation and
+fallback-to-globe behavior as its existing manifest icon renderer; it does not
+accept arbitrary remote asset URLs or arbitrary CSS classes.
+
+If the native local store contains the legacy `hideOfflineApps` key, it may
+be submitted only as the approved one-time migration when the server has no
+explicit value. The migration is attempted at most once per local store and
+is not reused after an account or instance switch. The old value remains
+available until import or safe skip is confirmed; an uncertain result is
+retried idempotently using a persisted migration ID only for the original
+account and instance through
+`POST /api/profile/migrations/hide-offline-apps`. After confirmed import or
+safe skip, the client removes the legacy key and records a terminal local
+migration marker. Switching account or instance while a request is pending
+abandons the local migration, so the value is never sent to the new account.
+The client stores migration state separately from credentials.
+
+This initial work uses explicit refresh/startup fetches. Automatic cross-device
+profile invalidation through account-scoped SSE is a separate follow-up (#130);
+it must remain separate from the global managed-catalog stream.
+
 ## Manual Digital Fortress URL Onboarding (issue #15)
 
 ### One-action connection (owner-approved 2026-11-30)
