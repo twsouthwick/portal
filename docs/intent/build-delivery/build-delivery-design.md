@@ -46,6 +46,12 @@ delegate source generators.
   JSON metadata for their own payloads: problem details, the client manifest,
   native OIDC metadata, browser storage values, and `DigitalFortressSite`
   resources. These contexts come first in the HTTP JSON resolver chain.
+- **Circuit interop.** Blazor circuits register the web and Fluent UI
+  source-generated JSON contexts. The web context also includes `KeyCode[]`,
+  as in Aspire's dashboard context, because Fluent UI's keyboard interop
+  passes these arrays as object-typed arguments and its library context
+  does not supply their array metadata. Keyboard arrays retain numeric enum
+  values without relying on the reflection fallback.
 - **Reflection fallback.** `JsonSerializerIsReflectionEnabledByDefault`
   remains enabled because KubernetesClient serializes with reflection.
   Removing it is tracked in #146.
