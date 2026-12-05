@@ -129,6 +129,18 @@ Invalid data, unavailable storage/locking, and cleanup failures are visible.
 The unscoped old key cannot identify its previous owner. Browser click history
 and the browsing-layout preference are unchanged.
 
+The native client reads the same profile through its Rust session and sends
+conditional bearer-authenticated updates without exposing tokens to the WebView.
+Startup and manual **Refresh** load the preference; a disconnected cached value
+is stale and read-only, and failed saves retain a visible draft for explicit
+retry. Its separate encrypted profile cache is scoped to the origin, server
+instance, validated issuer and subject. A distinct credential-store key prevents
+manifest-key rotation from invalidating it; without secure storage the profile
+remains in memory. The old WebView key is unscoped, may belong to a prior user,
+and is imported automatically with a scoped, idempotent journal; pending values
+are retained on failure and never transferred to a different scope. The native
+origin, credentials, managed catalog cache, and Browse sites choice stay local.
+
 Run migration storage tests with
 `node --test DigitalFortress.Web/ts/preference-migration.test.mjs` (Node.js 24),
 and account behavior with

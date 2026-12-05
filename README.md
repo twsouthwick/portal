@@ -100,15 +100,17 @@ in the DigitalFortressSite's namespace. A site is online when at least one
 matching pod is Running, Ready, and not terminating. Offline apps remain
 visible with muted styling and an Offline label in the web and native clients;
 launch actions are disabled, but usage guides and authorized static content
-stay available. The browser's **Hide offline apps** switch starts off and saves
-your choice to your account on this instance. **Refresh preference** restores
+stay available. The **Hide offline apps** switch starts off and saves your
+choice to your account on this instance in both the browser and native client.
+**Refresh preference** in the browser or **Refresh** in the native client reads
 the latest server setting; already-open sessions do not yet update automatically.
-Failed saves are shown as unsaved, with an explicit retry. Native clients still
-remember the choice on the device until their account-preference increment.
-The old browser value is automatically imported only when the account has never
-set or reset the preference. It is not account-scoped and may have been left by
-another user. Migration failures retain the old value and are shown for retry;
-pending migrations are not reused after an account or instance switch.
+Failed saves remain unsaved and require an explicit retry. The native client
+shows its encrypted cached preference as stale and read-only when disconnected.
+Legacy browser and native values are automatically imported only when the
+account has never set or reset the preference. Those old values are not
+account-scoped and may have been left by another user. Migration failures retain
+the old value and are shown for retry; pending migrations are not reused after
+an account or instance switch.
 Sites without a selector are considered online.
 Pod reads require `list` permission, supplied by the chart.
 This replaces `workloadRef`; migrate existing resources and update CRD/RBAC

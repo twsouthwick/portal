@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols;
@@ -24,6 +25,41 @@ namespace DigitalFortress.Web.Tests;
 
 public sealed class UserProfileEndpointTests
 {
+    // @spec CLIENT-099 CLIENT-111 CLIENT-107 AUTH-031 AUTH-032 UX-028
+    [Fact]
+    public async Task BrowserAndNativeProfileApiSharePreferencesAndResolveStaleWrites()
+    {
+        using var factory = new ProfileFactory();
+        using var client = factory.CreateClient();
+        using var scope = factory.Services.CreateScope();
+        var browser = new BrowserOfflinePreference(
+            scope.ServiceProvider.GetRequiredService<UserProfileService>(),
+            new BrowserOfflinePreferenceTests.MigrationStorage(),
+            NullLogger<BrowserOfflinePreference>.Instance);
+        var nativeInitial = await Send(client, HttpMethod.Get);
+        await browser.RefreshAsync(Principal("alice"));
+        await browser.SaveAsync(true);
+
+        var stale = await Send(client, HttpMethod.Patch, """{"settings":{"hideOfflineApps":false}}""", Tag(nativeInitial));
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        var nativeLatest = await Send(client, HttpMethod.Get);
+        Assert.True((await Body(nativeLatest))["settings"]!["hideOfflineApps"]!.GetValue<bool>());
+        var saved = await Send(client, HttpMethod.Patch, """{"settings":{"hideOfflineApps":false}}""", Tag(nativeLatest));
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        await browser.RefreshAsync(Principal("alice"));
+        Assert.False(browser.Value);
+
+        var skipped = await Send(client, HttpMethod.Post,
+            """{"idempotencyId":"123e4567-e89b-42d3-a456-426614174000","hideOfflineApps":true}""",
+            Tag(saved), path: "/api/profile/migrations/hide-offline-apps", media: "application/json");
+        Assert.Equal("skipped", (await Body(skipped))["outcome"]!.GetValue<string>());
+        var site = await Send(client, HttpMethod.Post,
+            """{"name":"Site","url":"https://site.test","categories":["\u0130","i\u0307","\u017f","S","\u0131","I"]}""",
+            Tag(skipped), path: "/api/profile/sites", media: "application/json");
+        Assert.Equal(HttpStatusCode.Created, site.StatusCode);
+        Assert.Equal(6, (await Body(site))["categories"]!.AsArray().Count);
+    }
+
     // @spec AUTH-029 AUTH-030 AUTH-031 AUTH-037
     [Fact]
     public async Task ProfileRequiresBearerAndScopesAbsentValidatorsToAccountAndInstance()

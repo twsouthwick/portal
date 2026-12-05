@@ -27,15 +27,15 @@ older responses and caches; invalid non-boolean values reject the manifest.
 The existing global stale/offline refresh status is separate from individual
 app availability. No new health probes are added.
 
-A keyboard-operable `Hide offline apps` switch is off initially and remembers
-its choice in WebView-local storage. It appears on the catalog Settings page,
+A keyboard-operable `Hide offline apps` switch is off initially and uses the
+account-backed preference described below. It appears on the catalog Settings page,
 with a switch, surface, border, and focus indicator matching the native
 light/dark theme. Settings fits narrow screens without horizontal overflow.
 It filters category counts, membership, and cards
 alongside internal-network visibility. It stays accessible in empty states and
 details; filtering away the current site/category returns to a valid navigation
-destination using existing history/focus handling. Storage failures are shown
-explicitly and do not prevent using the in-memory toggle.
+destination using existing history/focus handling. A failed save remains
+visibly unsaved, and disconnected settings are read-only.
 
 Tauri config defines the window, frontend build/dev commands, content security
 policy, bundle icons, and mobile entry point. Desktop and Android build/test
@@ -49,15 +49,18 @@ it does not change server provider registration. LAN discovery remains separate
 work. The implemented authentication flow is not evidence of validated
 Authelia or native-platform interoperability.
 
-## Server-backed User Profile (proposed for issue #93)
+## Server-backed User Profile (issue #93)
 
 The authenticated client fetches its account-private profile from the
 Digital Fortress profile API. It does not read or write Kubernetes resources.
 The profile's server-returned immutable instance ID, Digital Fortress origin,
 validated issuer, and validated subject scope the cached profile; the client
 never substitutes email or display name for account identity. The profile is
-cached separately from the managed manifest as encrypted data under the
-existing account cache key, with the profile ETag and refresh timestamp.
+cached separately from the managed manifest as encrypted data under a
+distinct account key protected by the existing credential store, with the
+profile ETag and refresh timestamp. A separate key keeps the profile readable
+when CLIENT-082 rotates the manifest key; an instance change rotates the
+profile key.
 Profile cache writes are atomic and are accepted only when account and
 instance metadata match the active session.
 
@@ -104,6 +107,40 @@ safe skip, the client removes the legacy key and records a terminal local
 migration marker. Switching account or instance while a request is pending
 abandons the local migration, so the value is never sent to the new account.
 The client stores migration state separately from credentials.
+
+### Account-backed Hide offline apps (issue #100)
+
+The Rust session boundary loads the complete profile on startup and manual
+Refresh, and performs the conditional preference PATCH and migration POST
+with its validated bearer token. The WebView receives only the preference,
+an opaque scope identifier, freshness and error state; it never receives a
+token or chooses an account, profile ETag, or server instance. Existing
+onboarding origin, credentials, manifest cache, and Browse sites preference
+remain device-local.
+
+The first successful profile read establishes the server instance and allows
+the WebView to claim the legacy key. The key predates account and instance
+scoping and may have been left by another user; the owner chose automatic
+import despite that ambiguity. The WebView persists a UUID, original boolean,
+opaque account/instance scope, and pending or terminal state before asking
+Rust to migrate. The server decides whether to import or skip. A stale
+precondition causes one refetch and retry with the same UUID; uncertain
+failures retain the journal and legacy value for a later retry. A confirmed
+result is recorded before removing the old key. Cleanup retains a legacy key
+that changed or no longer matches the recorded scope. An account or instance
+switch abandons a pending claim without sending it to the new scope.
+
+The switch displays the last saved value as stale when the profile cannot be
+refreshed and cannot be changed while disconnected. Saves use the latest
+strong ETag; a conflict refetches the profile but requires an explicit retry.
+Failed saves keep their draft and show the last saved value separately.
+Profile authentication failures expose the existing header sign-in action
+even when the catalog remains up to date. Reauthentication retains a
+same-scope draft for explicit retry rather than saving it automatically.
+Profile errors, unavailable secure storage, and migration failures are visible.
+Without a protected credential-store key the profile stays in memory only.
+Account/instance changes and sign-out isolate profile state and reject late
+results; a refresh does not silently discard a same-scope unsaved draft.
 
 This initial work uses explicit refresh/startup fetches. Automatic cross-device
 profile invalidation through account-scoped SSE is a separate follow-up (#130);
@@ -735,8 +772,8 @@ later platform Back does not land on a missing view.
 Settings offers a labeled, keyboard-operable Browse sites radio group after
 Hide offline apps. Its choices are Automatic, Categories, and All sites. The
 choice is stored in WebView-local storage. Automatic applies when no valid
-preference is saved. Storage errors are reported visibly, like Hide offline
-apps. Automatic counts distinct visible sites after internal-network and Hide
+preference is saved. Storage errors are reported visibly. Automatic counts
+distinct visible sites after internal-network and Hide
 offline apps filtering. It shows categories only when more than eight sites
 remain; otherwise it shows all sites. Categories and All sites force their
 layouts. The flat view shows each visible site once, ordered alphabetically by

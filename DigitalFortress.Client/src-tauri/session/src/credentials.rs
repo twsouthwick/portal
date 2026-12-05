@@ -15,7 +15,7 @@ pub struct Account {
     pub subject: String,
 }
 
-/// A random 256-bit key that encrypts one account's manifest cache.
+/// A random 256-bit key that encrypts an account cache.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CacheKey([u8; 32]);
 
@@ -61,6 +61,10 @@ pub struct StoredSession {
     pub account: Account,
     pub refresh_token: Option<String>,
     pub cache_key: CacheKey,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_cache_key: Option<CacheKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_instance_id: Option<String>,
 }
 
 impl fmt::Debug for StoredSession {
@@ -176,6 +180,8 @@ mod tests {
             account: Account { origin: "https://p".into(), issuer: "https://i".into(), subject: "s".into() },
             refresh_token: Some("r".into()),
             cache_key: CacheKey::generate().unwrap(),
+            profile_cache_key: None,
+            profile_instance_id: None,
         };
         store.save(&session).unwrap();
         assert_eq!(store.load().unwrap(), Some(session));
@@ -194,6 +200,8 @@ mod tests {
             },
             refresh_token: Some("refresh-secret".into()),
             cache_key: CacheKey::generate().unwrap(),
+            profile_cache_key: Some(CacheKey::generate().unwrap()),
+            profile_instance_id: Some("instance".into()),
         };
         let json = serde_json::to_string(&session).unwrap();
         assert_eq!(serde_json::from_str::<StoredSession>(&json).unwrap(), session);

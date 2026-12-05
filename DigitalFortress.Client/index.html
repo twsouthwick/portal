@@ -69,7 +69,8 @@
           <p id="digital-fortress-banner-text"></p>
           <button id="digital-fortress-banner-cancel" class="text-button" type="button" hidden>Cancel</button>
         </div>
-        <p id="offline-filter-status" class="digital-fortress-banner" data-state="warn" role="status" hidden></p>
+        <p id="offline-filter-status" class="digital-fortress-banner" data-state="warn" role="status" aria-live="polite" hidden></p>
+        <button id="offline-filter-retry" class="chip-button" type="button" hidden>Retry saving preference</button>
         <!-- @spec CLIENT-101 CLIENT-102 CLIENT-103 -->
         <div id="connectivity-banner" class="digital-fortress-banner" role="status" aria-live="polite" hidden>
           <p id="connectivity-banner-text"></p>
@@ -94,7 +95,7 @@
             aria-labelledby="app-chooser-title" hidden></div>
         </section>
 
-        <!-- @spec CLIENT-030 CLIENT-032 CLIENT-033 CLIENT-040 CLIENT-077 CLIENT-086 CLIENT-094 -->
+        <!-- @spec CLIENT-030 CLIENT-032 CLIENT-033 CLIENT-040 CLIENT-077 CLIENT-086 CLIENT-094 CLIENT-104 CLIENT-107 -->
         <section id="settings-panel" class="settings" aria-labelledby="settings-title" hidden>
           <button id="settings-back" class="back-button" type="button">
             <i class="bi bi-arrow-left" aria-hidden="true"></i>Back

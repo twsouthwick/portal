@@ -35,8 +35,8 @@ and not terminating. Offline sites remain in the catalog and authorized content
 stays accessible. Web and native clients show muted offline cards, disable
 launches, and offer a Hide offline apps toggle, off initially,
 in a theme-matched toolbar above the catalog.
-The browser now uses the account profile direction below; native local
-persistence remains until its separate account-preference increment.
+The browser and native clients use the account profile direction below for
+this preference; the native client's disconnected copy is read-only.
 This replaces workload references and desired-replica checks; Helm supplies pod
 list and watch permissions instead of workload reads.
 
@@ -300,10 +300,10 @@ flowchart LR
   CI --> Client
 ```
 
-The catalog path describes current repository wiring. The profile path is the
-proposed issue #93 design: the native client uses the authenticated profile API,
-and the server accesses a separate namespaced custom resource rather than
-mixing personal data into the managed catalog.
+The catalog path describes current repository wiring. The native client uses
+the authenticated profile API for its account preference, and the server
+accesses a separate namespaced custom resource rather than mixing personal
+data into the managed catalog. Native personal-site presentation is separate work.
 
 The mapped leaf designs are:
 

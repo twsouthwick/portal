@@ -751,7 +751,7 @@ catalog. The service account also needs the cluster-wide permissions below.
   namespace. At least one Running, Ready, non-terminating pod makes the site
   available. Otherwise it remains visible as Offline with launches disabled;
   guides and authorized static content remain accessible. Web and native users
-  can enable Hide offline apps (off initially, remembered locally). API failures
+  can enable Hide offline apps (off initially, saved to their account). API failures
   remain errors, not an offline status. This replaces `workloadRef`, which is
   explicitly rejected until migrated. Update CRD, RBAC, app, and resources
   together; see the [pod-selector example](../chart/README.md#pod-selectors).
