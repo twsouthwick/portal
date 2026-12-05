@@ -111,6 +111,13 @@ account has never set or reset the preference. Those old values are not
 account-scoped and may have been left by another user. Migration failures retain
 the old value and are shown for retry; pending migrations are not reused after
 an account or instance switch.
+Signed-in browser users can also add, edit, and delete **personal sites** in the
+Personal sites section of the home page. They are saved to your account on this
+instance, shown with a Personal label alongside the managed catalog, and stay
+visible when the managed catalog is unavailable. Personal sites have no roles,
+usage guides, app links, availability checks, or click tracking. A save that
+fails or conflicts with another session keeps your entry and asks you to save
+again; **Refresh personal sites** reloads the server copy.
 Sites without a selector are considered online.
 Pod reads require `list` permission, supplied by the chart.
 This replaces `workloadRef`; migrate existing resources and update CRD/RBAC

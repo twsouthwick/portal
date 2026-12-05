@@ -46,12 +46,13 @@
     {
         SiteViewMode.Categories => true,
         SiteViewMode.AllSites => false,
-        _ => (CatalogSites ?? Sites).DistinctBy(site => site.Id).Count() > FlatSiteLimit
+        _ => (CatalogSites ?? Sites).DistinctBy(site => (site.Source, site.Id)).Count() > FlatSiteLimit
     };
 
     private IEnumerable<SiteInfo> AlphabeticalSites => Sites
-        .DistinctBy(site => site.Id)
+        .DistinctBy(site => (site.Source, site.Id))
         .OrderBy(site => site.Name, StringComparer.CurrentCultureIgnoreCase)
+        .ThenBy(site => site.Source)
         .ThenBy(site => site.Id, StringComparer.Ordinal)
         .ToArray();
 }

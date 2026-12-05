@@ -25,6 +25,11 @@ navigation only; update it when references or spec ranges change.
   `DigitalFortress.Web/ts/preference-migration.test.mjs` — account-backed
   preference, conditional-save failures, scoped legacy migration and retries
   (UX-024, UX-028).
+- `DigitalFortress.Web.Tests/BrowserPersonalSitesTests.cs` — browser personal-site
+  CRUD, validation, conflicts, shared ETags, and account isolation (UX-025,
+  UX-027, UX-029); source-qualified composition, independent source failures,
+  and live recomposition are in `DigitalFortressExperienceTests.cs` (UX-020,
+  UX-027, UX-030).
 - `DigitalFortress.Web.Tests/DigitalFortressExperienceTests.cs` — static component rendering
   regression for card height and heading markup (UX-009, UX-011), version
   metadata stripping, the signed-out version footer (UX-012), and category
@@ -39,6 +44,8 @@ navigation only; update it when references or spec ranges change.
 
 ### Code
 - `DigitalFortress.Web/Components/`
+- `DigitalFortress.Web/Services/BrowserPersonalSites.cs`,
+  `PersonalSiteDraft.cs`, `BrowserProfileSnapshots.cs`
 - `DigitalFortress.Web/Browser/`
 - `DigitalFortress.Web/ts/`
 - `DigitalFortress.Web/css/`
@@ -65,7 +72,7 @@ abstraction; TypeScript launch, detection, and storage modules.
 | Adaptive browsing layout and preference | UX-022, UX-023 |
 | Offline cards and persisted filtering | UX-015, UX-016 |
 | Live catalog presentation | UX-018, UX-019, UX-020, UX-021 |
-| Server-backed preferences and personal sites | UX-024–UX-028 |
+| Server-backed preferences and personal sites | UX-024–UX-030 |
 
 ## Key Findings
 

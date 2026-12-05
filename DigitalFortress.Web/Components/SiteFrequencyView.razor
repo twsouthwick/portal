@@ -27,15 +27,18 @@
         // Get all click counts
         var clickCounts = await ClickTracker.GetAllClickCountsAsync();
 
+        // @spec UX-025
+        int Clicks(SiteInfo site) => site.Source == SiteSource.Managed ? clickCounts.GetValueOrDefault(site.Id, 0) : 0;
+
         // Split sites into those with clicks and those without
         sitesWithClicks = Sites
-            .Where(s => clickCounts.GetValueOrDefault(s.Id, 0) > 0)
-            .OrderByDescending(s => clickCounts.GetValueOrDefault(s.Id, 0))
+            .Where(s => Clicks(s) > 0)
+            .OrderByDescending(s => Clicks(s))
             .ThenBy(s => s.Name)
             .ToList();
 
         sitesWithoutClicks = Sites
-            .Where(s => clickCounts.GetValueOrDefault(s.Id, 0) == 0)
+            .Where(s => Clicks(s) == 0)
             .OrderBy(s => s.Name)
             .ToList();
     }

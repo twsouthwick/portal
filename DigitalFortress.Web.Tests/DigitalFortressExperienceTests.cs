@@ -14,6 +14,7 @@ using Microsoft.Extensions.Primitives;
 using Microsoft.JSInterop;
 using DigitalFortress.Web.Browser;
 using DigitalFortress.Web.Components;
+using DigitalFortress.Web.Components.Pages;
 using DigitalFortress.Web.Services;
 using Xunit;
 
@@ -411,6 +412,8 @@ public sealed class DigitalFortressExperienceTests
         services.AddSingleton(new UserProfileStoreOptions { InstanceId = "instance-a" });
         services.AddScoped<UserProfileService>();
         services.AddTransient<BrowserOfflinePreference>();
+        services.AddScoped<BrowserProfileSnapshots>();
+        services.AddScoped<BrowserPersonalSites>();
         services.AddSingleton<IPreferenceMigrationStorage, BrowserOfflinePreferenceTests.MigrationStorage>();
         services.AddSingleton<AuthenticationStateProvider, PreferenceAuthenticationStateProvider>();
     }
@@ -577,6 +580,7 @@ public sealed class DigitalFortressExperienceTests
         services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
         services.AddSingleton<IDigitalFortressProvider>(digitalFortress);
         services.AddSingleton<IClientBrowserSession, TestBrowserSession>();
+        AddAccountPreference(services);
         services.AddSingleton<AuthenticationStateProvider, AnonymousAuthenticationStateProvider>();
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new SiteProviderRenderer(provider);
@@ -594,6 +598,116 @@ public sealed class DigitalFortressExperienceTests
         digitalFortress.Update(new SiteInfo { Id = "admin", Name = "Admin", Roles = ["admin"] }, new SiteInfo { Id = "photos", Name = "Photos" });
         await renderer.WaitFor(() => renderer.State() is null && renderer.Text().Contains("Photos"));
         Assert.DoesNotContain("Admin", renderer.Text());
+    }
+
+    // @spec UX-025 UX-027 SITE-040 SITE-043
+    [Fact]
+    public async Task PersonalSites_KeepSourceQualifiedIdentityCategoriesAndNoClickCounts()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddFluentUIComponents();
+        services.AddClientBrowserSession();
+        services.AddSingleton<ISiteClickTracker>(new FixedClickTracker(new Dictionary<string, int> { ["shared"] = 5 }));
+        services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
+        services.AddSingleton<NavigationManager, TestNavigationManager>();
+        services.AddSingleton<ILocalStorageProvider>(new PreferenceStorage());
+        AddAccountPreference(services);
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new CategoryRenderer(provider);
+        var managed = new SiteInfo { Id = "shared", Name = "Managed app", Categories = ["Media"] };
+        var personal = new SiteInfo { Id = "shared", Name = "Personal app", Source = SiteSource.Personal, Categories = ["media"] };
+        var uncategorized = new SiteInfo { Id = "other", Name = "Loose app", Source = SiteSource.Personal };
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.ShowBrowsing([managed, personal, uncategorized], SiteViewMode.AllSites);
+            Assert.Equal(["Loose app", "Managed app", "Personal app"], renderer.SiteNames());
+            Assert.Contains("Personal", renderer.Text());
+
+            await renderer.ShowBrowsing([managed, personal, uncategorized], SiteViewMode.Frequency);
+            Assert.Equal(["Managed app", "Loose app", "Personal app"], renderer.SiteNames());
+        });
+        await using var categories = new CategoryRenderer(provider);
+        await categories.Dispatcher.InvokeAsync(async () =>
+        {
+            await categories.Show([managed, personal, uncategorized]);
+            await categories.Click("Media");
+            Assert.Equal(["Managed app"], categories.SiteNames());
+            await categories.Click(null);
+            await categories.Click("media");
+            Assert.Equal(["Personal app"], categories.SiteNames());
+            await categories.Click(null);
+            await categories.Click("Other");
+            Assert.Equal(["Loose app"], categories.SiteNames());
+        });
+    }
+
+    // @spec UX-020 UX-027 UX-029 UX-030
+    [Fact]
+    public async Task SiteProvider_ComposesPersonalSitesIndependentlyOfTheManagedCatalog()
+    {
+        var digitalFortress = new LiveProvider();
+        await using var provider = HomeServices(digitalFortress);
+        var profiles = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
+        await using var renderer = new SiteProviderRenderer(provider);
+
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.WaitFor(() => renderer.Text().Contains("Add personal site"));
+        Assert.Equal(["Photos"], await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
+
+        await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Add personal site"));
+        await renderer.Dispatcher.InvokeAsync(() => renderer.Type("Name", "Notes"));
+        await renderer.Dispatcher.InvokeAsync(() => renderer.Type("URL", "https://notes.example/"));
+        await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Save personal site"));
+        await renderer.WaitFor(() => renderer.SiteNames().Contains("Notes"));
+        Assert.Contains("Photos", await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
+
+        digitalFortress.Fail();
+        await renderer.WaitFor(() => renderer.State() == "unavailable" && !renderer.SiteNames().Contains("Photos"));
+        Assert.Equal(["Notes"], await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
+        Assert.Contains("Add personal site", await renderer.Dispatcher.InvokeAsync(renderer.Text));
+
+        digitalFortress.Update(new SiteInfo { Id = "films", Name = "Films" });
+        await renderer.WaitFor(() => renderer.State() is null && renderer.SiteNames().Contains("Films"));
+        Assert.Contains("Notes", await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
+
+        profiles.Unavailable = true;
+        await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Refresh personal sites"));
+        await renderer.WaitFor(() => !renderer.SiteNames().Contains("Notes"));
+        Assert.Equal(["Films"], await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
+        Assert.Contains("unavailable", await renderer.Dispatcher.InvokeAsync(renderer.Text));
+
+        profiles.Unavailable = false;
+        digitalFortress.Update();
+        await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Refresh personal sites"));
+        await renderer.WaitFor(() => renderer.SiteNames().SequenceEqual(["Notes"]));
+
+        var authentication = (PreferenceAuthenticationStateProvider)provider.GetRequiredService<AuthenticationStateProvider>();
+        await renderer.Dispatcher.InvokeAsync(() => authentication.SwitchTo("bob"));
+        await renderer.WaitFor(() => renderer.SiteNames().Length == 0 && renderer.Text().Contains("Add personal site"));
+    }
+
+    private static ServiceProvider HomeServices(LiveProvider digitalFortress)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddFluentUIComponents();
+        services.AddClientBrowserSession();
+        services.AddSingleton<IClientBrowserSession, TestBrowserSession>();
+        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
+        services.AddSingleton<NavigationManager, TestNavigationManager>();
+        services.AddSingleton<ILocalStorageProvider>(new PreferenceStorage());
+        services.AddSingleton<IDigitalFortressProvider>(digitalFortress);
+        AddAccountPreference(services);
+        return services.BuildServiceProvider();
+    }
+
+    private sealed class FixedClickTracker(IReadOnlyDictionary<string, int> counts) : ISiteClickTracker
+    {
+        public Task RecordClickAsync(string siteId) => throw new NotSupportedException();
+        public Task<int> GetClickCountAsync(string siteId) => Task.FromResult(counts.GetValueOrDefault(siteId));
+        public Task<IReadOnlyDictionary<string, int>> GetAllClickCountsAsync() => Task.FromResult(counts);
     }
 
     // @spec UX-014
@@ -654,6 +768,7 @@ public sealed class DigitalFortressExperienceTests
             }
             if (identifier is "Microsoft.FluentUI.Blazor.Utilities.Attributes.observeAttributeChange" or
                 "Microsoft.FluentUI.Blazor.Components.TextInput.attachImmediateEvent" or
+                "Microsoft.FluentUI.Blazor.Utilities.Attributes.copyToShadow" or
                 "Microsoft.FluentUI.Blazor.Components.Select.Initialize")
                 return ValueTask.FromResult(default(TValue)!);
             throw new NotSupportedException($"Rendering must not invoke other JavaScript: {identifier}.");
@@ -894,6 +1009,7 @@ public sealed class DigitalFortressExperienceTests
         public SiteProviderRenderer(IServiceProvider services)
             : base(services, services.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>())
         {
+            ElementReferenceContext = new WebElementReferenceContext(services.GetRequiredService<IJSRuntime>());
         }
 
         public override Dispatcher Dispatcher { get; } = Dispatcher.CreateDefault();
@@ -907,6 +1023,41 @@ public sealed class DigitalFortressExperienceTests
                 builder.AddContent(0, string.Join(",", details.Sites.Select(site => site.Name)));
             return RenderRootComponentAsync(rootId.Value, ParameterView.FromDictionary(
                 new Dictionary<string, object?> { [nameof(SiteProvider.ChildContent)] = content }));
+        }
+
+        public Task ShowHome()
+        {
+            rootId = AssignRootComponentId(InstantiateComponent(typeof(SiteProvider)));
+            RenderFragment<DigitalFortressDetails> content = _ => builder =>
+            {
+                builder.OpenComponent<Home>(0);
+                builder.CloseComponent();
+            };
+            return RenderRootComponentAsync(rootId.Value, ParameterView.FromDictionary(
+                new Dictionary<string, object?> { [nameof(SiteProvider.ChildContent)] = content }));
+        }
+
+        public string[] SiteNames() => Frames(rootId!.Value)
+            .Where(frame => frame.FrameType == RenderTreeFrameType.Component && frame.Component is SiteCard)
+            .Select(frame => ((SiteCard)frame.Component).Site.Name)
+            .ToArray();
+
+        public Task Click(string text)
+        {
+            var control = Frames(rootId!.Value).First(frame =>
+                frame.FrameType == RenderTreeFrameType.Component && frame.Component is FluentButton button
+                && button.ChildContent is not null
+                && Frames(frame.ComponentId).Any(child => child.FrameType == RenderTreeFrameType.Text
+                    && child.TextContent == text));
+            return ((FluentButton)control.Component).OnClick.InvokeAsync();
+        }
+
+        public Task Type(string label, string value)
+        {
+            var control = Frames(rootId!.Value).Single(frame =>
+                frame.FrameType == RenderTreeFrameType.Component && frame.Component is FluentTextInput { Label: var text }
+                && text == label);
+            return ((FluentTextInput)control.Component).ValueChanged.InvokeAsync(value);
         }
 
         public async Task WaitFor(Func<bool> condition)

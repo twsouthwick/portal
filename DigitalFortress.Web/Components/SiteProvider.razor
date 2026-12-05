@@ -22,8 +22,10 @@
 else if (_filtered is { } && ChildContent is { } && _browserInfo is { })
 {
     <CascadingValue TValue="BrowserInfo" Value="_browserInfo">
-        <CascadingValue TValue="DigitalFortressDetails" Value="_filtered">
-            @ChildContent(_filtered)
+        <CascadingValue TValue="bool" Name="ManagedCatalogUnavailable" Value="_managedFailed">
+            <CascadingValue TValue="DigitalFortressDetails" Value="_filtered">
+                @ChildContent(_filtered)
+            </CascadingValue>
         </CascadingValue>
     </CascadingValue>
 }
@@ -38,6 +40,9 @@ else
 
 @code {
     private DigitalFortressDetails? _filtered;
+    private DigitalFortressDetails? _managed;
+    private DigitalFortressDetails? _lastManaged;
+    private bool _managedFailed;
     private BrowserInfo? _browserInfo;
     private bool _unavailable;
     private IDisposable? _subscription;
@@ -57,6 +62,9 @@ else
     public IClientBrowserSession BrowserSession { get; set; } = null!;
 
     [Inject]
+    public BrowserPersonalSites PersonalSites { get; set; } = null!;
+
+    [Inject]
     public ILogger<SiteProvider> Logger { get; set; } = null!;
 
     // @spec UX-018
@@ -65,7 +73,20 @@ else
         _subscription = ChangeToken.OnChange(
             DigitalFortressProvider.GetChangeToken,
             () => _ = InvokeAsync(RefreshAsync));
+        PersonalSites.Changed += OnPersonalSitesChanged;
+        AuthStateProvider.AuthenticationStateChanged += OnAuthenticationStateChanged;
     }
+
+    private void OnPersonalSitesChanged() => _ = InvokeAsync(Compose);
+
+    // @spec UX-029
+    private void OnAuthenticationStateChanged(Task<AuthenticationState> state) => _ = InvokeAsync(async () =>
+    {
+        PersonalSites.Clear();
+        var user = (await state).User;
+        if (_disposed || _browserInfo is null) return;
+        await Task.WhenAll(PersonalSites.RefreshAsync(user), RefreshAsync());
+    });
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -84,7 +105,8 @@ else
                 browserInfo.IsPrivate);
 
             _browserInfo = browserInfo;
-            await RefreshAsync();
+            var state = await AuthStateProvider.GetAuthenticationStateAsync();
+            await Task.WhenAll(PersonalSites.RefreshAsync(state.User), RefreshAsync());
         }
     }
 
@@ -114,8 +136,31 @@ else
             return;
         }
 
-        _filtered = filtered;
-        _unavailable = filtered is null;
+        _managed = filtered;
+        _lastManaged = filtered ?? _lastManaged;
+        _managedFailed = filtered is null;
+        Compose();
+    }
+
+    // @spec UX-020 UX-027
+    private void Compose()
+    {
+        if (_disposed || _browserInfo is null || (_managed is null && !_managedFailed))
+        {
+            return;
+        }
+
+        if (_managedFailed && !PersonalSites.IsLoaded)
+        {
+            _filtered = null;
+            _unavailable = true;
+        }
+        else
+        {
+            var managed = _managed ?? _lastManaged ?? new DigitalFortressDetails("Digital Fortress");
+            _filtered = managed with { Sites = [.. _managed?.Sites ?? [], .. PersonalSites.Sites] };
+            _unavailable = false;
+        }
         StateHasChanged();
     }
 
@@ -123,6 +168,8 @@ else
     {
         _disposed = true;
         _subscription?.Dispose();
+        PersonalSites.Changed -= OnPersonalSitesChanged;
+        AuthStateProvider.AuthenticationStateChanged -= OnAuthenticationStateChanged;
     }
 
     private IEnumerable<SiteInfo> Filter(IEnumerable<SiteInfo> other, ClaimsPrincipal user, BrowserInfo browserInfo)
