@@ -204,6 +204,64 @@ public sealed class BrowserPersonalSitesTests
         Assert.Empty(model.Sites);
     }
 
+    // @spec UX-028 UX-029
+    [Fact]
+    public async Task SharedEtagIsNotAdoptedOverAnOpenDraftWhoseSiteChangedElsewhere()
+    {
+        var store = new MemoryProfiles();
+        var hub = new BrowserProfileSnapshots();
+        var service = Service(store);
+        var preference = new BrowserOfflinePreference(service, new MigrationStorage(),
+            NullLogger<BrowserOfflinePreference>.Instance, hub);
+        var sites = new BrowserPersonalSites(service, hub, NullLogger<BrowserPersonalSites>.Instance);
+        var other = Sites(store, new BrowserProfileSnapshots());
+        await preference.RefreshAsync(Alice);
+        await sites.RefreshAsync(Alice);
+        await Add(sites, "Notes", "https://notes.example/");
+        await other.RefreshAsync(Alice);
+        await preference.RefreshAsync(Alice);
+        var id = sites.Sites.Single().Id;
+
+        sites.BeginEdit(id);
+        sites.Draft!.Description = "Mine";
+        other.BeginEdit(id);
+        other.Draft!.Name = "Theirs";
+        Assert.True(await other.SaveAsync());
+        await preference.RefreshAsync(Alice);
+        await preference.SaveAsync(true);
+        Assert.Null(preference.Error);
+
+        Assert.False(await sites.SaveAsync());
+        Assert.NotNull(sites.Error);
+        Assert.Equal("Mine", sites.Draft!.Description);
+        var stored = store.Records.Values.Single().Profile.GetProperty("sites").GetProperty(id);
+        Assert.Equal("Theirs", stored.GetProperty("name").GetString());
+    }
+
+    // @spec SITE-040
+    [Fact]
+    public async Task CategoriesContainingCommasSurviveProjectionAndUnrelatedEdits()
+    {
+        var store = new MemoryProfiles();
+        var service = Service(store);
+        var model = Sites(store, new BrowserProfileSnapshots());
+        var snapshot = await service.GetAsync(Alice);
+        await service.CreateSiteAsync(Alice, snapshot.ETag, System.Text.Json.JsonSerializer.SerializeToElement(new
+        {
+            name = "Lab",
+            url = "https://lab.example/",
+            categories = new[] { "Research, Development", "Home" }
+        }));
+        await model.RefreshAsync(Alice);
+        var lab = model.Sites.Single();
+        Assert.Equal(["Research, Development", "Home"], lab.Categories);
+
+        model.BeginEdit(lab.Id);
+        model.Draft!.Name = "Lab notes";
+        Assert.True(await model.SaveAsync(), model.Error);
+        Assert.Equal(["Research, Development", "Home"], model.Sites.Single().Categories);
+    }
+
     internal static BrowserPersonalSites Sites(MemoryProfiles store, BrowserProfileSnapshots hub) =>
         new(Service(store), hub, NullLogger<BrowserPersonalSites>.Instance);
 

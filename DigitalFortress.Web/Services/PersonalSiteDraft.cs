@@ -16,21 +16,37 @@ public sealed partial class PersonalSiteDraft
     public string Icon { get; set; } = string.Empty;
     public string Categories { get; set; } = string.Empty;
 
-    internal static PersonalSiteDraft From(JsonElement site) => new()
-    {
-        Name = Text(site, "name"),
-        Url = Text(site, "url"),
-        Description = Text(site, "description"),
-        Icon = Text(site, "icon"),
-        Categories = site.TryGetProperty("categories", out var categories) && categories.ValueKind == JsonValueKind.Array
-            ? string.Join(", ", categories.EnumerateArray().Select(category => category.GetString()))
-            : string.Empty
-    };
+    private IReadOnlyList<string>? loadedCategories;
+    private string? loadedCategoriesText;
 
-    public IReadOnlyList<string> CategoryList => [.. Categories.Split(',')
-        .Select(category => category.Trim())
-        .Where(category => category.Length > 0)
-        .Distinct(StringComparer.OrdinalIgnoreCase)];
+    internal static PersonalSiteDraft From(JsonElement site)
+    {
+        var categories = CategoriesOf(site);
+        var text = string.Join(", ", categories);
+        return new()
+        {
+            Name = Text(site, "name"),
+            Url = Text(site, "url"),
+            Description = Text(site, "description"),
+            Icon = Text(site, "icon"),
+            Categories = text,
+            loadedCategories = categories,
+            loadedCategoriesText = text
+        };
+    }
+
+    internal static IReadOnlyList<string> CategoriesOf(JsonElement site) =>
+        site.TryGetProperty("categories", out var categories) && categories.ValueKind == JsonValueKind.Array
+            ? [.. categories.EnumerateArray().Where(category => category.ValueKind == JsonValueKind.String).Select(category => category.GetString()!)]
+            : [];
+
+    // Unedited categories keep their stored labels, which may contain commas.
+    public IReadOnlyList<string> CategoryList => loadedCategories is { } loaded && Categories == loadedCategoriesText
+        ? loaded
+        : [.. Categories.Split(',')
+            .Select(category => category.Trim())
+            .Where(category => category.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)];
 
     // @spec UX-025
     public IReadOnlyDictionary<string, string> Validate()

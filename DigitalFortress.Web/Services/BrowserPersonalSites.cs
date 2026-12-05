@@ -229,9 +229,18 @@ public sealed class BrowserPersonalSites : IDisposable
     private void Adopt(object sender, ClaimsPrincipal user, UserProfileSnapshot saved)
     {
         if (ReferenceEquals(sender, this) || IsBusy || snapshot is null || !BrowserProfileSnapshots.SameAccount(principal, user)) return;
+        if (!Unchanged(EditingId, snapshot, saved) || !Unchanged(PendingDeleteId, snapshot, saved)) return;
         Apply(saved);
         Notify();
     }
+
+    // A pending edit or delete keeps its ETag when its site changed elsewhere, so the write conflicts instead of overwriting.
+    private static bool Unchanged(string? id, UserProfileSnapshot current, UserProfileSnapshot saved) =>
+        id is null || (Site(current, id) is { } before && Site(saved, id) is { } after && before.GetRawText() == after.GetRawText());
+
+    private static JsonElement? Site(UserProfileSnapshot profile, string id) =>
+        profile.Profile.TryGetProperty("sites", out var sites) && sites.ValueKind == JsonValueKind.Object
+            && sites.TryGetProperty(id, out var site) ? site : null;
 
     private void Apply(UserProfileSnapshot loaded)
     {
@@ -256,7 +265,7 @@ public sealed class BrowserPersonalSites : IDisposable
             Url = draft.Url,
             Description = draft.Description,
             Icon = draft.Icon.Length > 0 ? draft.Icon : "bi bi-globe",
-            Categories = [.. draft.CategoryList],
+            Categories = PersonalSiteDraft.CategoriesOf(entry.Value),
             IsAvailable = true
         };
     }

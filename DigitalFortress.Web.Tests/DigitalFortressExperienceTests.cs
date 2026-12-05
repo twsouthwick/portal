@@ -428,6 +428,14 @@ public sealed class DigitalFortressExperienceTests
             user = UserProfileEndpointTests.Principal(subject);
             NotifyAuthenticationStateChanged(Task.FromResult(new AuthenticationState(user)));
         }
+
+        public TaskCompletionSource<AuthenticationState> SwitchLater(string subject)
+        {
+            user = UserProfileEndpointTests.Principal(subject);
+            var pending = new TaskCompletionSource<AuthenticationState>(TaskCreationOptions.RunContinuationsAsynchronously);
+            NotifyAuthenticationStateChanged(pending.Task);
+            return pending;
+        }
     }
 
     // @spec UX-016 UX-024 UX-028
@@ -685,6 +693,64 @@ public sealed class DigitalFortressExperienceTests
         var authentication = (PreferenceAuthenticationStateProvider)provider.GetRequiredService<AuthenticationStateProvider>();
         await renderer.Dispatcher.InvokeAsync(() => authentication.SwitchTo("bob"));
         await renderer.WaitFor(() => renderer.SiteNames().Length == 0 && renderer.Text().Contains("Add personal site"));
+    }
+
+    // @spec UX-020 UX-029
+    [Fact]
+    public async Task SiteProvider_HidesPreviousAccountSitesUntilTheNewAccountLoads()
+    {
+        var digitalFortress = new LiveProvider();
+        await using var provider = HomeServices(digitalFortress);
+        var authentication = (PreferenceAuthenticationStateProvider)provider.GetRequiredService<AuthenticationStateProvider>();
+        await using var renderer = new SiteProviderRenderer(provider);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.WaitFor(() => renderer.Text().Contains("Add personal site"));
+        await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Add personal site"));
+        await renderer.Dispatcher.InvokeAsync(() => renderer.Type("Name", "Notes"));
+        await renderer.Dispatcher.InvokeAsync(() => renderer.Type("URL", "https://notes.example/"));
+        await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Save personal site"));
+        await renderer.WaitFor(() => renderer.SiteNames().Contains("Notes") && renderer.SiteNames().Contains("Photos"));
+
+        var catalog = new TaskCompletionSource();
+        digitalFortress.Gate = catalog.Task;
+        await renderer.Dispatcher.InvokeAsync(() => authentication.SwitchTo("bob"));
+        await renderer.WaitFor(() => renderer.State() == "loading");
+        Assert.Empty(await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
+        catalog.SetResult();
+        await renderer.WaitFor(() => renderer.SiteNames().SequenceEqual(["Photos"]));
+
+        digitalFortress.Gate = null;
+        var stale = await renderer.Dispatcher.InvokeAsync(() => authentication.SwitchLater("alice"));
+        await renderer.Dispatcher.InvokeAsync(() => authentication.SwitchTo("bob"));
+        await renderer.WaitFor(() => renderer.SiteNames().SequenceEqual(["Photos"]));
+        stale.SetResult(new AuthenticationState(BrowserOfflinePreferenceTests.Alice));
+        await Task.Delay(200);
+        Assert.Equal(["Photos"], await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
+    }
+
+    // @spec UX-025 UX-030
+    [Fact]
+    public async Task PersonalSites_DraftFieldsAreReadOnlyWhileSaving()
+    {
+        var digitalFortress = new LiveProvider();
+        await using var provider = HomeServices(digitalFortress);
+        var profiles = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
+        await using var renderer = new SiteProviderRenderer(provider);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.WaitFor(() => renderer.Text().Contains("Add personal site"));
+        await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Add personal site"));
+        await renderer.Dispatcher.InvokeAsync(() => renderer.Type("Name", "Notes"));
+        await renderer.Dispatcher.InvokeAsync(() => renderer.Type("URL", "https://notes.example/"));
+        Assert.False(await renderer.Dispatcher.InvokeAsync(() => renderer.InputDisabled("Name")));
+
+        var write = new TaskCompletionSource();
+        profiles.WriteGate = write.Task;
+        _ = renderer.Dispatcher.InvokeAsync(() => renderer.Click("Save personal site"));
+        await renderer.WaitFor(() => renderer.Text().Contains("Saving or loading personal sites"));
+        foreach (var label in new[] { "Name", "URL", "Description", "Icon", "Categories" })
+            Assert.True(await renderer.Dispatcher.InvokeAsync(() => renderer.InputDisabled(label)), label);
+        write.SetResult();
+        await renderer.WaitFor(() => renderer.SiteNames().Contains("Notes"));
     }
 
     private static ServiceProvider HomeServices(LiveProvider digitalFortress)
@@ -962,10 +1028,13 @@ public sealed class DigitalFortressExperienceTests
         private CancellationTokenSource _changes = new();
         private DigitalFortressDetails? _details = new("Live") { Sites = [new SiteInfo { Id = "photos", Name = "Photos" }] };
 
-        public ValueTask<DigitalFortressDetails> GetSiteDetailsAsync(CancellationToken cancellationToken = default) =>
-            Volatile.Read(ref _details) is { } details
-                ? ValueTask.FromResult(details)
-                : ValueTask.FromException<DigitalFortressDetails>(new DigitalFortressCatalogUnavailableException("down"));
+        public Task? Gate { get; set; }
+
+        public async ValueTask<DigitalFortressDetails> GetSiteDetailsAsync(CancellationToken cancellationToken = default)
+        {
+            if (Gate is { } gate) await gate;
+            return Volatile.Read(ref _details) ?? throw new DigitalFortressCatalogUnavailableException("down");
+        }
 
         public IChangeToken GetChangeToken() => new CancellationChangeToken(Volatile.Read(ref _changes).Token);
 
@@ -1059,6 +1128,12 @@ public sealed class DigitalFortressExperienceTests
                 && text == label);
             return ((FluentTextInput)control.Component).ValueChanged.InvokeAsync(value);
         }
+
+        public bool InputDisabled(string label) => Frames(rootId!.Value)
+            .Where(frame => frame.FrameType == RenderTreeFrameType.Component)
+            .Select(frame => frame.Component)
+            .OfType<FluentTextInput>()
+            .Single(input => input.Label == label).Disabled == true;
 
         public async Task WaitFor(Func<bool> condition)
         {

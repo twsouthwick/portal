@@ -47,6 +47,7 @@ else
     private bool _unavailable;
     private IDisposable? _subscription;
     private int _version;
+    private int _authGeneration;
     private bool _disposed;
 
     [Parameter]
@@ -82,9 +83,17 @@ else
     // @spec UX-029
     private void OnAuthenticationStateChanged(Task<AuthenticationState> state) => _ = InvokeAsync(async () =>
     {
+        var generation = ++_authGeneration;
+        _version++;
+        _managed = null;
+        _lastManaged = null;
+        _managedFailed = false;
+        _filtered = null;
+        _unavailable = false;
         PersonalSites.Clear();
+        StateHasChanged();
         var user = (await state).User;
-        if (_disposed || _browserInfo is null) return;
+        if (_disposed || _browserInfo is null || generation != _authGeneration) return;
         await Task.WhenAll(PersonalSites.RefreshAsync(user), RefreshAsync());
     });
 
@@ -105,7 +114,9 @@ else
                 browserInfo.IsPrivate);
 
             _browserInfo = browserInfo;
+            var generation = _authGeneration;
             var state = await AuthStateProvider.GetAuthenticationStateAsync();
+            if (_disposed || generation != _authGeneration) return;
             await Task.WhenAll(PersonalSites.RefreshAsync(state.User), RefreshAsync());
         }
     }

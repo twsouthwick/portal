@@ -31,15 +31,15 @@
         {
             <form class="personal-site-form" @onsubmit="Save" @onsubmit:preventDefault="true"
                   aria-label="@(PersonalSites.EditingId is null ? "Add personal site" : "Edit personal site")">
-                <FluentTextInput Label="Name" Required="true" MaxLength="120" @bind-Value="draft.Name"
+                <FluentTextInput Label="Name" Disabled="@PersonalSites.IsBusy" Required="true" MaxLength="120" @bind-Value="draft.Name"
                                  Message="@ErrorFor(nameof(PersonalSiteDraft.Name))" MessageState="@StateFor(nameof(PersonalSiteDraft.Name))" />
-                <FluentTextInput Label="URL" Required="true" Placeholder="https://example.com/" @bind-Value="draft.Url"
+                <FluentTextInput Label="URL" Disabled="@PersonalSites.IsBusy" Required="true" Placeholder="https://example.com/" @bind-Value="draft.Url"
                                  Message="@ErrorFor(nameof(PersonalSiteDraft.Url))" MessageState="@StateFor(nameof(PersonalSiteDraft.Url))" />
-                <FluentTextInput Label="Description" @bind-Value="draft.Description"
+                <FluentTextInput Label="Description" Disabled="@PersonalSites.IsBusy" @bind-Value="draft.Description"
                                  Message="@ErrorFor(nameof(PersonalSiteDraft.Description))" MessageState="@StateFor(nameof(PersonalSiteDraft.Description))" />
-                <FluentTextInput Label="Icon" Placeholder="bi bi-globe" @bind-Value="draft.Icon"
+                <FluentTextInput Label="Icon" Disabled="@PersonalSites.IsBusy" Placeholder="bi bi-globe" @bind-Value="draft.Icon"
                                  Message="@ErrorFor(nameof(PersonalSiteDraft.Icon))" MessageState="@StateFor(nameof(PersonalSiteDraft.Icon))" />
-                <FluentTextInput Label="Categories" Placeholder="Work, Home" @bind-Value="draft.Categories"
+                <FluentTextInput Label="Categories" Disabled="@PersonalSites.IsBusy" Placeholder="Work, Home" @bind-Value="draft.Categories"
                                  Message="@ErrorFor(nameof(PersonalSiteDraft.Categories))" MessageState="@StateFor(nameof(PersonalSiteDraft.Categories))" />
                 <div class="personal-sites-actions">
                     <FluentButton Appearance="ButtonAppearance.Primary" OnClick="@Save" Disabled="@PersonalSites.IsBusy">Save personal site</FluentButton>
