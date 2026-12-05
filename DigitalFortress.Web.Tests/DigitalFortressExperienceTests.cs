@@ -55,7 +55,7 @@ public sealed class DigitalFortressExperienceTests
         services.AddLogging();
         services.AddFluentUIComponents();
         services.AddClientBrowserSession();
-        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        SiteUsageTests.AddUsage(services);
         services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         await using var provider = services.BuildServiceProvider();
@@ -91,7 +91,7 @@ public sealed class DigitalFortressExperienceTests
         services.AddLogging();
         services.AddFluentUIComponents();
         services.AddClientBrowserSession();
-        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        SiteUsageTests.AddUsage(services);
         services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         services.AddSingleton<IMarkdownConverter, TestMarkdownConverter>();
@@ -132,7 +132,7 @@ public sealed class DigitalFortressExperienceTests
         services.AddLogging();
         services.AddFluentUIComponents();
         services.AddClientBrowserSession();
-        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        SiteUsageTests.AddUsage(services);
         services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         services.AddSingleton<IMarkdownConverter, TestMarkdownConverter>();
@@ -175,7 +175,7 @@ public sealed class DigitalFortressExperienceTests
         services.AddLogging();
         services.AddFluentUIComponents();
         services.AddClientBrowserSession();
-        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        SiteUsageTests.AddUsage(services);
         services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         services.AddSingleton<IMarkdownConverter, TestMarkdownConverter>();
@@ -205,7 +205,7 @@ public sealed class DigitalFortressExperienceTests
         services.AddLogging();
         services.AddFluentUIComponents();
         services.AddClientBrowserSession();
-        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        SiteUsageTests.AddUsage(services);
         services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         services.AddSingleton<IMarkdownConverter, TestMarkdownConverter>();
@@ -259,7 +259,7 @@ public sealed class DigitalFortressExperienceTests
         services.AddLogging();
         services.AddFluentUIComponents();
         services.AddClientBrowserSession();
-        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        SiteUsageTests.AddUsage(services);
         services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         var storage = new PreferenceStorage();
@@ -302,7 +302,7 @@ public sealed class DigitalFortressExperienceTests
         services.AddLogging();
         services.AddFluentUIComponents();
         services.AddClientBrowserSession();
-        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        SiteUsageTests.AddUsage(services);
         services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         await using var provider = services.BuildServiceProvider();
@@ -489,7 +489,7 @@ public sealed class DigitalFortressExperienceTests
         services.AddLogging();
         services.AddFluentUIComponents();
         services.AddClientBrowserSession();
-        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        SiteUsageTests.AddUsage(services);
         services.AddSingleton<IJSRuntime>(jsRuntime ?? new NoJavaScriptRuntime());
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         services.AddSingleton<ILocalStorageProvider>(storage);
@@ -564,7 +564,7 @@ public sealed class DigitalFortressExperienceTests
         services.AddLogging();
         services.AddFluentUIComponents();
         services.AddClientBrowserSession();
-        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        SiteUsageTests.AddUsage(services);
         services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         await using var provider = services.BuildServiceProvider();
@@ -602,7 +602,7 @@ public sealed class DigitalFortressExperienceTests
         services.AddLogging();
         services.AddFluentUIComponents();
         services.AddClientBrowserSession();
-        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        SiteUsageTests.AddUsage(services);
         services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         await using var provider = services.BuildServiceProvider();
@@ -681,6 +681,7 @@ public sealed class DigitalFortressExperienceTests
         services.AddSingleton<IDigitalFortressProvider>(digitalFortress);
         services.AddSingleton<IClientBrowserSession, TestBrowserSession>();
         AddAccountPreference(services);
+        SiteUsageTests.AddUsage(services);
         services.AddSingleton<AuthenticationStateProvider, AnonymousAuthenticationStateProvider>();
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new SiteProviderRenderer(provider);
@@ -708,12 +709,13 @@ public sealed class DigitalFortressExperienceTests
         services.AddLogging();
         services.AddFluentUIComponents();
         services.AddClientBrowserSession();
-        services.AddSingleton<ISiteClickTracker>(new FixedClickTracker(new Dictionary<string, int> { ["shared"] = 5 }));
+        SiteUsageTests.AddUsage(services, new Dictionary<string, int> { ["managed:shared"] = 5 });
         services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         services.AddSingleton<ILocalStorageProvider>(new PreferenceStorage());
         AddAccountPreference(services);
         await using var provider = services.BuildServiceProvider();
+        await provider.GetRequiredService<BrowserSiteUsage>().RefreshAsync(BrowserOfflinePreferenceTests.Alice);
         await using var renderer = new CategoryRenderer(provider);
         var managed = new SiteInfo { Id = "shared", Name = "Managed app", Categories = ["Media"] };
         var personal = new SiteInfo { Id = "shared", Name = "Personal app", Source = SiteSource.Personal, Categories = ["media"] };
@@ -883,7 +885,7 @@ public sealed class DigitalFortressExperienceTests
     {
         var catalog = new LiveProvider();
         catalog.Update(new SiteInfo { Id = "photos", Name = "Photos", Categories = ["Media"] });
-        await using var provider = HomeServices(catalog, new FixedClickTracker(new Dictionary<string, int> { ["photos"] = 5 }));
+        await using var provider = HomeServices(catalog, new Dictionary<string, int> { ["managed:photos"] = 5 });
         var store = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
         var service = provider.GetRequiredService<UserProfileService>();
         var user = BrowserOfflinePreferenceTests.Alice;
@@ -1219,17 +1221,14 @@ public sealed class DigitalFortressExperienceTests
         Assert.InRange(store.Reads - before, 1, 3);
     }
 
-    private static ServiceProvider HomeServices(LiveProvider digitalFortress, ISiteClickTracker? clickTracker = null)
+    private static ServiceProvider HomeServices(LiveProvider digitalFortress, IReadOnlyDictionary<string, int>? usage = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddFluentUIComponents();
         services.AddClientBrowserSession();
         services.AddSingleton<IClientBrowserSession, TestBrowserSession>();
-        if (clickTracker is null)
-            services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
-        else
-            services.AddSingleton(clickTracker);
+        SiteUsageTests.AddUsage(services, usage);
         services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         services.AddSingleton<IMarkdownConverter, TestMarkdownConverter>();
@@ -1237,13 +1236,6 @@ public sealed class DigitalFortressExperienceTests
         services.AddSingleton<IDigitalFortressProvider>(digitalFortress);
         AddAccountPreference(services);
         return services.BuildServiceProvider();
-    }
-
-    private sealed class FixedClickTracker(IReadOnlyDictionary<string, int> counts) : ISiteClickTracker
-    {
-        public Task RecordClickAsync(string siteId) => throw new NotSupportedException();
-        public Task<int> GetClickCountAsync(string siteId) => Task.FromResult(counts.GetValueOrDefault(siteId));
-        public Task<IReadOnlyDictionary<string, int>> GetAllClickCountsAsync() => Task.FromResult(counts);
     }
 
     // @spec UX-014

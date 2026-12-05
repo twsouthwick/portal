@@ -16,7 +16,6 @@ namespace DigitalFortress.Web.Services;
 [JsonSerializable(typeof(ClientManifest))]
 [JsonSerializable(typeof(NativeOidcMetadata))]
 [JsonSerializable(typeof(BrowserInfo))]
-[JsonSerializable(typeof(LocalStorageSiteClickTracker.SiteClickData))]
 [JsonSerializable(typeof(PreferenceMigration))]
 [JsonSerializable(typeof(JsonElement))]
 [JsonSerializable(typeof(JsonObject))]

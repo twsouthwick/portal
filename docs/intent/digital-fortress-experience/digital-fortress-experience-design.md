@@ -144,8 +144,9 @@ boundaries.
 
 Clicking the site card attempts configured app protocols in order and opens the
 site URL if those attempts fail. The separate app-launch button attempts its
-configured protocol and opens the corresponding store URL if it fails. Click
-frequency is stored in browser local storage. Browser detection and app launch
+configured protocol and opens the corresponding store URL if it fails. Most
+Used launch counts are synchronized to the signed-in account (see Account Most
+Used synchronization). Browser detection and app launch
 are implemented in `DigitalFortress.Web/ts/` and called through `IClientBrowserSession`.
 
 ### Browser personal sites (approved under owner delegation; issue #96)
@@ -293,6 +294,62 @@ shown separately from managed-catalog failures and recovery: a valid profile
 remains usable when managed synchronization fails, while profile failure never
 hides an available managed catalog.
 
+### Account Most Used synchronization (approved under owner delegation; issue #126)
+
+Most Used counts belong to the signed-in account and the configured instance,
+not to one browser. The circuit-scoped `BrowserSiteUsage` model replaces the
+former browser-local click tracker. Launch tracking is recorded synchronously in
+memory and never awaited before a launch: a card or launcher click starts the
+app or URL even when usage storage is slow, unavailable, or unconfigured.
+Counts use source-qualified keys, `managed:<id>` and `personal:<id>`, so a
+personal UUID can never receive or share a managed site's count. This increment
+records managed sites only (personal sites remain untracked, matching UX-025);
+the `personal:` namespace reserves room for later personal or native tracking.
+Same-URL sites with different identities have separate counts.
+
+Launches accumulate as pending increments. About three seconds after the first
+pending launch, the model sends one batch with a fresh version 7 UUID to the server usage
+service. Only one batch is in flight per circuit. A failed or uncertain batch is
+retried with the same UUID and increments, with backoff capped at one minute,
+so a retry after a lost response cannot double count. New launches during a
+retry wait in the next batch. A batch the service rejects as invalid or as a
+possible evicted replay is dropped. Usage reads, batch saves, and clears run
+one at a time so a late response cannot restore cleared or stale counts. The displayed count is the last server count plus
+in-flight and pending increments. While a batch is unsynchronized because of an
+error, the Most Used view shows that the counts are not yet saved; launches
+remain enabled. When the circuit ends, the model waits for an in-flight batch and then makes
+one best-effort flush;
+launches that cannot be saved after the circuit ends are lost, which is an
+accepted limitation of a server-side circuit. There are no live usage
+notifications: counts are read when the account loads and when Most Used is
+shown, so another browser's launches appear on the next view or refresh.
+
+The model is scoped to the account and instance used for profile storage. An
+account or instance change, or a sign-out, immediately discards counts,
+pending increments, and in-flight results from the previous scope; late results
+cannot alter the new scope. Unconfigured or denied storage discards pending increments, while a transient
+load failure keeps them for retry and opening Most Used again reloads. If usage
+storage is unavailable or unconfigured, or the identity lacks a unique issuer
+and subject, the Most Used view explains
+that counts cannot be loaded or saved and continues to sort by the counts it
+has. Logs never contain site URLs or count keys.
+
+The Most Used view offers **Clear Most Used** with an explicit confirmation.
+Clearing waits for an in-flight save, then removes the account's stored
+counts and pending increments, so an earlier batch cannot restore them. Counts are retained until
+cleared. Counts for sites that were removed from the catalog are retained but
+ignored, and reappear if the same site ID returns. Resetting the profile does
+not clear usage.
+
+#### No legacy import
+
+Before account sync, each browser stored counts under the local-storage key
+`digitalFortress:site-clicks` without an owner. Those counts are not imported or
+migrated (owner decision for issue #126): Most Used starts fresh for each
+account, and the legacy key is ignored. This avoids attributing a shared
+browser's history to an account and removes the migration journal and import
+contract entirely.
+
 ## Live Catalog Presentation (owner-approved design, 2026-11-30)
 
 The owner selected live web updates backed by the server's Kubernetes snapshot
@@ -330,6 +387,7 @@ catalog.
 | Version display | Footer in every layout with MinVer SemVer, build metadata removed. **[owner-selected 2026-11-28]** | Signed-in layout only; SemVer plus commit SHA. | Owner chose SemVer only, shown on both main and signed-out pages. |
 | Brand icons | Reuse the client's concentric-walls SVG for the favicon, header mark, apple-touch icon, and a `display: browser` web manifest. **[owner-selected 2026-11-30]** | Keep the existing favicon; a separate web mark; a standalone PWA. | The owner wants one abstract mark across the client and web service. `display: browser` adds home-screen icons without changing how launches behave. |
 | Category browsing | View by offers Automatic, Categories, All sites, and Most Used. Automatic uses categories only for more than eight visible sites. Only the first three choices are remembered in browser-local storage. **[owner-selected 2026-12-04]** | A separate toolbar control; also remembering Most Used; always starting in Categories. | Small catalogs no longer need an extra step. A single control keeps the header compact and preserves the Most Used choice. |
+| Most Used storage | A separate account-private usage resource and batched writes with UUID idempotency; counts start fresh with no legacy import. **[owner decision for issue #126]** | Counts inside the profile resource; one write per launch; automatic or opt-in legacy import; keeping counts browser-local. | A separate resource keeps profile validators, conflicts, and #129 notifications unaffected. Batching bounds writes, and UUIDs make retries safe. The owner chose to start fresh rather than migrate browser-local counts. |
 | Private/internal visibility | Filter or disable in the UI based on browser state. **[inferred]** | Enforce only on the server or expose all sites. | Observed in `SiteProvider.razor` and `SiteCard.razor`; security implications remain open. |
 
 ## Open Questions & Future Decisions

@@ -1,4 +1,21 @@
-@inject ISiteClickTracker ClickTracker
+@implements IDisposable
+@inject BrowserSiteUsage Usage
+
+@* @spec UX-037 UX-038 UX-039 *@
+<div class="most-used-status" role="status" aria-live="polite">
+    @if (Usage.Error is not null)
+    {
+        <span data-usage-state="error">@Usage.Error</span>
+    }
+    @if (Usage.SyncError is not null)
+    {
+        <span data-usage-state="unsynchronized">@Usage.SyncError</span>
+    }
+    @if (Usage.ActionError is not null)
+    {
+        <span data-usage-state="action-error">@Usage.ActionError</span>
+    }
+</div>
 
 @if (sitesWithClicks.Any())
 {
@@ -10,36 +27,67 @@
     <SiteGrid Category="Other Sites" Sites="@sitesWithoutClicks" />
 }
 
+@if (Usage.IsLoaded)
+{
+    <div class="most-used-clear">
+        @if (confirmingClear)
+        {
+            <span>Clear all Most Used counts for your account?</span>
+            <FluentButton Appearance="ButtonAppearance.Primary" OnClick="@ConfirmClearAsync" Disabled="@Usage.IsBusy">Clear</FluentButton>
+            <FluentButton OnClick="@(() => confirmingClear = false)">Cancel</FluentButton>
+        }
+        else
+        {
+            <FluentButton OnClick="@(() => confirmingClear = true)" Disabled="@Usage.IsBusy">Clear Most Used</FluentButton>
+        }
+    </div>
+}
+
 @code {
     [Parameter, EditorRequired]
     public IEnumerable<SiteInfo> Sites { get; set; } = [];
 
     private List<SiteInfo> sitesWithClicks = new();
     private List<SiteInfo> sitesWithoutClicks = new();
+    private bool confirmingClear;
 
-    protected override async Task OnParametersSetAsync()
+    // @spec UX-038
+    protected override Task OnInitializedAsync()
     {
-        await BuildFrequencySortedSitesAsync();
+        Usage.Changed += OnUsageChanged;
+        return Usage.RefreshAsync();
     }
 
-    private async Task BuildFrequencySortedSitesAsync()
+    protected override void OnParametersSet() => BuildFrequencySortedSites();
+
+    private void OnUsageChanged() => _ = InvokeAsync(() =>
     {
-        // Get all click counts
-        var clickCounts = await ClickTracker.GetAllClickCountsAsync();
+        BuildFrequencySortedSites();
+        StateHasChanged();
+    });
 
-        // @spec UX-025
-        int Clicks(SiteInfo site) => site.Source == SiteSource.Managed ? clickCounts.GetValueOrDefault(site.Id, 0) : 0;
+    private async Task ConfirmClearAsync()
+    {
+        confirmingClear = false;
+        await Usage.ClearCountsAsync();
+    }
 
-        // Split sites into those with clicks and those without
+    // @spec UX-025 UX-039
+    private void BuildFrequencySortedSites()
+    {
+        var counts = Sites.ToDictionary(site => site, Usage.CountFor);
+
         sitesWithClicks = Sites
-            .Where(s => Clicks(s) > 0)
-            .OrderByDescending(s => Clicks(s))
+            .Where(s => counts[s] > 0)
+            .OrderByDescending(s => counts[s])
             .ThenBy(s => s.Name)
             .ToList();
 
         sitesWithoutClicks = Sites
-            .Where(s => Clicks(s) == 0)
+            .Where(s => counts[s] == 0)
             .OrderBy(s => s.Name)
             .ToList();
     }
+
+    public void Dispose() => Usage.Changed -= OnUsageChanged;
 }

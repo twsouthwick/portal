@@ -39,6 +39,8 @@ navigation only; update it when references or spec ranges change.
   persistence and restoration (UX-015–016), live catalog invalidation of open
   usage dialogs (UX-021), and adaptive category or all-sites browsing with its
   remembered preference (UX-022–023).
+- `DigitalFortress.Web.Tests/SiteUsageTests.cs` — account Most Used counts,
+  batched retries, and clearing (UX-036–UX-039).
 - No browser automation tests cover viewport sizing or computed layout.
 - Related server test: `DigitalFortress.Web.Tests/AuthenticationTests.cs`
 
@@ -46,7 +48,7 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Web/Components/`
 - `DigitalFortress.Web/Services/BrowserPersonalSites.cs`,
   `BrowserOfflinePreference.cs`, `BrowserProfileObserver.cs`,
-  `PersonalSiteDraft.cs`, `BrowserProfileSnapshots.cs`
+  `PersonalSiteDraft.cs`, `BrowserProfileSnapshots.cs`, `BrowserSiteUsage.cs`
 - `DigitalFortress.Web/Browser/`
 - `DigitalFortress.Web/ts/`
 - `DigitalFortress.Web/css/`
@@ -74,6 +76,7 @@ abstraction; TypeScript launch, detection, and storage modules.
 | Offline cards and persisted filtering | UX-015, UX-016 |
 | Live catalog presentation | UX-018, UX-019, UX-020, UX-021 |
 | Server-backed preferences and personal sites | UX-024–UX-035 |
+| Account Most Used counts | UX-036–UX-040 |
 
 ## Key Findings
 

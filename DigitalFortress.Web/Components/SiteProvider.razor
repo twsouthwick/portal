@@ -70,6 +70,9 @@ else
     public BrowserOfflinePreference Preference { get; set; } = null!;
 
     [Inject]
+    public BrowserSiteUsage Usage { get; set; } = null!;
+
+    [Inject]
     public BrowserProfileSnapshots ProfileSnapshots { get; set; } = null!;
 
     [Inject]
@@ -96,6 +99,8 @@ else
         var current = Interlocked.Increment(ref _identityVersion);
         PersonalSites.InvalidatePending();
         Preference.InvalidatePending();
+        // @spec UX-038
+        Usage.Clear();
         _ = InvokeAsync(async () =>
         {
             if (!CurrentIdentity(current)) return;
@@ -113,7 +118,8 @@ else
             var user = (await state).User;
             if (!CurrentIdentity(current) || _browserInfo is null) return;
             StartProfileUpdates(user, current);
-            await Task.WhenAll(PersonalSites.RefreshAsync(user), RefreshAsync());
+            // @spec UX-038
+            await Task.WhenAll(PersonalSites.RefreshAsync(user), RefreshAsync(), Usage.RefreshAsync(user));
         });
     }
 
@@ -140,7 +146,7 @@ else
             var state = await AuthStateProvider.GetAuthenticationStateAsync();
             if (!CurrentIdentity(current)) return;
             StartProfileUpdates(state.User, current);
-            await Task.WhenAll(PersonalSites.RefreshAsync(state.User), RefreshAsync());
+            await Task.WhenAll(PersonalSites.RefreshAsync(state.User), RefreshAsync(), Usage.RefreshAsync(state.User));
         }
     }
 

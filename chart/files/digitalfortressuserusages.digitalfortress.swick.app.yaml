@@ -1,0 +1,54 @@
+# @spec K8S-033 K8S-027
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: digitalfortressuserusages.digitalfortress.swick.app
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  group: digitalfortress.swick.app
+  names:
+    kind: DigitalFortressUserUsage
+    plural: digitalfortressuserusages
+    singular: digitalfortressuserusage
+  scope: Namespaced
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          required:
+            - spec
+          properties:
+            spec:
+              type: object
+              required:
+                - instanceId
+                - identityHash
+              properties:
+                instanceId:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                identityHash:
+                  type: string
+                  pattern: '^[a-f0-9]{64}$'
+                counts:
+                  type: object
+                  maxProperties: 500
+                  additionalProperties:
+                    type: integer
+                    minimum: 1
+                    maximum: 2147483647
+                operations:
+                  type: array
+                  maxItems: 128
+                  items:
+                    type: string
+                    maxLength: 64
+                evictedThrough:
+                  type: integer
+                  format: int64
+                  minimum: 0

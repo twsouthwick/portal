@@ -24,12 +24,12 @@ public sealed class UserProfileService(IUserProfileProvider provider, UserProfil
 
     // @spec AUTH-038 SITE-045
     public UserProfileChangeSubscription Subscribe(ClaimsPrincipal principal) =>
-        provider.Subscribe(ResolveIdentity(principal));
+        provider.Subscribe(ResolveIdentity(principal, options));
 
     // @spec AUTH-029 AUTH-031 SITE-038 SITE-042
     public async Task<UserProfileSnapshot> GetAsync(ClaimsPrincipal principal, CancellationToken cancellationToken = default)
     {
-        var identity = ResolveIdentity(principal);
+        var identity = ResolveIdentity(principal, options);
         return Snapshot(identity, await provider.GetAsync(identity, cancellationToken));
     }
 
@@ -40,7 +40,7 @@ public sealed class UserProfileService(IUserProfileProvider provider, UserProfil
         RequirePrecondition(ifMatch);
         ValidateRequest(patch);
         RequireKeys(patch, "settings", "sites");
-        var identity = ResolveIdentity(principal);
+        var identity = ResolveIdentity(principal, options);
         var current = await provider.GetAsync(identity, cancellationToken);
         Match(identity, current, ifMatch!);
         var profile = EditableProfile(current);
@@ -88,7 +88,7 @@ public sealed class UserProfileService(IUserProfileProvider provider, UserProfil
         RequirePrecondition(ifMatch);
         ValidateRequest(site);
         RequireKeys(site, "name", "url", "description", "icon", "categories");
-        var identity = ResolveIdentity(principal);
+        var identity = ResolveIdentity(principal, options);
         var current = await provider.GetAsync(identity, cancellationToken);
         Match(identity, current, ifMatch!);
         var profile = EditableProfile(current);
@@ -111,7 +111,7 @@ public sealed class UserProfileService(IUserProfileProvider provider, UserProfil
         ClaimsPrincipal principal, string? ifMatch, CancellationToken cancellationToken = default)
     {
         RequirePrecondition(ifMatch);
-        var identity = ResolveIdentity(principal);
+        var identity = ResolveIdentity(principal, options);
         var current = await provider.GetAsync(identity, cancellationToken);
         Match(identity, current, ifMatch!);
         var profile = EditableProfile(current);
@@ -136,7 +136,7 @@ public sealed class UserProfileService(IUserProfileProvider provider, UserProfil
             !request.TryGetProperty("hideOfflineApps", out var preference) ||
             preference.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             throw BadRequest("Migration requires a UUID idempotencyId and boolean hideOfflineApps.");
-        var identity = ResolveIdentity(principal);
+        var identity = ResolveIdentity(principal, options);
         var current = await provider.GetAsync(identity, cancellationToken);
         var migration = MigrationState(current);
         var key = id.ToString("D");
@@ -178,7 +178,7 @@ public sealed class UserProfileService(IUserProfileProvider provider, UserProfil
             throw BadRequest("If-Match must contain one specific strong ETag.");
     }
 
-    private UserProfileIdentity ResolveIdentity(ClaimsPrincipal principal)
+    internal static UserProfileIdentity ResolveIdentity(ClaimsPrincipal principal, UserProfileStoreOptions options)
     {
         var authenticated = principal.Identities.Where(identity => identity.IsAuthenticated).ToArray();
         var issuers = authenticated.SelectMany(i => i.FindAll("iss")).Select(c => c.Value).ToArray();

@@ -54,3 +54,9 @@ legacy objects/null. Production cluster pod reads remain unverified.
 - [ ] **K8S-030** When the configured instance ID changes, the application shall select a new profile scope without joining or automatically migrating old profiles; the old resources shall remain retained and become accessible again only when the original instance ID is restored.
 - [ ] **K8S-031** When profile monitoring lists and watches Kubernetes resources, it shall use only the configured profile namespace, complete all list pages before starting from the returned resource version, handle bookmarks and expired cursors, and retry failures with bounded backoff without weakening the encryption-at-rest prerequisite.
 - [x] **K8S-032** When `rbac.create=false`, the chart shall omit profile Role and RoleBinding resources; operator documentation shall require equivalent `get`, `create`, `update`, `list`, and `watch` permissions in the configured profile namespace regardless of managed-catalog dependency namespaces.
+
+## User usage storage (approved under owner delegation; issue #126)
+
+- [x] **K8S-033** While profile storage is configured, the application shall store each account's Most Used counts in a namespaced `DigitalFortressUserUsage` resource named `usage-` plus the profile identity hash in the profile namespace, and the chart shall install its CRD with the profile CRD under `crds.install`.
+- [x] **K8S-034** When the chart creates profile RBAC, the namespaced profile Role shall grant only `get`, `create`, and `update` on `digitalfortressuserusages`, and no watcher shall observe usage resources.
+- [x] **K8S-035** When operators deploy profile storage, the documentation shall require the usage resource in API-server encryption at rest alongside profiles, and describe equivalent CRD and permissions for `crds.install=false` and `rbac.create=false` and that deleting the usage CRD deletes stored counts.
