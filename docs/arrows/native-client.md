@@ -106,7 +106,7 @@ smoke scripts.
 | Offline availability and persisted filtering | CLIENT-075 to CLIENT-077 |
 | One-action connection | CLIENT-071 to CLIENT-073 |
 | Live catalog subscription | CLIENT-078 to CLIENT-084 |
-| Connectivity banner | CLIENT-101 to CLIENT-103 |
+| Connectivity banner and home-network context | CLIENT-101 to CLIENT-104 |
 | Server-backed user profile | CLIENT-095–CLIENT-100 |
 
 ## Key Findings

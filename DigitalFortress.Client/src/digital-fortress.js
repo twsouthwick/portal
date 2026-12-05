@@ -58,6 +58,7 @@ let navDepth = 0;
 let ignoredPops = 0;
 let addressFromDigitalFortress = false;
 let homeNetwork = false;
+let homeNetworkResult = null;
 let networkTimer = null;
 let networkSequence = 0;
 let liveConnection = null;
@@ -93,7 +94,12 @@ function setView(next) {
   if (!Number.isSafeInteger(next?.revision) || next.revision <= latestViewRevision) return false;
   latestViewRevision = next.revision;
   networkSequence++;
-  if (rangesKey(view?.manifest) !== rangesKey(next?.manifest)) homeNetwork = false;
+  if (!next?.manifest) {
+    homeNetwork = false;
+    homeNetworkResult = null;
+  } else if (rangesKey(view?.manifest) !== rangesKey(next.manifest)) {
+    homeNetwork = false;
+  }
   view = next;
   return true;
 }
@@ -101,6 +107,7 @@ function setView(next) {
 function setLocalView(next) {
   networkSequence++;
   homeNetwork = false;
+  homeNetworkResult = null;
   view = next;
 }
 
@@ -109,21 +116,24 @@ function stopNetworkChecks() {
   if (networkTimer !== null) window.clearInterval(networkTimer);
   networkTimer = null;
   homeNetwork = false;
+  homeNetworkResult = null;
   networkStatus.hidden = true;
   networkStatus.textContent = '';
 }
 
-/** @spec CLIENT-060 CLIENT-061 CLIENT-062 */
+/** @spec CLIENT-060 CLIENT-061 CLIENT-062 CLIENT-104 */
 async function checkHomeNetwork() {
   const manifest = view?.manifest;
   if (!manifest || digitalFortressView.hidden) return;
   const sequence = ++networkSequence;
   const previousHomeNetwork = homeNetwork;
+  const previousHomeNetworkResult = homeNetworkResult;
   try {
     const matches = await invoke('home_network_status', { homeNetworkCidrs: manifest.homeNetworkCidrs ?? null });
     if (sequence !== networkSequence || view?.manifest !== manifest || digitalFortressView.hidden) return;
     if (typeof matches !== 'boolean') throw new Error('Invalid network status.');
     homeNetwork = matches;
+    homeNetworkResult = matches;
     networkStatus.hidden = true;
     networkStatus.textContent = '';
   } catch (error) {
@@ -132,7 +142,7 @@ async function checkHomeNetwork() {
     networkStatus.textContent = `Could not determine network status: ${String(error)}. Internal sites are hidden.`;
     networkStatus.hidden = false;
   }
-  if (homeNetwork !== previousHomeNetwork) render();
+  if (homeNetwork !== previousHomeNetwork || homeNetworkResult !== previousHomeNetworkResult) render();
 }
 
 function startNetworkChecks() {
@@ -356,9 +366,9 @@ function renderHeader() {
   renderConnectivity();
 }
 
-/** @spec CLIENT-101 CLIENT-102 CLIENT-103 */
+/** @spec CLIENT-101 CLIENT-102 CLIENT-103 CLIENT-104 */
 function renderConnectivity() {
-  const notice = connectivityBanner(view, undefined, liveConnection);
+  const notice = connectivityBanner(view, undefined, liveConnection, homeNetworkResult);
   connectivity.hidden = !notice;
   if (!notice) return;
   connectivity.dataset.state = notice.state;
