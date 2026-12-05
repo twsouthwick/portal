@@ -98,7 +98,7 @@ smoke scripts.
 | Versions | CLIENT-030 to CLIENT-033, CLIENT-074 |
 | Sign-in, encrypted cache, and site list | CLIENT-034 to CLIENT-040, CLIENT-042 to CLIENT-046 |
 | Shared catalog header | CLIENT-085 |
-| Settings page | CLIENT-086 |
+| Settings page and personal-site management | CLIENT-086, CLIENT-122 |
 | Direct catalog launch | CLIENT-090 to CLIENT-092 |
 | Category navigation | CLIENT-041, CLIENT-048, CLIENT-049 |
 | Adaptive browsing layout and preference | CLIENT-093, CLIENT-094 |

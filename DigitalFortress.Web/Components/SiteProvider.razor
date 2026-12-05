@@ -4,7 +4,7 @@
 
 @implements IDisposable
 
-@* @spec UX-020 *@
+@* @spec UX-020 UX-041 *@
 @if (_unavailable)
 {
     <div class="site-provider-status" role="alert" data-catalog-state="unavailable">
@@ -18,19 +18,30 @@
             </FluentStack>
         </FluentCard>
     </div>
-    <PersonalSitesManager />
 }
-else if (_filtered is { } && ChildContent is { } && _browserInfo is { })
+
+@if (_filtered is { } filtered && ChildContent is { } childContent && _browserInfo is { } browserInfo)
 {
-    <CascadingValue TValue="BrowserInfo" Value="_browserInfo">
+    <CascadingValue TValue="BrowserInfo" Value="browserInfo">
         <CascadingValue TValue="bool" Name="ManagedCatalogUnavailable" Value="_managedFailed">
-            <CascadingValue TValue="DigitalFortressDetails" Value="_filtered">
-                @ChildContent(_filtered)
+            <CascadingValue TValue="DigitalFortressDetails" Value="filtered">
+                @childContent(filtered)
             </CascadingValue>
         </CascadingValue>
     </CascadingValue>
 }
-else
+else if (_unavailable && ChildContent is { } unavailableContent && _browserInfo is { } unavailableBrowserInfo)
+{
+    var empty = new DigitalFortressDetails("Digital Fortress");
+    <CascadingValue TValue="BrowserInfo" Value="unavailableBrowserInfo">
+        <CascadingValue TValue="bool" Name="ManagedCatalogUnavailable" Value="false">
+            <CascadingValue TValue="DigitalFortressDetails" Value="empty">
+                @unavailableContent(empty)
+            </CascadingValue>
+        </CascadingValue>
+    </CascadingValue>
+}
+else if (!_unavailable)
 {
     <div class="site-provider-status" role="status" aria-live="polite" data-catalog-state="loading"
          style="display: flex; justify-content: center; align-items: center; padding: 2rem;">

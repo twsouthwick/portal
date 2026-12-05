@@ -1,6 +1,6 @@
 ﻿@page "/"
 
-@* @spec UX-020 UX-030 *@
+@* @spec UX-020 UX-041 *@
 @if (ManagedCatalogUnavailable)
 {
     <div class="site-provider-status managed-unavailable" role="alert" data-catalog-state="@UnavailableState">
@@ -22,8 +22,6 @@
         }
     </SiteSearchBar>
 }
-
-<PersonalSitesManager />
 
 @code {
     [CascadingParameter]

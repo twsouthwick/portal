@@ -61,9 +61,32 @@
     padding: 0;
 }
 
+.settings-link,
 .logout-form {
     flex-shrink: 0;
     margin: 0;
+}
+
+.settings-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 2rem;
+    padding: 0.35rem 0.65rem;
+    color: var(--neutral-foreground-rest);
+    border: 1px solid var(--neutral-stroke-rest);
+    border-radius: 4px;
+    text-decoration: none;
+}
+
+.settings-link:hover {
+    background: var(--neutral-fill-stealth-hover);
+}
+
+.settings-link:focus-visible {
+    outline: 2px solid var(--accent-fill-rest);
+    outline-offset: 2px;
 }
 
 .logout-button {
@@ -129,6 +152,7 @@
         flex: 1;
     }
 
+    .settings-link,
     .logout-button {
         width: 100%;
     }

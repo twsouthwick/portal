@@ -103,7 +103,7 @@ async function catalogPage(manifest: any, {
     'digital-fortress-url-form', 'digital-fortress-url', 'digital-fortress-connect', 'app-version', 'website-version',
     'browse-sites-automatic', 'browse-sites-categories', 'browse-sites-all', 'browse-sites-status',
     'connectivity-banner', 'connectivity-banner-text', 'connectivity-banner-action',
-    'personal-sites', 'personal-add', 'personal-status', 'personal-editor', 'personal-title',
+    'personal-sites', 'personal-add', 'personal-status', 'personal-site-list', 'personal-editor', 'personal-title',
     'personal-name', 'personal-url', 'personal-description', 'personal-icon', 'personal-categories',
     'personal-save', 'personal-cancel', 'personal-delete', 'personal-confirm-delete',
   ];
@@ -252,6 +252,7 @@ it('keeps personal add reachable with no catalog and preserves a failed draft th
   const { elements } = page;
   assert.equal(elements['personal-add'].hidden, false);
   assert.equal(elements['personal-add'].disabled, false);
+  await elements['settings-button'].click();
   await elements['personal-add'].click();
   elements['personal-name'].value = fields.name;
   elements['personal-url'].value = fields.url;
@@ -271,7 +272,7 @@ it('keeps personal add reachable with no catalog and preserves a failed draft th
   await elements['site-details'].querySelectorAll('.details-open')[0].click();
   assert.equal(page.calls.at(-1).command, 'open_site_in_browser');
   assert.equal(page.calls.at(-1).args.siteId, `personal:${id}`);
-  await elements['site-details'].querySelectorAll('.personal-delete-action')[0].click();
+  await elements['personal-site-list'].querySelectorAll('.personal-delete-action')[0].click();
   assert.equal(page.calls.filter(call => call.command === 'save_personal_site').length, 1);
   await elements['personal-confirm-delete'].click();
   assert.equal(elements['personal-delete'].hidden, true);
@@ -288,6 +289,7 @@ it('shows personal-only stale data read-only and discards a draft on account cha
     profile_startup: () => profile, refresh_profile: () => profile,
     session_startup: () => ({ status: 'offline', manifest: null }),
   } });
+  await page.elements['settings-button'].click();
   await page.elements['personal-add'].click();
   page.elements['personal-name'].value = 'Unsaved';
   profile = profileView(false, { sites, status: 'stale', canWrite: false });
@@ -315,6 +317,7 @@ it('shares successful personal-site saves and edits with the profile and keeps t
     },
   } });
   const { elements } = page;
+  await elements['settings-button'].click();
   await elements['personal-add'].click();
   elements['personal-name'].value = 'Saved personal';
   elements['personal-url'].value = 'https://personal.test';
@@ -331,7 +334,12 @@ it('shares successful personal-site saves and edits with the profile and keeps t
   assert.doesNotMatch(elements['site-groups'].textContent, /managed/);
   assert.match(elements['site-groups'].textContent, /Saved personal/);
   await elements['site-groups'].querySelectorAll('.site-details-action')[0].click();
-  await elements['site-details'].querySelectorAll('.personal-edit-action')[0].click();
+  assert.equal(elements['site-details'].querySelectorAll('.personal-edit-action').length, 0);
+  assert.equal(elements['site-details'].querySelectorAll('.personal-delete-action').length, 0);
+  await elements['settings-button'].click();
+  assert.equal(elements['personal-site-list'].querySelectorAll('.personal-edit-action').length, 1);
+  assert.equal(elements['personal-site-list'].querySelectorAll('.personal-delete-action').length, 1);
+  await elements['personal-site-list'].querySelectorAll('.personal-edit-action')[0].click();
   assert.equal(elements['personal-name'].value, 'Saved personal');
   assert.equal(elements['personal-categories'].value, 'Tools, Family');
   elements['personal-name'].value = 'Edited personal';
@@ -351,6 +359,7 @@ it('applies pushed profile views in place while keeping same-scope drafts and ig
     profile_startup: () => profileView(false, { sites }), refresh_profile: () => profileView(false, { sites }),
   } });
   const { elements } = page;
+  await elements['settings-button'].click();
   await elements['personal-add'].click();
   elements['personal-name'].value = 'Draft';
   elements['personal-url'].value = 'https://draft.test';
@@ -446,6 +455,7 @@ it('clears confirmed save drafts even when a pushed view supersedes the response
   assert.doesNotMatch(elements['offline-filter-status'].textContent, /Unsaved/);
   assert.equal(elements['hide-offline-apps'].checked, true);
 
+  await elements['settings-button'].click();
   await elements['personal-add'].click();
   elements['personal-name'].value = 'Mine';
   elements['personal-url'].value = 'https://mine.test';
@@ -481,7 +491,8 @@ it('saves an edited personal site against the version it started from and retrie
   const { elements } = page;
   await elements['site-groups'].querySelectorAll('.site-details-action')
     .find((entry: any) => entry.dataset.siteId === `personal:${id}`).click();
-  await elements['site-details'].querySelectorAll('.personal-edit-action')[0].click();
+  await elements['settings-button'].click();
+  await elements['personal-site-list'].querySelectorAll('.personal-edit-action')[0].click();
   elements['personal-name'].value = 'Renamed';
   await page.emit('profile-view', profileView(false, { revision: 1000, sites: { [id]: pushed } }));
   await elements['personal-save'].click();
@@ -516,6 +527,7 @@ it('shows a failed save outcome even when a pushed view supersedes the response'
   assert.match(elements['offline-filter-status'].textContent, /Unsaved/);
   assert.match(elements['offline-filter-status'].textContent, /Preference conflict/);
 
+  await elements['settings-button'].click();
   await elements['personal-add'].click();
   elements['personal-name'].value = 'Mine';
   elements['personal-url'].value = 'https://mine.test';
@@ -539,6 +551,7 @@ it('keeps an accepted failed save outcome with its draft after later pushed view
   } });
   const { elements } = page;
   await elements['hide-offline-apps'].change(true);
+  await elements['settings-button'].click();
   await elements['personal-add'].click();
   elements['personal-name'].value = 'Mine';
   elements['personal-url'].value = 'https://mine.test';
@@ -560,6 +573,7 @@ it('rejects a late personal-site save after sign-out without restoring the old a
   const page = await catalogPage(null, { commands: {
     save_personal_site: () => new Promise(resolve => { finishSave = resolve; }),
   } });
+  await page.elements['settings-button'].click();
   await page.elements['personal-add'].click();
   page.elements['personal-name'].value = 'Old account';
   page.elements['personal-url'].value = 'https://old.test';
@@ -582,6 +596,7 @@ it('offers sign-in for profile authentication failures and keeps same-account in
     profile_startup: () => profile, refresh_profile: () => profile,
     sign_in: () => ({ status: 'upToDate', manifest: { sites: [] } }),
   } });
+  await page.elements['settings-button'].click();
   await page.elements['personal-add'].click();
   page.elements['personal-name'].value = 'Keep this draft';
   profile = profileView(false, { status: 'signInRequired', canWrite: false, error: 'Sign in again.' });
@@ -600,6 +615,7 @@ it('discards a draft after reauthentication when the account cannot be confirmed
     profile_startup: () => profile, refresh_profile: () => profile,
     sign_in: () => ({ status: 'upToDate', manifest: { sites: [] } }),
   } });
+  await page.elements['settings-button'].click();
   await page.elements['personal-add'].click();
   page.elements['personal-name'].value = 'Previous account';
   profile = profileView(false, { scope: null, status: 'failed', canWrite: false, error: 'HTTP 503' });
@@ -619,14 +635,15 @@ it('keeps a failed draft until the user cancels and preserves comma-containing c
   } });
   const { elements } = page;
   await elements['site-groups'].querySelectorAll('.site-details-action')[0].click();
-  await elements['site-details'].querySelectorAll('.personal-edit-action')[0].click();
+  await elements['settings-button'].click();
+  await elements['personal-site-list'].querySelectorAll('.personal-edit-action')[0].click();
   elements['personal-name'].value = 'Dinner';
   await elements['personal-save'].click();
   assert.equal(page.calls.at(-1).args.fields.categories[0], 'Food, Drinks');
   assert.equal(elements['personal-add'].disabled, true);
   await elements['site-groups'].querySelectorAll('.site-details-action')[0].click();
-  assert.equal(elements['site-details'].querySelectorAll('.personal-edit-action')[0].disabled, true);
-  assert.equal(elements['site-details'].querySelectorAll('.personal-delete-action')[0].disabled, true);
+  assert.equal(elements['personal-site-list'].querySelectorAll('.personal-edit-action')[0].disabled, true);
+  assert.equal(elements['personal-site-list'].querySelectorAll('.personal-delete-action')[0].disabled, true);
   assert.equal(elements['personal-name'].value, 'Dinner');
   await elements['personal-cancel'].click();
   assert.equal(elements['personal-add'].disabled, false);

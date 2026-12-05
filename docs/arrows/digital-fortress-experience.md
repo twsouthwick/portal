@@ -77,6 +77,7 @@ abstraction; TypeScript launch, detection, and storage modules.
 | Live catalog presentation | UX-018, UX-019, UX-020, UX-021 |
 | Server-backed preferences and personal sites | UX-024–UX-035 |
 | Account Most Used counts | UX-036–UX-040 |
+| Settings-based personal-site management | UX-041 |
 
 ## Key Findings
 

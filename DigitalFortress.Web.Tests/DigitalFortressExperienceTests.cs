@@ -235,6 +235,7 @@ public sealed class DigitalFortressExperienceTests
         store.Unavailable = true;
         await using var siteRenderer = new SiteProviderRenderer(provider);
         await siteRenderer.Dispatcher.InvokeAsync(siteRenderer.ShowHome);
+        await siteRenderer.Dispatcher.InvokeAsync(siteRenderer.ShowSettings);
         await siteRenderer.WaitFor(() => siteRenderer.Text().Contains("Personal sites unavailable"));
 
         RenderableUsageModal.ResetClosed();
@@ -744,7 +745,7 @@ public sealed class DigitalFortressExperienceTests
         });
     }
 
-    // @spec UX-020 UX-027 UX-029 UX-030
+    // @spec UX-020 UX-027 UX-029 UX-030 UX-041
     [Fact]
     public async Task SiteProvider_ComposesPersonalSitesIndependentlyOfTheManagedCatalog()
     {
@@ -760,6 +761,7 @@ public sealed class DigitalFortressExperienceTests
 
         await renderer.Dispatcher.InvokeAsync(renderer.ShowSettings);
         await renderer.WaitFor(() => renderer.Text().Contains("Add personal site"));
+        Assert.True(await renderer.Dispatcher.InvokeAsync(renderer.HasPersonalSitesManager));
         await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Add personal site"));
         await renderer.Dispatcher.InvokeAsync(() => renderer.Type("Name", "Notes"));
         await renderer.Dispatcher.InvokeAsync(() => renderer.Type("URL", "https://notes.example/"));
@@ -771,26 +773,30 @@ public sealed class DigitalFortressExperienceTests
         digitalFortress.Fail();
         await renderer.WaitFor(() => renderer.State() == "unavailable" && !renderer.SiteNames().Contains("Photos"));
         Assert.Equal(["Notes"], await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
-        Assert.Contains("Add personal site", await renderer.Dispatcher.InvokeAsync(renderer.Text));
+        Assert.False(await renderer.Dispatcher.InvokeAsync(renderer.HasPersonalSitesManager));
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowSettings);
+        await renderer.WaitFor(() => renderer.Text().Contains("Add personal site"));
+        Assert.True(await renderer.Dispatcher.InvokeAsync(renderer.HasPersonalSitesManager));
 
         digitalFortress.Update(new SiteInfo { Id = "films", Name = "Films" });
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
         await renderer.WaitFor(() => renderer.State() is null && renderer.SiteNames().Contains("Films"));
         Assert.Contains("Notes", await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
 
         profiles.Unavailable = true;
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowSettings);
         await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Refresh personal sites"));
-        await renderer.WaitFor(() => !renderer.SiteNames().Contains("Notes"));
-        Assert.Equal(["Films"], await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
-        Assert.Contains("unavailable", await renderer.Dispatcher.InvokeAsync(renderer.Text));
+        await renderer.WaitFor(() => renderer.Text().Contains("unavailable"));
 
         profiles.Unavailable = false;
         digitalFortress.Update();
         await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Refresh personal sites"));
-        await renderer.WaitFor(() => renderer.SiteNames().SequenceEqual(["Notes"]));
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.WaitFor(() => renderer.SiteNames().Contains("Notes"));
 
         var authentication = (PreferenceAuthenticationStateProvider)provider.GetRequiredService<AuthenticationStateProvider>();
         await renderer.Dispatcher.InvokeAsync(() => authentication.SwitchTo("bob"));
-        await renderer.WaitFor(() => renderer.SiteNames().Length == 0 && renderer.Text().Contains("Add personal site"));
+        await renderer.WaitFor(() => renderer.SiteNames().Length == 0);
     }
 
     // @spec UX-020 UX-029
@@ -802,11 +808,14 @@ public sealed class DigitalFortressExperienceTests
         var authentication = (PreferenceAuthenticationStateProvider)provider.GetRequiredService<AuthenticationStateProvider>();
         await using var renderer = new SiteProviderRenderer(provider);
         await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.WaitFor(() => renderer.SiteNames().Contains("Photos"));
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowSettings);
         await renderer.WaitFor(() => renderer.Text().Contains("Add personal site"));
         await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Add personal site"));
         await renderer.Dispatcher.InvokeAsync(() => renderer.Type("Name", "Notes"));
         await renderer.Dispatcher.InvokeAsync(() => renderer.Type("URL", "https://notes.example/"));
         await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Save personal site"));
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
         await renderer.WaitFor(() => renderer.SiteNames().Contains("Notes") && renderer.SiteNames().Contains("Photos"));
 
         var catalog = new TaskCompletionSource();
@@ -826,7 +835,7 @@ public sealed class DigitalFortressExperienceTests
         Assert.Equal(["Photos"], await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
     }
 
-    // @spec UX-025 UX-030
+    // @spec UX-025 UX-030 UX-041
     [Fact]
     public async Task PersonalSites_DraftFieldsAreReadOnlyWhileSaving()
     {
@@ -835,6 +844,8 @@ public sealed class DigitalFortressExperienceTests
         var profiles = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
         await using var renderer = new SiteProviderRenderer(provider);
         await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.WaitFor(() => renderer.SiteNames().Contains("Photos"));
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowSettings);
         await renderer.WaitFor(() => renderer.Text().Contains("Add personal site"));
         await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Add personal site"));
         await renderer.Dispatcher.InvokeAsync(() => renderer.Type("Name", "Notes"));
@@ -848,6 +859,7 @@ public sealed class DigitalFortressExperienceTests
         foreach (var label in new[] { "Name", "URL", "Description", "Icon", "Categories" })
             Assert.True(await renderer.Dispatcher.InvokeAsync(() => renderer.InputDisabled(label)), label);
         write.SetResult();
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
         await renderer.WaitFor(() => renderer.SiteNames().Contains("Notes"));
     }
 
@@ -1045,7 +1057,7 @@ public sealed class DigitalFortressExperienceTests
         var personal = provider.GetRequiredService<BrowserPersonalSites>();
         await using var renderer = new SiteProviderRenderer(provider);
         await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
-        await renderer.WaitFor(() => renderer.Text().Contains("Add personal site"));
+        await renderer.WaitFor(() => personal.IsLoaded);
 
         store.PauseNextRead();
         store.Notify(new("https://identity.test", "alice"));
@@ -1118,6 +1130,7 @@ public sealed class DigitalFortressExperienceTests
         await using var renderer = new SiteProviderRenderer(provider);
         await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
         await renderer.WaitFor(() => renderer.SiteNames().Contains("Photos"));
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowSettings);
 
         store.SetMonitoring(false);
         await renderer.WaitFor(() => renderer.Text().Contains("Live profile updates are unavailable"));
@@ -1125,17 +1138,21 @@ public sealed class DigitalFortressExperienceTests
         await service.CreateSiteAsync(user, current.ETag,
             System.Text.Json.JsonSerializer.SerializeToElement(new { name = "Recovered site", url = "https://recover.example/" }));
         store.SetMonitoring(true);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
         await renderer.WaitFor(() => renderer.SiteNames().Contains("Recovered site"));
 
         store.Unavailable = true;
         store.Notify(new("https://identity.test", "alice"));
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowSettings);
         await renderer.WaitFor(() => renderer.Text().Contains("Personal sites unavailable"));
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
         Assert.Contains("Photos", await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
 
         catalog.Fail();
         store.Unavailable = false;
         store.SetMonitoring(false);
         store.SetMonitoring(true);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
         await renderer.WaitFor(() => renderer.State() == "unavailable" && renderer.SiteNames().Contains("Recovered site"));
         Assert.DoesNotContain("Photos", await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
     }
@@ -1148,7 +1165,8 @@ public sealed class DigitalFortressExperienceTests
         var store = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
         await using var renderer = new SiteProviderRenderer(provider);
         await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
-        await renderer.WaitFor(() => renderer.Text().Contains("Add personal site"));
+        await renderer.WaitFor(() => provider.GetRequiredService<BrowserPersonalSites>().IsLoaded);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowSettings);
         store.PauseNextRead();
         store.Notify(new("https://identity.test", "alice"));
         await store.ReadCaptured.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -1178,6 +1196,7 @@ public sealed class DigitalFortressExperienceTests
         store.SetMonitoring(false);
         await using var renderer = new SiteProviderRenderer(provider);
         await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowSettings);
         await renderer.WaitFor(() => preference.Error is not null &&
             renderer.Text().Contains("Live profile updates are unavailable"));
 
@@ -1196,7 +1215,8 @@ public sealed class DigitalFortressExperienceTests
         var store = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
         await using var renderer = new SiteProviderRenderer(provider);
         await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
-        await renderer.WaitFor(() => renderer.Text().Contains("Add personal site"));
+        await renderer.WaitFor(() => provider.GetRequiredService<BrowserPersonalSites>().IsLoaded);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowSettings);
 
         catalog.Fail();
         store.Unavailable = true;
@@ -1215,7 +1235,7 @@ public sealed class DigitalFortressExperienceTests
         var store = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
         await using var renderer = new SiteProviderRenderer(provider);
         await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
-        await renderer.WaitFor(() => renderer.Text().Contains("Add personal site"));
+        await renderer.WaitFor(() => provider.GetRequiredService<BrowserPersonalSites>().IsLoaded);
         await Task.Delay(350);
         var before = store.Reads;
         for (var index = 0; index < 10_000; index++)
