@@ -1,7 +1,8 @@
 const invoke = window.__TAURI__.core.invoke;
 const $ = id => document.getElementById(id);
 const back = $('frame-back');
-const breadcrumbs = $('breadcrumbs');
+const divider = $('frame-divider');
+const pageTitle = $('page-title');
 const error = $('frame-error');
 const loading = $('frame-loading');
 const progress = $('frame-progress');
@@ -18,22 +19,11 @@ function showLoading(state) {
 }
 
 /** @spec CLIENT-087 CLIENT-088 CLIENT-097 */
-function showBreadcrumbs(segments) {
-  if (segments.length === 0) segments = ['/'];
-  const children = [];
-  segments.forEach((segment, index) => {
-    if (index > 0) {
-      const separator = document.createElement('span');
-      separator.textContent = '›';
-      separator.setAttribute('aria-hidden', 'true');
-      children.push(separator);
-    }
-    const item = document.createElement('li');
-    item.textContent = segment;
-    if (index === segments.length - 1) item.setAttribute('aria-current', 'location');
-    children.push(item);
-  });
-  breadcrumbs.replaceChildren(...children);
+function showTitle(title) {
+  const shown = typeof title === 'string' && title.length > 0;
+  pageTitle.textContent = shown ? title : '';
+  pageTitle.hidden = !shown;
+  divider.hidden = !shown;
 }
 
 /** @spec CLIENT-064 CLIENT-065 CLIENT-066 */
@@ -62,8 +52,8 @@ async function resize() {
 async function start() {
   try {
     const unlisten = await window.__TAURI__.event.listen(
-      'embedded-breadcrumbs',
-      event => showBreadcrumbs(event.payload),
+      'embedded-title',
+      event => showTitle(event.payload),
     );
     window.addEventListener('beforeunload', unlisten, { once: true });
     const unlistenLoading = await window.__TAURI__.event.listen(
@@ -77,7 +67,7 @@ async function start() {
   try {
     const info = await invoke('embedded_frame_info');
     $('site-name').textContent = info.siteName;
-    showBreadcrumbs(info.breadcrumbs);
+    showTitle(info.pageTitle);
     showLoading(info);
   } catch (cause) {
     report(cause);
@@ -98,7 +88,7 @@ async function start() {
     refreshing = true;
     try {
       const info = await invoke('embedded_frame_info');
-      showBreadcrumbs(info.breadcrumbs);
+      showTitle(info.pageTitle);
       showLoading(info);
     } catch (cause) {
       report(cause);

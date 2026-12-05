@@ -104,26 +104,29 @@ class EmbeddedSiteActivityTest {
         }
     }
 
-    // @spec CLIENT-087 CLIENT-097
+    // @spec CLIENT-087 CLIENT-088 CLIENT-097
     @Test
-    fun visitedHistoryUpdatesBreadcrumbsForSameDocumentNavigationAndBack() {
+    fun receivedTitlesAndVisitedHistoryUpdateThePageTitle() {
         val embedded = open(portal())
         val view = generateSequence(listOf<android.view.View>(embedded.window.decorView)) { level ->
             level.flatMap { v -> (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).map(g::getChildAt) } ?: emptyList() }
                 .ifEmpty { null }
         }.flatten().filterIsInstance<WebView>().first()
-        val breadcrumb = embedded.window.decorView.findViewWithTag<TextView>("embedded-breadcrumbs")
+        val pageTitle = embedded.window.decorView.findViewWithTag<TextView>("embedded-page-title")
+        fun shown() = if (pageTitle.visibility == android.view.View.VISIBLE) pageTitle.text.toString() else null
         val client = shadowOf(view).webViewClient
-        for ((url, expected) in listOf(
-            "https://media.example.com/first" to "first",
-            "https://media.example.com/first/second?token=secret#fragment" to "first › second",
-            "https://media.example.com/first" to "first",
-            "https://identity.example.com/authorize?code=secret" to "Sign in",
-            "https://other.example.com/private" to "/",
-        )) {
-            client.doUpdateVisitedHistory(view, url, false)
-            assertEquals(expected, breadcrumb.text.toString())
-        }
+        val chrome = shadowOf(view).webChromeClient
+        client.doUpdateVisitedHistory(view, "https://media.example.com/first", false)
+        chrome.onReceivedTitle(view, "First page")
+        assertEquals("First page", shown())
+        client.doUpdateVisitedHistory(view, "https://media.example.com/first?token=secret#fragment", false)
+        assertEquals("First page", shown())
+        chrome.onReceivedTitle(view, "media.example.com/first?token=secret#fragment")
+        assertNull(shown())
+        client.doUpdateVisitedHistory(view, "https://identity.example.com/authorize?code=secret", false)
+        assertEquals("Sign in", shown())
+        client.doUpdateVisitedHistory(view, "https://other.example.com/private", false)
+        assertNull(shown())
     }
 
     // @spec CLIENT-051

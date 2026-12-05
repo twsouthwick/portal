@@ -85,15 +85,20 @@ class EmbeddedSiteActivity : AppCompatActivity() {
 
                 override fun onPageFinished(view: WebView, url: String) {
                     EmbeddedFrame.loadFinished(view)
-                    EmbeddedFrame.updateBreadcrumbs(view, url, siteUrl, issuer)
+                    EmbeddedFrame.updateTitle(view, url, view.title)
                 }
 
                 // @spec CLIENT-087
                 override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-                    EmbeddedFrame.updateBreadcrumbs(view, url, siteUrl, issuer)
+                    EmbeddedFrame.updateTitle(view, url, null)
                 }
             }
             view.webChromeClient = object : WebChromeClient() {
+                // @spec CLIENT-087
+                override fun onReceivedTitle(view: WebView, title: String?) {
+                    EmbeddedFrame.updateTitle(view, null, title)
+                }
+
                 override fun onCreateWindow(view: WebView, dialog: Boolean, gesture: Boolean, result: Message): Boolean {
                     val popup = WebView(this@EmbeddedSiteActivity)
                     popups.add(popup)
