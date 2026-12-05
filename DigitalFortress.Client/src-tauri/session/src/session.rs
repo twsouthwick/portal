@@ -18,7 +18,7 @@ use crate::oidc::{OidcProvider, PendingSignIn, SignInError};
 
 const TOKEN_EXPIRY_MARGIN: Duration = Duration::from_secs(30);
 pub const NOT_PERSISTED_WARNING: &str =
-    "Secure storage is unavailable on this device, so you will need to sign in again next time.";
+    "Your sign-in may not survive closing the app because a refresh token is unavailable or could not be saved securely.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,7 +69,8 @@ struct Active {
 
 impl Active {
     fn warning(&self) -> Option<String> {
-        (!self.persisted).then(|| NOT_PERSISTED_WARNING.to_owned())
+        (!self.persisted || self.stored.refresh_token.is_none())
+            .then(|| NOT_PERSISTED_WARNING.to_owned())
     }
 }
 
@@ -355,14 +356,14 @@ impl SessionManager {
         Ok(Some(tokens.access_token))
     }
 
-    /// @spec CLIENT-016 CLIENT-018 CLIENT-019 CLIENT-020 CLIENT-047
+    /// @spec CLIENT-016 CLIENT-018 CLIENT-019 CLIENT-020 CLIENT-047 CLIENT-106
     pub async fn refresh(&self, origin: &DigitalFortressOrigin) -> SessionView {
         let mut state = self.state.lock().await;
         self.load(&mut state);
         self.refresh_locked(&mut state, origin).await
     }
 
-    /// @spec CLIENT-016 CLIENT-018 CLIENT-019 CLIENT-020 CLIENT-047 CLIENT-082
+    /// @spec CLIENT-016 CLIENT-018 CLIENT-019 CLIENT-020 CLIENT-047 CLIENT-082 CLIENT-106
     async fn refresh_locked(&self, state: &mut State, origin: &DigitalFortressOrigin) -> SessionView {
         let Some(active) = state.active.as_ref() else {
             return self.signed_out(None);
@@ -484,7 +485,7 @@ impl SessionManager {
     }
 
     /// Completes sign-in from the callback and persists the session.
-    /// @spec CLIENT-015 CLIENT-036 CLIENT-037 CLIENT-038
+    /// @spec CLIENT-015 CLIENT-036 CLIENT-037 CLIENT-038 CLIENT-106
     pub async fn complete_sign_in(&self, origin: &DigitalFortressOrigin, callback: &Url) -> Result<SessionView, SignInError> {
         let (transaction_id, pending, expires_at, provider) = {
             let mut state = self.state.lock().await;
@@ -858,6 +859,23 @@ mod tests {
         assert_eq!(stored.refresh_token.as_deref(), Some("refresh-1"));
     }
 
+    // @spec CLIENT-106
+    #[tokio::test]
+    async fn sign_in_without_refresh_token_warns_that_session_will_not_survive_restart() {
+        let idp = mock_idp().await;
+        idp.behavior.lock().unwrap().omit_refresh_token = true;
+        let digital_fortress = digital_fortress(&idp, vec![]).await;
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(MemoryCredentialStore::default());
+        let manager = manager(dir.path(), store.clone());
+
+        let view = sign_in(&manager, &digital_fortress.server.origin()).await;
+
+        assert_eq!(view.status, SessionStatus::UpToDate);
+        assert_eq!(view.warning.as_deref(), Some(NOT_PERSISTED_WARNING));
+        assert_eq!(store.load().unwrap().unwrap().refresh_token, None);
+    }
+
     // @spec CLIENT-084
     #[tokio::test]
     async fn session_views_have_increasing_revisions() {
@@ -982,7 +1000,7 @@ mod tests {
         assert!(restored.embedded_site(&origin, "media").await.is_none());
     }
 
-    // @spec CLIENT-018 CLIENT-019
+    // @spec CLIENT-018 CLIENT-019 CLIENT-106
     #[tokio::test]
     async fn restart_shows_cache_then_revalidates_with_etag() {
         let idp = mock_idp().await;
@@ -992,7 +1010,7 @@ mod tests {
         let origin = digital_fortress.server.origin();
         sign_in(&manager(dir.path(), store.clone()), &origin).await;
 
-        let restarted = manager(dir.path(), store);
+        let restarted = manager(dir.path(), store.clone());
         let startup = restarted.startup(&origin).await;
         assert_eq!(startup.status, SessionStatus::Refreshing);
         assert_eq!(startup.manifest.as_ref().unwrap().name, "Home");
@@ -1004,6 +1022,16 @@ mod tests {
         assert_eq!(requests[1].header("if-none-match"), Some("\"v1\""));
         // Restart has no access token, so it refreshed with the stored refresh token.
         assert_eq!(requests[1].header("authorization"), Some("Bearer access-2"));
+        assert_eq!(store.load().unwrap().unwrap().refresh_token.as_deref(), Some("refresh-2"));
+
+        let restarted_again = manager(dir.path(), store);
+        assert_eq!(restarted_again.startup(&origin).await.status, SessionStatus::Refreshing);
+        assert_eq!(restarted_again.refresh(&origin).await.status, SessionStatus::UpToDate);
+        let token_requests = idp.token_requests();
+        assert_eq!(
+            token_requests.last().unwrap().form().get("refresh_token").map(String::as_str),
+            Some("refresh-2"),
+        );
     }
 
     // @spec CLIENT-047
@@ -1469,7 +1497,9 @@ mod tests {
         assert!(store.load().unwrap().is_some());
 
         store.set_failures(true, false);
-        assert_eq!(session.refresh(&origin_a).await.status, SessionStatus::UpToDate);
+        let refreshed = session.refresh(&origin_a).await;
+        assert_eq!(refreshed.status, SessionStatus::UpToDate);
+        assert_eq!(refreshed.warning.as_deref(), Some(NOT_PERSISTED_WARNING));
         assert_eq!(store.load().unwrap().unwrap().refresh_token.as_deref(), Some("refresh-1"));
 
         let memory_only = sign_in(&session, &origin_b).await;

@@ -32,14 +32,17 @@ class EmbeddedSiteActivityTest {
         return Robolectric.buildActivity(EmbeddedSiteActivity::class.java, intent).setup().get()
     }
 
-    // @spec CLIENT-064 CLIENT-065 CLIENT-070
+    // @spec CLIENT-064 CLIENT-065 CLIENT-070 CLIENT-105
     @Test
-    fun returningRepeatedlyRetainsTheOriginalPortalContentAndCookies() {
+    fun returningRepeatedlyRetainsTheOriginalPortalContentAndPersistentCookies() {
         val portal = portal()
         val details = TextView(portal).apply { text = "Launching site details" }
         portal.setContentView(details)
         val cookies = CookieManager.getInstance()
-        cookies.setCookie("https://media.example.com", "session=retained")
+        cookies.setCookie(
+            "https://media.example.com",
+            "session=retained; Max-Age=3600; Path=/; Secure; HttpOnly",
+        )
 
         repeat(3) { attempt ->
             val embedded = open(portal)

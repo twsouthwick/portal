@@ -283,6 +283,7 @@ pub(crate) mod tests {
         pub nonce_override: Option<String>,
         pub audience_override: Option<String>,
         pub refresh_fails: bool,
+        pub omit_refresh_token: bool,
         pub token_delay: Duration,
     }
 
@@ -385,17 +386,16 @@ pub(crate) mod tests {
                             )
                             .unwrap();
                             i.lock().unwrap().push(access.clone());
-                            json(
-                                200,
-                                serde_json::json!({
-                                    "access_token": access,
-                                    "token_type": "Bearer",
-                                    "expires_in": 3600,
-                                    "refresh_token": "refresh-1",
-                                    "id_token": id_token.to_string(),
-                                })
-                                .to_string(),
-                            )
+                            let mut token_response = serde_json::json!({
+                                "access_token": access,
+                                "token_type": "Bearer",
+                                "expires_in": 3600,
+                                "id_token": id_token.to_string(),
+                            });
+                            if !behavior.omit_refresh_token {
+                                token_response["refresh_token"] = serde_json::json!("refresh-1");
+                            }
+                            json(200, token_response.to_string())
                         }
                         Some("refresh_token") if !behavior.refresh_fails => {
                             i.lock().unwrap().push(access.clone());

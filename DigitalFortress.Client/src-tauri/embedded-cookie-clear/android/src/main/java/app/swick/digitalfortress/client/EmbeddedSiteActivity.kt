@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.os.Message
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -167,7 +168,11 @@ class EmbeddedSiteActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        siteView?.onPause()
+        siteView?.let { view ->
+            view.onPause()
+            // @spec CLIENT-105
+            CookieManager.getInstance().flush()
+        }
         super.onPause()
     }
 
