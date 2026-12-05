@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 
 async function framePage({ failure = null, listenFailure = false, loadState = { loading: true, loaded: false } } = {}) {
   const calls = [];
-  const nodes = Object.fromEntries(['site-name', 'breadcrumbs', 'frame-back', 'frame-error', 'frame-header', 'frame-loading', 'frame-progress']
+  const nodes = Object.fromEntries(['site-name', 'frame-divider', 'page-title', 'frame-back', 'frame-error', 'frame-header', 'frame-loading', 'frame-progress']
     .map(id => [id, {
       textContent: '', hidden: true, disabled: false, listeners: {}, children: [],
       addEventListener(event, handler) { this.listeners[event] = handler; },
@@ -18,7 +18,7 @@ async function framePage({ failure = null, listenFailure = false, loadState = { 
   const handlers = {};
   const timers = [];
   const unload = [];
-  let info = { siteName: '<Remote site>', breadcrumbs: ['alpha', 'beta', '…', 'omega'], ...loadState };
+  let info = { siteName: '<Remote site>', pageTitle: '<b>Library</b>', ...loadState };
   const source = await readFile(new URL('../src/embedded-frame.js', import.meta.url), 'utf8');
   runInNewContext(source, {
     document: {
@@ -37,9 +37,9 @@ async function framePage({ failure = null, listenFailure = false, loadState = { 
           if (command === 'embedded_frame_info') return info;
         } },
         event: { listen: async (name, callback) => {
-          assert.ok(['embedded-breadcrumbs', 'embedded-loading'].includes(name));
+          assert.ok(['embedded-title', 'embedded-loading'].includes(name));
           if (listenFailure) throw new Error('Subscription unavailable');
-          if (name === 'embedded-breadcrumbs') events.push(callback);
+          if (name === 'embedded-title') events.push(callback);
           handlers[name] = callback;
           return () => {};
         } },
@@ -74,13 +74,18 @@ it('initializes the frame and layout when event subscription fails', async () =>
   assert.match(page.nodes['frame-error'].textContent, /Subscription unavailable/);
 });
 
+function shownTitle(page) {
+  return page.nodes['page-title'].hidden ? null : page.nodes['page-title'].textContent;
+}
+
 // @spec CLIENT-087
-it('refreshes native current-location breadcrumbs for same-document navigation and Back', async () => {
+it('refreshes the host-resolved page title for same-document changes and Back', async () => {
   const page = await framePage();
-  for (const path of [['first'], ['first', 'second'], ['first']]) {
-    page.setInfo({ siteName: '<Remote site>', breadcrumbs: path, loading: false, loaded: true });
+  for (const title of ['First', 'Second', null, 'First']) {
+    page.setInfo({ siteName: '<Remote site>', pageTitle: title, loading: false, loaded: true });
     await page.timers[0]();
-    assert.deepEqual(page.nodes.breadcrumbs.children.filter(node => node.tagName === 'li').map(node => node.textContent), path);
+    assert.equal(shownTitle(page), title);
+    assert.equal(page.nodes['frame-divider'].hidden, title === null);
   }
   page.unload.forEach(callback => callback());
   assert.equal(page.timers[0], null);
@@ -90,8 +95,7 @@ it('refreshes native current-location breadcrumbs for same-document navigation a
 it('shows the host-resolved name and sends Back to the host history action', async () => {
   const page = await framePage();
   assert.equal(page.nodes['site-name'].textContent, '<Remote site>');
-  assert.deepEqual(page.nodes.breadcrumbs.children.filter(node => node.tagName === 'li').map(node => node.textContent), ['alpha', 'beta', '…', 'omega']);
-  assert.equal(page.nodes.breadcrumbs.children.at(-1).attributes['aria-current'], 'location');
+  assert.equal(shownTitle(page), '<b>Library</b>');
   await page.nodes['frame-back'].click();
   assert.deepEqual(page.calls.map(call => call.command), [
     'embedded_frame_info', 'resize_embedded_site', 'embedded_site_back',
@@ -99,15 +103,18 @@ it('shows the host-resolved name and sends Back to the host history action', asy
   assert.ok(page.calls.every(call => call.command === 'resize_embedded_site' || call.args === undefined));
 });
 
-// @spec CLIENT-087 CLIENT-088
-it('refreshes non-interactive breadcrumbs from the host without rendering markup', async () => {
+// @spec CLIENT-087 CLIENT-088 CLIENT-097
+it('shows pushed page titles as plain text and hides the divider without a title', async () => {
   const page = await framePage();
-  page.events[0]({ payload: ['new', 'path'] });
-  assert.deepEqual(page.nodes.breadcrumbs.children.filter(node => node.tagName === 'li').map(node => node.textContent), ['new', 'path']);
-  assert.ok(page.nodes.breadcrumbs.children.filter(node => node.tagName === 'span')
-    .every(node => node.attributes['aria-hidden'] === 'true'));
-  assert.ok(page.nodes.breadcrumbs.children.filter(node => node.tagName === 'li')
-    .every(node => node.listeners.click === undefined));
+  page.events[0]({ payload: 'Sign in' });
+  assert.equal(shownTitle(page), 'Sign in');
+  assert.equal(page.nodes['frame-divider'].hidden, false);
+  assert.equal(page.nodes['page-title'].children.length, 0);
+  assert.equal(page.nodes['page-title'].listeners.click, undefined);
+  page.events[0]({ payload: null });
+  assert.equal(shownTitle(page), null);
+  assert.equal(page.nodes['page-title'].textContent, '');
+  assert.equal(page.nodes['frame-divider'].hidden, true);
 });
 
 // @spec CLIENT-063 CLIENT-088
@@ -129,16 +136,19 @@ it('reports navigation errors and re-enables Back for retry', async () => {
 });
 
 // @spec CLIENT-097
-it('renders a compact header with an icon-only Back and a root marker', async () => {
+it('renders a compact header with a borderless icon-only Back, the site name, and the page title', async () => {
   const html = await readFile(new URL('../embedded-frame.html', import.meta.url), 'utf8');
   const css = await readFile(new URL('../src/embedded-frame.css', import.meta.url), 'utf8');
   assert.match(html, /<button id="frame-back"[^>]*aria-label="Back"/);
   assert.doesNotMatch(html, /<button id="frame-back"[^>]*>\s*Back\s*</);
-  assert.match(html, /aria-hidden="true">·</);
-  assert.match(css, /#frame-location\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*2fr\)\s+auto\s+minmax\(0,\s*3fr\)/);
-  const page = await framePage();
-  page.events[0]({ payload: [] });
-  assert.deepEqual(page.nodes.breadcrumbs.children.map(node => node.textContent), ['/']);
+  assert.match(html, /id="frame-divider"[^>]*aria-hidden="true"[^>]*>·</);
+  assert.doesNotMatch(html, /breadcrumbs/);
+  const rule = selector => css.match(new RegExp(`${selector}\\s*\\{([^}]*)\\}`))[1];
+  assert.match(rule('#frame-back'), /border:\s*1px solid transparent/);
+  assert.match(rule('#frame-back'), /background:\s*transparent/);
+  assert.match(rule('#frame-location'), /display:\s*flex/);
+  assert.match(rule('#site-name'), /flex:\s*0 1 auto/);
+  assert.match(rule('#page-title'), /flex:\s*1 1 0/);
 });
 
 // @spec CLIENT-095 CLIENT-096
@@ -161,7 +171,7 @@ it('uses host load state when the first load ended before the frame subscribed',
   const page = await framePage({ loadState: { loading: false, loaded: true } });
   assert.equal(page.nodes['frame-loading'].hidden, true);
   assert.equal(page.nodes['frame-progress'].hidden, true);
-  page.setInfo({ siteName: '<Remote site>', breadcrumbs: [], loading: true, loaded: true });
+  page.setInfo({ siteName: '<Remote site>', pageTitle: null, loading: true, loaded: true });
   await page.timers[0]();
   assert.equal(page.nodes['frame-progress'].hidden, false);
 });

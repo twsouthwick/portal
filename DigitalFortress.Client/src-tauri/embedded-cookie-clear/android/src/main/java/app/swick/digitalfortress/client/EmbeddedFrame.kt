@@ -3,14 +3,20 @@ package app.swick.digitalfortress.client
 import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
+import android.animation.ValueAnimator
 import android.content.res.Configuration
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
+import android.os.SystemClock
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.webkit.WebView
 import android.widget.Button
 import android.widget.FrameLayout
@@ -40,7 +46,7 @@ object EmbeddedFrame {
         val parent = webView.parent as ViewGroup
         val index = parent.indexOfChild(webView)
         val originalParams = webView.layoutParams
-        val frame = DigitalFortressFrame(activity)
+        val frame = DigitalFortressFrame(activity, siteUrl, issuerOrigin)
         val density = activity.resources.displayMetrics.density
         val title = TextView(activity).apply {
             tag = "embedded-title"
@@ -57,13 +63,15 @@ object EmbeddedFrame {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             val gap = (8 * density).toInt()
             setPadding(gap, 0, gap, 0)
+            visibility = View.GONE
         }
-        val breadcrumbs = TextView(activity).apply {
-            tag = "embedded-breadcrumbs"
+        val pageTitle = TextView(activity).apply {
+            tag = "embedded-page-title"
             textSize = 14f
             setSingleLine()
-            ellipsize = TextUtils.TruncateAt.MIDDLE
-            contentDescription = "Site path"
+            ellipsize = TextUtils.TruncateAt.END
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            visibility = View.GONE
         }
         val back = ImageButton(activity).apply {
             contentDescription = "Back"
@@ -80,13 +88,13 @@ object EmbeddedFrame {
             addView(back, LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt()).apply {
                 marginEnd = padding
             })
-            addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(divider)
-            addView(breadcrumbs, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f))
+            addView(LocationRow(activity, title, divider, pageTitle), LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f,
+            ))
         }
         frame.addView(header)
         // @spec CLIENT-096
-        val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+        val progress = HeaderProgress(activity).apply {
             tag = "embedded-progress"
             isIndeterminate = true
             contentDescription = "Loading page"
@@ -131,7 +139,7 @@ object EmbeddedFrame {
             override fun handleOnBackPressed() { navigate() }
         }
         host.onBackPressedDispatcher.addCallback(host, callback)
-        updateBreadcrumbs(webView, webView.url.orEmpty(), siteUrl, issuerOrigin)
+        updateTitle(webView, webView.url.orEmpty(), null)
         return callback
     }
 
@@ -139,6 +147,7 @@ object EmbeddedFrame {
     @JvmStatic
     fun loadStarted(webView: WebView) {
         val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
+        frame.titlePending = true
         if (webView.visibility == View.VISIBLE) {
             frame.findViewWithTag<ProgressBar>("embedded-progress")?.visibility = View.VISIBLE
         }
@@ -148,36 +157,52 @@ object EmbeddedFrame {
     @JvmStatic
     fun loadFinished(webView: WebView) {
         val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
+        if (frame.titlePending) frame.rawTitle = null
+        frame.titlePending = false
         frame.findViewWithTag<ProgressBar>("embedded-spinner")?.visibility = View.GONE
         frame.findViewWithTag<ProgressBar>("embedded-progress")?.visibility = View.INVISIBLE
         webView.visibility = View.VISIBLE
     }
 
+    /**
+     * Shows the page title for the main-frame [url] (null keeps the last known URL). A non-null
+     * [title] replaces the remembered document title; null keeps it (for example after a
+     * same-document location change).
+     */
     // @spec CLIENT-087 CLIENT-088 CLIENT-097
     @JvmStatic
-    fun updateBreadcrumbs(webView: WebView, url: String, siteUrl: String, issuerOrigin: String) {
+    fun updateTitle(webView: WebView, url: String?, title: String?) {
         val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
-        val breadcrumb = frame.findViewWithTag<TextView>("embedded-breadcrumbs") ?: return
-        val siteOrigin = origin(siteUrl)
-        val currentOrigin = origin(url)
-        val issuer = origin(issuerOrigin)
-        val segments = when {
-            currentOrigin == null || siteOrigin == null -> emptyList()
-            currentOrigin == issuer && currentOrigin != siteOrigin -> listOf("Sign in")
-            currentOrigin != siteOrigin -> emptyList()
-            else -> {
-                val path = try { URI(url).rawPath.orEmpty() } catch (_: Exception) { "" }
-                path.split('/').filter { it.isNotEmpty() }.map { segment ->
-                    val points = segment.codePoints().toArray()
-                    if (points.size > 40) String(points, 0, 39) + "…" else segment
-                }.let { values ->
-                    if (values.size > 4) values.take(2) + "…" + values.last() else values
-                }
-            }
+        if (url != null) frame.currentUrl = url
+        if (title != null) {
+            frame.rawTitle = title
+            frame.titlePending = false
         }
-        val shown = segments.ifEmpty { listOf("/") }
-        breadcrumb.text = shown.joinToString(" › ")
-        breadcrumb.contentDescription = "Site path: ${shown.joinToString(", ")}"
+        val shown = frameTitle(frame.currentUrl, frame.rawTitle, frame.siteUrl, frame.issuerOrigin)
+        val pageTitle = frame.findViewWithTag<TextView>("embedded-page-title") ?: return
+        val divider = frame.findViewWithTag<TextView>("embedded-divider") ?: return
+        val visibility = if (shown == null) View.GONE else View.VISIBLE
+        pageTitle.text = shown.orEmpty()
+        pageTitle.visibility = visibility
+        divider.visibility = visibility
+    }
+
+    private const val MAX_TITLE_CODE_POINTS = 80
+
+    private fun frameTitle(url: String, raw: String?, siteUrl: String, issuerOrigin: String): String? {
+        val current = origin(url) ?: return null
+        val site = origin(siteUrl) ?: return null
+        if (current == origin(issuerOrigin) && current != site) return "Sign in"
+        if (current != site) return null
+        val title = raw.orEmpty()
+            .split(Regex("[\\s\\p{Cc}]+"))
+            .filter { it.isNotEmpty() }
+            .joinToString(" ")
+        val withoutScheme = url.substringAfter("://", "")
+        if (title.isEmpty() || title == url || title == withoutScheme) return null
+        val points = title.codePoints().toArray()
+        if (points.size <= MAX_TITLE_CODE_POINTS) return title
+        return String(points, 0, MAX_TITLE_CODE_POINTS - 1) + "…"
     }
 
     private fun origin(value: String): String? {
@@ -190,7 +215,15 @@ object EmbeddedFrame {
         return "$scheme://$host:$port"
     }
 
-    private class DigitalFortressFrame(context: Context) : LinearLayout(context) {
+    private class DigitalFortressFrame(
+        context: Context,
+        val siteUrl: String,
+        val issuerOrigin: String,
+    ) : LinearLayout(context) {
+        var currentUrl = ""
+        var rawTitle: String? = null
+        var titlePending = false
+
         init { orientation = VERTICAL }
 
         fun applyTheme() {
@@ -210,15 +243,21 @@ object EmbeddedFrame {
                         child.setTextColor(if (child.tag == "embedded-title") foreground else muted)
                     }
                     if (child is ProgressBar) child.indeterminateTintList = ColorStateList.valueOf(focus)
+                    // @spec CLIENT-097 — no fill or border at rest; press ripple and focus ring only.
                     if (child is ImageButton) {
-                        child.background = RippleDrawable(ColorStateList.valueOf(ripple), GradientDrawable().apply {
+                        val ring = GradientDrawable().apply {
                             shape = GradientDrawable.OVAL
-                            setColor(buttonFill)
+                            setColor(Color.TRANSPARENT)
                             setStroke((2 * density).toInt().coerceAtLeast(1), ColorStateList(
                                 arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
-                                intArrayOf(focus, border),
+                                intArrayOf(focus, Color.TRANSPARENT),
                             ))
-                        }, null)
+                        }
+                        val mask = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(Color.WHITE)
+                        }
+                        child.background = RippleDrawable(ColorStateList.valueOf(ripple), ring, mask)
                         child.backgroundTintList = null
                         child.imageTintList = ColorStateList.valueOf(foreground)
                     }
@@ -245,6 +284,100 @@ object EmbeddedFrame {
         override fun onConfigurationChanged(newConfig: Configuration) {
             super.onConfigurationChanged(newConfig)
             applyTheme()
+        }
+    }
+
+    /**
+     * Lays out the site name, divider, and page title in one row. The site name keeps its natural
+     * width unless it alone overflows; the page title takes what remains and truncates first.
+     */
+    // @spec CLIENT-097
+    private class LocationRow(
+        context: Context,
+        private val name: TextView,
+        private val divider: TextView,
+        private val pageTitle: TextView,
+    ) : ViewGroup(context) {
+        init {
+            addView(name)
+            addView(divider)
+            addView(pageTitle)
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val available = MeasureSpec.getSize(widthMeasureSpec)
+            val unbounded = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            var used = 0
+            if (divider.visibility != View.GONE) {
+                divider.measure(unbounded, unbounded)
+                used += divider.measuredWidth
+            }
+            name.measure(MeasureSpec.makeMeasureSpec((available - used).coerceAtLeast(0), MeasureSpec.AT_MOST), unbounded)
+            used += name.measuredWidth
+            if (pageTitle.visibility != View.GONE) {
+                pageTitle.measure(MeasureSpec.makeMeasureSpec((available - used).coerceAtLeast(0), MeasureSpec.AT_MOST), unbounded)
+                used += pageTitle.measuredWidth
+            }
+            val height = listOf(name, divider, pageTitle)
+                .filter { it.visibility != View.GONE }
+                .maxOf { it.measuredHeight }
+            setMeasuredDimension(
+                resolveSize(used, widthMeasureSpec),
+                resolveSize(height, heightMeasureSpec),
+            )
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
+            var offset = 0
+            for (child in listOf(name, divider, pageTitle)) {
+                if (child.visibility == View.GONE) continue
+                val top = (height - child.measuredHeight) / 2
+                val left = if (rtl) width - offset - child.measuredWidth else offset
+                child.layout(left, top, left + child.measuredWidth, top + child.measuredHeight)
+                offset += child.measuredWidth
+            }
+        }
+    }
+
+    /** A solid bar that slides across the header while a later page loads, matching desktop. */
+    // @spec CLIENT-096
+    private class HeaderProgress(context: Context) : ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var startedAt = SystemClock.uptimeMillis()
+
+        init {
+            indeterminateDrawable = null
+            progressDrawable = null
+        }
+
+        override fun onVisibilityAggregated(isVisible: Boolean) {
+            super.onVisibilityAggregated(isVisible)
+            if (isVisible) {
+                startedAt = SystemClock.uptimeMillis()
+                postInvalidateOnAnimation()
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            paint.color = indeterminateTintList?.defaultColor ?: Color.parseColor("#0f6cbd")
+            val w = width.toFloat()
+            val bar = w * 0.4f
+            val animate = Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled()
+            val left = if (animate) {
+                val elapsed = (SystemClock.uptimeMillis() - startedAt) % CYCLE_MS
+                val fraction = EASE.getInterpolation(elapsed / CYCLE_MS.toFloat())
+                -bar + fraction * (w + bar)
+            } else {
+                (w - bar) / 2
+            }
+            canvas.drawRect(left, 0f, left + bar, height.toFloat(), paint)
+            if (animate && isShown) postInvalidateOnAnimation()
+        }
+
+        private companion object {
+            const val CYCLE_MS = 1200L
+            val EASE = AccelerateDecelerateInterpolator()
         }
     }
 }

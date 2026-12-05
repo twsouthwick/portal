@@ -5,8 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.os.Looper
 import android.view.View
 import android.webkit.CookieManager
@@ -66,9 +64,16 @@ class EmbeddedFrameTest {
         assertFalse(digitalFortress.isFinishing)
     }
 
+    private fun shownTitle(header: View): String? {
+        val pageTitle = header.findViewWithTag<TextView>("embedded-page-title")
+        val divider = header.findViewWithTag<TextView>("embedded-divider")
+        assertEquals(pageTitle.visibility, divider.visibility)
+        return if (pageTitle.visibility == View.VISIBLE) pageTitle.text.toString() else null
+    }
+
     // @spec CLIENT-064 CLIENT-065 CLIENT-087 CLIENT-088
     @Test
-    fun backTraversesHistoryAndTheFrameShowsSanitizedBreadcrumbs() {
+    fun backTraversesHistoryAndTheFrameShowsOnlyTheSitePageTitle() {
         val embedded = activity()
         val view = WebView(embedded)
         embedded.setContentView(view)
@@ -83,22 +88,50 @@ class EmbeddedFrameTest {
         button(view, "Back").performClick()
         assertEquals("https://media.example.com/first", view.url)
         assertFalse(embedded.isFinishing)
-        EmbeddedFrame.updateBreadcrumbs(
-            view, "https://media.example.com/one/two?token=secret#fragment",
-            "https://media.example.com", "https://login.example.com",
-        )
         val frame = view.parent.parent as LinearLayout
-        val breadcrumb = frame.findViewWithTag<TextView>("embedded-breadcrumbs")
-        assertEquals("one › two", breadcrumb.text.toString())
-        EmbeddedFrame.updateBreadcrumbs(
-            view, "https://login.example.com/oidc/authorize?code=secret",
-            "https://media.example.com", "https://login.example.com",
-        )
-        assertEquals("Sign in", breadcrumb.text.toString())
+        EmbeddedFrame.updateTitle(view, "https://media.example.com/one?token=secret", "Library")
+        assertEquals("Library", shownTitle(frame))
+        EmbeddedFrame.updateTitle(view, "https://login.example.com/oidc/authorize?code=secret", "Acme login")
+        assertEquals("Sign in", shownTitle(frame))
+        EmbeddedFrame.updateTitle(view, "https://other.example.com/private", "Private")
+        assertNull(shownTitle(frame))
         assertNull(runCatching { button(view, "Return to Digital Fortress") }.getOrNull())
         embedded.onBackPressedDispatcher.onBackPressed()
         assertTrue(embedded.isFinishing)
         assertEquals("session=retained", cookies.getCookie("https://media.example.com"))
+    }
+
+    // @spec CLIENT-087 CLIENT-088
+    @Test
+    fun pageTitleIsNormalizedAndDoesNotOutliveTheNextLoad() {
+        val embedded = activity()
+        val view = WebView(embedded)
+        embedded.setContentView(view)
+        EmbeddedFrame.attach(embedded, view, "Media", "https://media.example.com", "https://login.example.com")
+        val frame = view.parent.parent as LinearLayout
+        val page = "https://media.example.com/movies"
+        EmbeddedFrame.updateTitle(view, page, "  Movies\n\t\u0007–  Media ")
+        assertEquals("Movies – Media", shownTitle(frame))
+        for (placeholder in listOf(" \n ", page, "media.example.com/movies")) {
+            EmbeddedFrame.updateTitle(view, page, placeholder)
+            assertNull(placeholder, shownTitle(frame))
+        }
+        EmbeddedFrame.updateTitle(view, page, "a".repeat(80))
+        assertEquals("a".repeat(80), shownTitle(frame))
+        EmbeddedFrame.updateTitle(view, page, "é".repeat(81))
+        assertEquals("é".repeat(79) + "…", shownTitle(frame))
+
+        EmbeddedFrame.updateTitle(view, page, "First")
+        EmbeddedFrame.loadStarted(view)
+        EmbeddedFrame.updateTitle(view, page, null)
+        assertEquals("First", shownTitle(frame))
+        EmbeddedFrame.loadFinished(view)
+        EmbeddedFrame.updateTitle(view, "https://media.example.com/next", null)
+        assertNull(shownTitle(frame))
+        EmbeddedFrame.loadStarted(view)
+        EmbeddedFrame.updateTitle(view, "https://media.example.com/next", "Second")
+        EmbeddedFrame.loadFinished(view)
+        assertEquals("Second", shownTitle(frame))
     }
 
     // @spec CLIENT-055 CLIENT-063
@@ -129,25 +162,26 @@ class EmbeddedFrameTest {
                 assertEquals(Color.green(background), Color.blue(background))
                 assertTrue(ColorUtils.calculateContrast(title.currentTextColor, background) >= 4.5)
 
-                val buttonBackground = back.background as RippleDrawable
-                val shape = buttonBackground.getDrawable(0) as GradientDrawable
-                val buttonFill = shape.color!!.defaultColor
-                fun strokeColor(state: IntArray): Int {
-                    val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
-                    shape.setBounds(0, 0, 64, 64)
-                    shape.state = state
-                    shape.draw(Canvas(bitmap))
-                    return bitmap.getPixel(32, 1)
+                // @spec CLIENT-097 — Back has no fill or border at rest; focus still shows a ring.
+                val size = (44 * embedded.resources.displayMetrics.density).toInt()
+                fun pixels(drawable: android.graphics.drawable.Drawable, state: IntArray): Bitmap {
+                    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                    bitmap.eraseColor(background)
+                    drawable.setBounds(0, 0, size, size)
+                    drawable.state = state
+                    drawable.draw(Canvas(bitmap))
+                    return bitmap
                 }
-                val border = strokeColor(intArrayOf())
-                val focusedBorder = strokeColor(intArrayOf(android.R.attr.state_focused))
+                val rest = pixels(back.background, intArrayOf(android.R.attr.state_enabled))
+                for ((x, y) in listOf(size / 2 to size / 2, size / 2 to 1, 1 to size / 2)) {
+                    assertEquals(background, rest.getPixel(x, y))
+                }
+                val ring = (back.background as android.graphics.drawable.LayerDrawable).getDrawable(0)
+                val focused = pixels(ring, intArrayOf(android.R.attr.state_enabled, android.R.attr.state_focused))
+                assertTrue(ColorUtils.calculateContrast(focused.getPixel(size / 2, 1), background) >= 3.0)
+                assertEquals(background, focused.getPixel(size / 2, size / 2))
                 assertNull(back.backgroundTintList)
-                assertTrue(ColorUtils.calculateContrast(back.imageTintList!!.defaultColor, buttonFill) >= 4.5)
-                assertNotEquals(border, focusedBorder)
-                for (adjacent in listOf(background, buttonFill)) {
-                    assertTrue(ColorUtils.calculateContrast(border, adjacent) >= 3.0)
-                    assertTrue(ColorUtils.calculateContrast(focusedBorder, adjacent) >= 3.0)
-                }
+                assertTrue(ColorUtils.calculateContrast(back.imageTintList!!.defaultColor, background) >= 4.5)
             }
             assertTrue(ColorUtils.calculateLuminance(backgrounds[0]) > ColorUtils.calculateLuminance(backgrounds[1]))
         } finally {
@@ -190,64 +224,76 @@ class EmbeddedFrameTest {
         assertTrue(content.bottom <= height - 16)
     }
 
+    private fun measureHeader(view: WebView, widthDp: Int): LinearLayout {
+        val header = button(view, "Back").parent as LinearLayout
+        val width = (widthDp * view.resources.displayMetrics.density).toInt()
+        header.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        header.layout(0, 0, width, header.measuredHeight)
+        return header
+    }
+
+    private fun naturalWidth(text: TextView): Int {
+        text.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        return text.measuredWidth
+    }
+
     // @spec CLIENT-097
     @Test
-    fun headerIsOneRowWithIconBackNameDividerAndRootPath() {
+    fun headerIsOneRowWithIconBackNameAndPageTitle() {
         val embedded = activity()
         val view = WebView(embedded)
         embedded.setContentView(view)
         EmbeddedFrame.attach(embedded, view, "Media", "https://media.example.com", "https://login.example.com")
-        val frame = view.parent.parent as LinearLayout
         val back = button(view, "Back") as ImageButton
         val header = back.parent as LinearLayout
         assertEquals(LinearLayout.HORIZONTAL, header.orientation)
         assertNotNull(back.drawable)
         assertTrue(back.minimumWidth >= (44 * embedded.resources.displayMetrics.density).toInt())
         assertTrue(back.minimumHeight >= (44 * embedded.resources.displayMetrics.density).toInt())
-        val title = frame.findViewWithTag<TextView>("embedded-title")
-        val divider = frame.findViewWithTag<TextView>("embedded-divider")
-        val breadcrumbs = frame.findViewWithTag<TextView>("embedded-breadcrumbs")
-        for (child in listOf(title, divider, breadcrumbs)) assertSame(header, child.parent)
+        val title = header.findViewWithTag<TextView>("embedded-title")
+        val divider = header.findViewWithTag<TextView>("embedded-divider")
+        val pageTitle = header.findViewWithTag<TextView>("embedded-page-title")
         assertEquals("Media", title.text.toString())
         assertEquals("·", divider.text.toString())
         assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, divider.importantForAccessibility)
-        EmbeddedFrame.updateBreadcrumbs(view, "https://media.example.com/", "https://media.example.com", "https://login.example.com")
-        assertEquals("/", breadcrumbs.text.toString())
+        assertNull(shownTitle(header))
+        EmbeddedFrame.updateTitle(view, "https://media.example.com/", "Home")
+        assertEquals("Home", shownTitle(header))
+
+        measureHeader(view, 360)
+        val gap = (24 * embedded.resources.displayMetrics.density).toInt()
+        assertEquals(naturalWidth(title), title.width)
+        assertTrue(divider.left - title.right < gap)
+        assertTrue(pageTitle.left >= divider.right)
     }
 
     // @spec CLIENT-097
     @Test
-    fun longSiteNameKeepsBreadcrumbsVisibleOnNarrowHeader() {
+    fun pageTitleTruncatesBeforeTheSiteName() {
         val embedded = activity()
         val view = WebView(embedded)
         embedded.setContentView(view)
-        EmbeddedFrame.attach(
-            embedded,
-            view,
-            "A very long site name that would otherwise fill the entire header",
-            "https://media.example.com",
-            "https://login.example.com",
-        )
-        val back = button(view, "Back") as ImageButton
-        val header = back.parent as LinearLayout
+        EmbeddedFrame.attach(embedded, view, "Media library", "https://media.example.com", "https://login.example.com")
+        val header = button(view, "Back").parent as LinearLayout
         val title = header.findViewWithTag<TextView>("embedded-title")
-        val breadcrumbs = header.findViewWithTag<TextView>("embedded-breadcrumbs")
-        EmbeddedFrame.updateBreadcrumbs(
-            view,
-            "https://media.example.com/library/movies",
-            "https://media.example.com",
-            "https://login.example.com",
+        val pageTitle = header.findViewWithTag<TextView>("embedded-page-title")
+        EmbeddedFrame.updateTitle(
+            view, "https://media.example.com/library",
+            "A very long page title that cannot possibly fit beside the site name",
         )
+        val natural = naturalWidth(title)
+        measureHeader(view, 320)
+        assertEquals(natural, title.width)
+        assertTrue(pageTitle.width > 0)
+        assertTrue(pageTitle.right <= header.width - header.paddingRight)
 
-        val width = (320 * embedded.resources.displayMetrics.density).toInt()
-        header.measure(
-            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-        )
-        header.layout(0, 0, width, header.measuredHeight)
-
-        assertTrue(title.measuredWidth > 0)
-        assertTrue(breadcrumbs.measuredWidth > 0)
+        title.text = "A very long site name that would otherwise fill the entire narrow header row"
+        measureHeader(view, 320)
+        assertTrue(title.width in 1 until naturalWidth(title))
+        assertTrue(pageTitle.right <= header.width - header.paddingRight)
     }
 
     // @spec CLIENT-095 CLIENT-096
@@ -280,5 +326,35 @@ class EmbeddedFrameTest {
         assertEquals(View.GONE, spinner.visibility)
         EmbeddedFrame.loadFinished(view)
         assertNotEquals(View.VISIBLE, progress.visibility)
+    }
+
+    // @spec CLIENT-096
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun progressBarDrawsAVisibleFullHeightBarInTheFocusColor() {
+        val embedded = activity()
+        val view = WebView(embedded)
+        embedded.setContentView(view)
+        EmbeddedFrame.attach(embedded, view, "Media")
+        val frame = view.parent.parent as LinearLayout
+        val progress = frame.findViewWithTag<ProgressBar>("embedded-progress")
+        val tint = progress.indeterminateTintList!!.defaultColor
+        EmbeddedFrame.loadFinished(view)
+        EmbeddedFrame.loadStarted(view)
+        val width = (320 * embedded.resources.displayMetrics.density).toInt()
+        val height = (640 * embedded.resources.displayMetrics.density).toInt()
+        frame.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+        )
+        frame.layout(0, 0, width, height)
+        assertTrue(progress.height >= 1)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(600))
+        val bitmap = Bitmap.createBitmap(progress.width, progress.height, Bitmap.Config.ARGB_8888)
+        progress.draw(Canvas(bitmap))
+        val filled = (0 until bitmap.width).count { x ->
+            (0 until bitmap.height).all { y -> bitmap.getPixel(x, y) == tint }
+        }
+        assertTrue("bar covers $filled of ${bitmap.width} columns", filled >= bitmap.width / 5)
     }
 }

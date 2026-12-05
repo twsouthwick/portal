@@ -14,8 +14,7 @@ body { display: flex; flex-direction: column; }
   gap: 0 8px;
 }
 #frame-location {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr);
+  display: flex;
   align-items: baseline;
   gap: 8px;
   min-width: 0;
@@ -23,29 +22,19 @@ body { display: flex; flex-direction: column; }
   white-space: nowrap;
 }
 #site-name {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 600;
 }
-.divider { color: var(--muted); }
-#frame-location nav { min-width: 0; overflow: hidden; }
-#breadcrumbs {
-  display: flex;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  color: var(--muted);
-}
-#breadcrumbs li {
+#frame-divider { flex: none; color: var(--muted); }
+#page-title {
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-#breadcrumbs span {
-  padding: 0 6px;
-  color: var(--border-strong);
+  color: var(--muted);
 }
 #frame-back {
   display: inline-grid;

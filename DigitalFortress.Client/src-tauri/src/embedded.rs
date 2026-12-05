@@ -55,39 +55,64 @@ impl NavigationPolicy {
 }
 
 #[cfg(any(not(target_os = "android"), test))]
+const MAX_TITLE_CHARS: usize = 80;
+
+/// Chooses the frame's page title for the current main-frame location.
+#[cfg(any(not(target_os = "android"), test))]
 // @spec CLIENT-087 CLIENT-088
-fn breadcrumb_segments(policy: &NavigationPolicy, url: &Url) -> Vec<String> {
-    let Ok(origin) = web_origin(url.as_str()) else {
-        return Vec::new();
-    };
+fn frame_title(policy: &NavigationPolicy, url: &Url, raw: Option<&str>) -> Option<String> {
+    let origin = web_origin(url.as_str()).ok()?;
     if origin == policy.issuer_origin && origin != policy.site_origin {
-        return vec!["Sign in".to_owned()];
+        return Some("Sign in".to_owned());
     }
     if origin != policy.site_origin {
-        return Vec::new();
+        return None;
+    }
+    let title = raw?
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let without_scheme = url.as_str().split_once("://").map(|(_, rest)| rest);
+    if title.is_empty() || title == url.as_str() || Some(title.as_str()) == without_scheme {
+        return None;
+    }
+    if title.chars().count() > MAX_TITLE_CHARS {
+        let kept: String = title.chars().take(MAX_TITLE_CHARS - 1).collect();
+        return Some(format!("{kept}…"));
+    }
+    Some(title)
+}
+
+/// Tracks the remote document title so a previous page's title does not outlive the next load.
+#[cfg(any(not(target_os = "android"), test))]
+#[derive(Clone, Debug, Default)]
+struct TitleState {
+    title: Option<String>,
+    pending: bool,
+}
+
+#[cfg(any(not(target_os = "android"), test))]
+impl TitleState {
+    fn load_started(&mut self) {
+        self.pending = true;
     }
 
-    let mut segments: Vec<String> = url
-        .path_segments()
-        .into_iter()
-        .flatten()
-        .filter(|segment| !segment.is_empty())
-        .map(|segment| {
-            if segment.chars().count() > 40 {
-                format!("{}…", segment.chars().take(39).collect::<String>())
-            } else {
-                segment.to_owned()
-            }
-        })
-        .collect();
-    if segments.len() > 4 {
-        let last = segments
-            .pop()
-            .expect("the path contains more than four segments");
-        segments.truncate(2);
-        segments.extend(["…".to_owned(), last]);
+    fn changed(&mut self, title: String) {
+        self.title = Some(title);
+        self.pending = false;
     }
-    segments
+
+    // @spec CLIENT-087
+    fn load_finished(&mut self) {
+        if std::mem::take(&mut self.pending) {
+            self.title = None;
+        }
+    }
+
+    fn current(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
 }
 
 fn embedded_origins(site_url: &str, issuer_url: &str) -> Result<(String, String), String> {
@@ -150,6 +175,8 @@ pub struct EmbeddedViewState {
     navigation: Arc<Mutex<Option<NavigationPolicy>>>,
     #[cfg(not(target_os = "android"))]
     load: Arc<Mutex<LoadState>>,
+    #[cfg(not(target_os = "android"))]
+    title: Arc<Mutex<TitleState>>,
     site_name: Arc<Mutex<Option<String>>>,
     lifecycle: Arc<tokio::sync::Mutex<()>>,
 }
@@ -160,6 +187,7 @@ fn build_frame(
     site: &digital_fortress_session::EmbeddedSite,
     navigation: Arc<Mutex<Option<NavigationPolicy>>>,
     load: Arc<Mutex<LoadState>>,
+    title: Arc<Mutex<TitleState>>,
 ) -> Result<(), String> {
     let frontend = app
         .get_webview("main")
@@ -181,8 +209,11 @@ fn build_frame(
     .map_err(|error| format!("Could not create the Digital Fortress frame: {error}"))?;
     let navigation_app = app.clone();
     let new_window_app = app.clone();
-    let breadcrumb_app = app.clone();
-    let breadcrumb_navigation = navigation.clone();
+    let load_app = app.clone();
+    let title_app = app.clone();
+    let load_navigation = navigation.clone();
+    let title_navigation = navigation.clone();
+    let load_title = title.clone();
     let load_state = load.clone();
     let builder = tauri::webview::WebviewBuilder::new(
         WINDOW_LABEL,
@@ -199,19 +230,28 @@ fn build_frame(
             if state.record(finished) {
                 let _ = view.show();
             }
-            let _ = breadcrumb_app.emit_to(FRAME_LABEL, "embedded-loading", *state);
+            let _ = load_app.emit_to(FRAME_LABEL, "embedded-loading", *state);
         }
-        if !finished {
+        if let Ok(mut state) = load_title.lock() {
+            if finished {
+                state.load_finished();
+            } else {
+                state.load_started();
+            }
+        }
+        emit_title(&load_app, &load_navigation, &load_title, payload.url());
+    })
+    // @spec CLIENT-087 CLIENT-088
+    .on_document_title_changed(move |view, raw| {
+        if view.label() != WINDOW_LABEL {
             return;
         }
-        let Ok(state) = breadcrumb_navigation.lock() else {
-            return;
-        };
-        let Some(policy) = state.as_ref() else {
-            return;
-        };
-        let segments = breadcrumb_segments(policy, payload.url());
-        let _ = breadcrumb_app.emit_to(FRAME_LABEL, "embedded-breadcrumbs", segments);
+        if let Ok(mut state) = title.lock() {
+            state.changed(raw);
+        }
+        if let Ok(url) = view.url() {
+            emit_title(&title_app, &title_navigation, &title, &url);
+        }
     })
     .on_new_window(move |url, _| {
         open_external(&new_window_app, &url);
@@ -268,6 +308,28 @@ fn build_frame(
         .show()
         .and_then(|_| frame.set_focus())
         .map_err(|error| format!("Could not show the Digital Fortress frame: {error}"))
+}
+
+#[cfg(not(target_os = "android"))]
+fn current_title(
+    navigation: &Mutex<Option<NavigationPolicy>>,
+    title: &Mutex<TitleState>,
+    url: &Url,
+) -> Option<String> {
+    let policy = navigation.lock().ok()?.clone()?;
+    let raw = title.lock().ok()?.current().map(str::to_owned);
+    frame_title(&policy, url, raw.as_deref())
+}
+
+#[cfg(not(target_os = "android"))]
+fn emit_title(
+    app: &AppHandle,
+    navigation: &Mutex<Option<NavigationPolicy>>,
+    title: &Mutex<TitleState>,
+    url: &Url,
+) {
+    let shown = current_title(navigation, title, url);
+    let _ = app.emit_to(FRAME_LABEL, "embedded-title", shown);
 }
 
 #[cfg(not(target_os = "android"))]
@@ -382,40 +444,69 @@ mod frame_tests {
 
     // @spec CLIENT-087 CLIENT-088
     #[test]
-    fn breadcrumbs_hide_provider_details_and_collapse_long_site_paths() {
+    fn page_title_is_shown_only_for_the_site_and_hides_provider_details() {
         let policy = NavigationPolicy::new(
             "https://media.example.com",
             "https://login.example.com/oidc",
         )
         .unwrap();
-        let provider = Url::parse("https://login.example.com/oidc/authorize?code=secret").unwrap();
-        assert_eq!(breadcrumb_segments(&policy, &provider), ["Sign in"]);
-
-        let long_path =
-            Url::parse("https://media.example.com/alpha/beta/gamma/delta/epsilon").unwrap();
+        let page = Url::parse("https://media.example.com/library?token=secret").unwrap();
         assert_eq!(
-            breadcrumb_segments(&policy, &long_path),
-            ["alpha", "beta", "…", "epsilon"]
+            frame_title(&policy, &page, Some("Library")).as_deref(),
+            Some("Library")
         );
-        let private_query =
-            Url::parse("https://media.example.com/path?token=secret#fragment").unwrap();
-        assert_eq!(breadcrumb_segments(&policy, &private_query), ["path"]);
-
-        let other_origin = Url::parse("https://other.example.com/private").unwrap();
-        assert!(breadcrumb_segments(&policy, &other_origin).is_empty());
+        assert_eq!(frame_title(&policy, &page, None), None);
+        let provider = Url::parse("https://login.example.com/oidc/authorize?code=secret").unwrap();
+        assert_eq!(
+            frame_title(&policy, &provider, Some("Acme login")).as_deref(),
+            Some("Sign in")
+        );
+        assert_eq!(
+            frame_title(&policy, &provider, None).as_deref(),
+            Some("Sign in")
+        );
+        let other = Url::parse("https://other.example.com/private").unwrap();
+        assert_eq!(frame_title(&policy, &other, Some("Private")), None);
     }
 
     // @spec CLIENT-088
     #[test]
-    fn breadcrumbs_shorten_very_long_path_segments() {
+    fn page_title_is_normalized_shortened_and_ignores_url_placeholders() {
         let policy =
             NavigationPolicy::new("https://media.example.com", "https://login.example.com")
                 .unwrap();
-        let url = Url::parse(&format!("https://media.example.com/{}", "a".repeat(45))).unwrap();
+        let page = Url::parse("https://media.example.com/movies").unwrap();
+        let title = |raw: &str| frame_title(&policy, &page, Some(raw));
         assert_eq!(
-            breadcrumb_segments(&policy, &url),
-            [format!("{}…", "a".repeat(39))]
+            title("  Movies\n\t\u{7}–  Media ").as_deref(),
+            Some("Movies – Media")
         );
+        assert_eq!(title(" \n\t "), None);
+        assert_eq!(title("https://media.example.com/movies"), None);
+        assert_eq!(title("media.example.com/movies"), None);
+        assert_eq!(
+            title(&"a".repeat(80)).as_deref(),
+            Some("a".repeat(80).as_str())
+        );
+        assert_eq!(title(&"é".repeat(81)), Some(format!("{}…", "é".repeat(79))));
+    }
+
+    // @spec CLIENT-087
+    #[test]
+    fn previous_title_is_cleared_when_a_load_ends_without_a_new_title() {
+        let mut title = TitleState::default();
+        title.changed("First".to_owned());
+        title.load_started();
+        assert_eq!(title.current(), Some("First"));
+        title.load_finished();
+        assert_eq!(title.current(), None);
+
+        title.load_started();
+        title.changed("Second".to_owned());
+        title.load_finished();
+        assert_eq!(title.current(), Some("Second"));
+        title.changed("Third".to_owned());
+        assert_eq!(title.current(), Some("Third"));
     }
 
     // @spec CLIENT-063 CLIENT-065
@@ -452,7 +543,7 @@ mod frame_tests {
 #[serde(rename_all = "camelCase")]
 pub struct FrameInfo {
     site_name: String,
-    breadcrumbs: Vec<String>,
+    page_title: Option<String>,
     #[serde(flatten)]
     load: LoadState,
 }
@@ -472,7 +563,7 @@ pub async fn embedded_frame_info(
         .map_err(|_| "The embedded site name is unavailable.")?
         .clone()
         .ok_or("No embedded site is open.")?;
-    let breadcrumbs = current_breadcrumbs(&app, &embedded);
+    let page_title = current_page_title(&app, &embedded);
     #[cfg(not(target_os = "android"))]
     let load = *embedded
         .load
@@ -482,29 +573,22 @@ pub async fn embedded_frame_info(
     let load = LoadState::default();
     Ok(FrameInfo {
         site_name,
-        breadcrumbs,
+        page_title,
         load,
     })
 }
 
-fn current_breadcrumbs(app: &AppHandle, embedded: &EmbeddedViewState) -> Vec<String> {
+fn current_page_title(app: &AppHandle, embedded: &EmbeddedViewState) -> Option<String> {
     #[cfg(not(target_os = "android"))]
     {
-        let policy = embedded
-            .navigation
-            .lock()
-            .ok()
-            .and_then(|state| state.clone());
-        let current_url = app
-            .get_webview(WINDOW_LABEL)
-            .and_then(|site| site.url().ok());
-        if let (Some(policy), Some(url)) = (policy, current_url) {
-            return breadcrumb_segments(&policy, &url);
-        }
+        let url = app.get_webview(WINDOW_LABEL)?.url().ok()?;
+        current_title(&embedded.navigation, &embedded.title, &url)
     }
     #[cfg(target_os = "android")]
-    let _ = (app, embedded);
-    Vec::new()
+    {
+        let _ = (app, embedded);
+        None
+    }
 }
 
 /// @spec CLIENT-063 CLIENT-066
@@ -738,6 +822,10 @@ pub async fn open_site_in_app(
             .load
             .lock()
             .map_err(|_| "The embedded load state is unavailable.")? = LoadState::opening();
+        *embedded
+            .title
+            .lock()
+            .map_err(|_| "The embedded page title is unavailable.")? = TitleState::default();
     }
 
     #[cfg(not(target_os = "android"))]
@@ -746,6 +834,7 @@ pub async fn open_site_in_app(
         &site,
         embedded.navigation.clone(),
         embedded.load.clone(),
+        embedded.title.clone(),
     );
     #[cfg(target_os = "android")]
     let result = tauri_plugin_embedded_cookie_clear::open_site(

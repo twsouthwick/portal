@@ -214,12 +214,14 @@ the shared webview theme, and the Android frame mirrors it in `EmbeddedFrame.kt`
 
 ### Embedded site navigation
 
-Open in app uses a separate browser session and an app-owned frame with the
-site name, Back, and Return to Digital Fortress. Back follows the embedded webview's
-history and returns to the launching site details when no history remains;
-Android's Back button and gesture follow the same path. Return to Digital Fortress
-always closes the site view. Returning preserves embedded cookies; Digital Fortress
-sign-out closes the view and clears them. The system-browser Open site
+Open in app uses a separate browser session and an app-owned header row:
+"← Site name · Page title". The page title is the site page's document title,
+"Sign in" on the identity provider, and hidden elsewhere; it truncates before
+the site name. A thin progress bar under the header tracks later page loads.
+Back follows the embedded webview's history and returns to the launching site
+details when no history remains; Android's Back button and gesture follow the
+same path. Returning preserves embedded cookies; Digital Fortress sign-out
+closes the view and clears them. The system-browser Open site
 action is unchanged.
 
 On Linux and Windows, `embedded-frame.html` is trusted local chrome and the

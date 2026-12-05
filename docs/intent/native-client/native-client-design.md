@@ -852,17 +852,24 @@ SSO works only when the site is configured to trust the same provider.
 
 **[owner-approved behavior 2026-12-04; implementation pending]** Embedded
 browsing has a persistent, app-owned frame showing the manifest site's name,
-a simple Back action, and non-clickable path breadcrumbs. The frame is outside
+a simple Back action, and the current page's title. The frame is outside
 the remote document, so site navigation cannot remove it or impersonate its
 controls. Its controls remain visible without overlapping site content and
 respect mobile safe areas and the client's system light/dark theme.
 
-**[owner-approved 2026-12-04; issue #147]** The frame header is a single
-compact row: an icon-only ← Back button (accessible name “Back”, 44px touch
-target), the manifest site name, a subtle “·” divider, and the current page as
-breadcrumbs joined with “›”. If width is constrained, the site name truncates
-before the current breadcrumb path is hidden. At the site root, the page shows
-“/”. Errors appear below that row.
+**[owner-approved 2026-12-04; issues #147, #164]** The frame header is a
+single compact row: an icon-only ← Back button (accessible name “Back”, 44px
+touch target, no fill or border at rest), the manifest site name, a subtle “·”
+divider, and the current page's title. The title comes from the remote
+main-frame document and is shown only while that document is on the site's
+origin; on the identity-provider origin the header shows the generic
+“Sign in” instead. When there is no usable title, the header shows only the
+site name, without the divider. A previous page's title does not outlive the
+next main-frame load. The remote site controls its title, so the frame treats
+it as untrusted display text: plain text only, whitespace collapsed, and at
+most 80 characters. The manifest site name always comes first and stays
+visible; when width is constrained the page title truncates first. Errors
+appear below that row.
 
 **[owner-approved 2026-12-04; issue #147]** Loading is indicated in trusted
 app chrome. When an embedded site opens, a centered indeterminate spinner
@@ -880,14 +887,16 @@ behavior rather than exiting the activity or navigating the hidden Digital
 Fortress webview. Returning retains the embedded cookie session for later
 visits; Digital Fortress sign-out still clears it under CLIENT-053.
 
-Breadcrumbs show path segments only for the authorized site's origin. A
-redirect to the configured identity provider is represented by the generic
-label “Sign in”; its host and path are not shown. Breadcrumbs do not expose
-origins, credentials, query strings, or fragments and do not navigate when
-activated. Empty path segments are omitted. Paths longer than four segments
-show the first two segments, an ellipsis, and the final segment; an individual
-segment longer than 40 characters is shortened with an ellipsis. The current
-committed main-frame location updates the breadcrumbs after redirects.
+The page title is shown only for the authorized site's origin. A redirect to
+the configured identity provider is represented by the generic label
+“Sign in”; the provider's host, path, and title are not shown. Other origins
+show no page title. The title is non-interactive plain text: each run of
+whitespace or control characters becomes one space, and a title longer than
+80 characters is shortened to 79 characters plus an ellipsis. An empty title,
+or a platform placeholder that repeats the page URL, counts as no title.
+Script-driven title changes on the same document update the header; when a
+main-frame load ends without the new document supplying a title, the previous
+title is cleared.
 
 Navigation controls are implemented in trusted app/native chrome, not
 injected into a remote page. Remote content retains no Tauri IPC capability,
