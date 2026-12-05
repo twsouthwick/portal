@@ -12,3 +12,4 @@ import './blazor-reconnect';
 export * from './applaunch';
 export * from './browserdetect';
 export * from './storage';
+export * from './preference-migration';

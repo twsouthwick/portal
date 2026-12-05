@@ -5,8 +5,20 @@
 /* @spec UX-016 */
 .catalog-toolbar {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
     justify-content: flex-end;
     margin-top: 0.75rem;
+}
+
+.preference-status span {
+    display: block;
+}
+
+.preference-migration-note {
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
 }
 
 .offline-filter {
