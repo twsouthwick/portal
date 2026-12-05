@@ -129,6 +129,15 @@ Invalid data, unavailable storage/locking, and cleanup failures are visible.
 The unscoped old key cannot identify its previous owner. Browser click history
 and the browsing-layout preference are unchanged.
 
+Browser personal sites use the same scoped `BrowserAccountProfile` and its
+ETag: **Manage my sites** creates with `CreateSiteAsync` (server-issued UUID),
+edits with a merge patch that removes cleared optional fields, and removes with
+a `null` patch after confirmation. `SiteProvider` composes the profile's
+`PersonalSiteInfo` entries with the filtered managed snapshot only for
+presentation; they never enter `IDigitalFortressProvider`. Views key and
+de-duplicate by source and ID (`SourceKey()`), and personal sites skip click
+tracking. Identity changes clear sites, the open form, and late results.
+
 The native client reads the same profile through its Rust session and sends
 conditional bearer-authenticated updates without exposing tokens to the WebView.
 Startup and manual **Refresh** load the preference; a disconnected cached value

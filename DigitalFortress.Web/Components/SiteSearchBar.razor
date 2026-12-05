@@ -2,7 +2,7 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @implements IDisposable
 @inject AuthenticationStateProvider Authentication
-@inject BrowserOfflinePreference Preference
+@inject BrowserAccountProfile Preference
 
 <div class="site-search">
     <FluentTextInput @bind-Value="searchQuery"
@@ -27,6 +27,8 @@
         {
             <FluentButton OnClick="@RetrySave" Disabled="@Preference.IsBusy">Retry save</FluentButton>
         }
+        @* @spec UX-029 *@
+        <FluentButton OnClick="@(() => managing = !managing)" aria-expanded="@(managing ? "true" : "false")">Manage my sites</FluentButton>
     </div>
     <div class="preference-status" role="status" aria-live="polite">
         @if (Preference.IsBusy)
@@ -48,6 +50,10 @@
         has never set or reset it. That old browser value is not account-scoped and may
         have been left by another user. Your account preference always wins.
     </details>
+    @if (managing)
+    {
+        <PersonalSitesManager />
+    }
 </div>
 
 @* @spec UX-022 *@
@@ -58,17 +64,20 @@
 @code {
     public const string CatalogSitesName = "CatalogSites";
     private string searchQuery = string.Empty;
-    private int identityRevision;
-    private bool disposed;
+    private bool managing;
 
-    protected override void OnInitialized() => Authentication.AuthenticationStateChanged += OnAuthenticationChanged;
+    // @spec UX-024 UX-028 UX-033
+    protected override void OnInitialized()
+    {
+        Preference.Changed += OnPreferenceChanged;
+        Preference.Attach(Authentication);
+    }
 
-    // @spec UX-024 UX-028
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
-            await RefreshPreference();
+            await Preference.EnsureLoadedAsync();
         }
     }
 
@@ -81,41 +90,11 @@
 
     private Task RetrySave() => OnHideOfflineChanged(Preference.Value);
 
-    private async Task RefreshPreference()
-    {
-        var current = ++identityRevision;
-        Preference.Clear();
-        StateHasChanged();
-        var state = await Authentication.GetAuthenticationStateAsync();
-        if (disposed || current != identityRevision) return;
-        var refresh = Preference.RefreshAsync(state.User);
-        StateHasChanged();
-        await refresh;
-        if (!disposed) StateHasChanged();
-    }
+    private Task RefreshPreference() => Preference.ReloadAsync();
 
-    private void OnAuthenticationChanged(Task<AuthenticationState> state)
-    {
-        var current = Interlocked.Increment(ref identityRevision);
-        _ = InvokeAsync(async () =>
-        {
-            if (disposed || current != identityRevision) return;
-            Preference.Clear();
-            StateHasChanged();
-            var authenticated = await state;
-            if (disposed || current != identityRevision) return;
-            await Preference.RefreshAsync(authenticated.User);
-            if (!disposed) StateHasChanged();
-        });
-    }
+    private void OnPreferenceChanged() => _ = InvokeAsync(StateHasChanged);
 
-    public void Dispose()
-    {
-        disposed = true;
-        identityRevision++;
-        Preference.Clear();
-        Authentication.AuthenticationStateChanged -= OnAuthenticationChanged;
-    }
+    public void Dispose() => Preference.Changed -= OnPreferenceChanged;
 
     [Parameter]
     public IEnumerable<SiteInfo> Sites { get; set; } = [];

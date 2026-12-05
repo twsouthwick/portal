@@ -67,3 +67,14 @@
     color: var(--neutral-foreground-rest);
     font-weight: 600;
 }
+
+/* @spec UX-032 */
+.personal-label {
+    align-self: flex-start;
+    padding: 0.1rem 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--accent-foreground-rest);
+    border: 1px solid var(--accent-stroke-control-rest, var(--accent-fill-rest));
+    border-radius: 999px;
+}

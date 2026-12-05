@@ -4,7 +4,7 @@
 
 @implements IDisposable
 
-@* @spec UX-020 *@
+@* @spec UX-020 UX-027 *@
 @if (_unavailable)
 {
     <div class="site-provider-status" role="alert" data-catalog-state="unavailable">
@@ -18,6 +18,14 @@
             </FluentStack>
         </FluentCard>
     </div>
+    @if (_filtered is { } && ChildContent is { } && _browserInfo is { })
+    {
+        <CascadingValue TValue="BrowserInfo" Value="_browserInfo">
+            <CascadingValue TValue="DigitalFortressDetails" Value="_filtered">
+                @ChildContent(_filtered)
+            </CascadingValue>
+        </CascadingValue>
+    }
 }
 else if (_filtered is { } && ChildContent is { } && _browserInfo is { })
 {
@@ -37,7 +45,9 @@ else
 }
 
 @code {
+    private DigitalFortressDetails? _managed;
     private DigitalFortressDetails? _filtered;
+    private string? _lastName;
     private BrowserInfo? _browserInfo;
     private bool _unavailable;
     private IDisposable? _subscription;
@@ -59,12 +69,17 @@ else
     [Inject]
     public ILogger<SiteProvider> Logger { get; set; } = null!;
 
-    // @spec UX-018
+    [Inject]
+    public BrowserAccountProfile Profile { get; set; } = null!;
+
+    // @spec UX-018 UX-027 UX-033
     protected override void OnInitialized()
     {
         _subscription = ChangeToken.OnChange(
             DigitalFortressProvider.GetChangeToken,
             () => _ = InvokeAsync(RefreshAsync));
+        Profile.Changed += OnProfileChanged;
+        Profile.Attach(AuthStateProvider);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -85,7 +100,26 @@ else
 
             _browserInfo = browserInfo;
             await RefreshAsync();
+            await Profile.EnsureLoadedAsync();
         }
+    }
+
+    private void OnProfileChanged() => _ = InvokeAsync(() =>
+    {
+        if (_disposed) return;
+        Compose();
+        StateHasChanged();
+    });
+
+    // @spec UX-020 UX-027 UX-032
+    private void Compose()
+    {
+        IReadOnlyCollection<SiteInfo> personal = Profile.IsLoaded ? Profile.PersonalSites : [];
+        _filtered = _managed is { } managed
+            ? managed with { Sites = [.. managed.Sites, .. personal] }
+            : Profile.IsLoaded && _browserInfo is not null
+                ? new DigitalFortressDetails(_lastName ?? "Digital Fortress") { Sites = personal }
+                : null;
     }
 
     // @spec UX-018 UX-019 UX-020
@@ -114,8 +148,10 @@ else
             return;
         }
 
-        _filtered = filtered;
+        _managed = filtered;
+        _lastName = filtered?.Name ?? _lastName;
         _unavailable = filtered is null;
+        Compose();
         StateHasChanged();
     }
 
@@ -123,6 +159,7 @@ else
     {
         _disposed = true;
         _subscription?.Dispose();
+        Profile.Changed -= OnProfileChanged;
     }
 
     private IEnumerable<SiteInfo> Filter(IEnumerable<SiteInfo> other, ClaimsPrincipal user, BrowserInfo browserInfo)

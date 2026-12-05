@@ -32,10 +32,10 @@ public sealed class UserProfileEndpointTests
         using var factory = new ProfileFactory();
         using var client = factory.CreateClient();
         using var scope = factory.Services.CreateScope();
-        var browser = new BrowserOfflinePreference(
+        var browser = new BrowserAccountProfile(
             scope.ServiceProvider.GetRequiredService<UserProfileService>(),
             new BrowserOfflinePreferenceTests.MigrationStorage(),
-            NullLogger<BrowserOfflinePreference>.Instance);
+            NullLogger<BrowserAccountProfile>.Instance);
         var nativeInitial = await Send(client, HttpMethod.Get);
         await browser.RefreshAsync(Principal("alice"));
         await browser.SaveAsync(true);

@@ -1,9 +1,17 @@
-﻿@page "/"
+@page "/"
 
-@if (SiteDetails is { Sites: { } sites } && sites.Any())
+@* @spec UX-029 *@
+@if (SiteDetails is { Sites: { } sites })
 {
-    <SiteSearchBar Sites="@SiteDetails.Sites">
-        <SiteBrowsingView Sites="@context" Mode="@ViewMode" />
+    <SiteSearchBar Sites="@sites">
+        @if (sites.Any())
+        {
+            <SiteBrowsingView Sites="@context" Mode="@ViewMode" />
+        }
+        else
+        {
+            <EmptySubsiteNotification />
+        }
     </SiteSearchBar>
 }
 else

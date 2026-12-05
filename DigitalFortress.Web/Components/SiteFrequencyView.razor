@@ -24,18 +24,19 @@
 
     private async Task BuildFrequencySortedSitesAsync()
     {
-        // Get all click counts
         var clickCounts = await ClickTracker.GetAllClickCountsAsync();
+        // @spec UX-032 personal sites never read managed click counts
+        int Count(SiteInfo site) => site is PersonalSiteInfo ? 0 : clickCounts.GetValueOrDefault(site.Id, 0);
 
         // Split sites into those with clicks and those without
         sitesWithClicks = Sites
-            .Where(s => clickCounts.GetValueOrDefault(s.Id, 0) > 0)
-            .OrderByDescending(s => clickCounts.GetValueOrDefault(s.Id, 0))
+            .Where(s => Count(s) > 0)
+            .OrderByDescending(Count)
             .ThenBy(s => s.Name)
             .ToList();
 
         sitesWithoutClicks = Sites
-            .Where(s => clickCounts.GetValueOrDefault(s.Id, 0) == 0)
+            .Where(s => Count(s) == 0)
             .OrderBy(s => s.Name)
             .ToList();
     }

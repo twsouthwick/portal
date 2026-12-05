@@ -1,0 +1,155 @@
+@using DigitalFortress.Web.Services
+@implements IDisposable
+@inject BrowserAccountProfile Profile
+
+@* @spec UX-029 UX-030 UX-031 UX-033 *@
+<section class="personal-sites" aria-label="My sites">
+    <h2 class="personal-sites-title">My sites</h2>
+    @if (!Profile.IsLoaded)
+    {
+        <p role="status">
+            @(Profile.IsBusy ? "Loading personal sites…" : "Personal sites are unavailable. Refresh to retry.")
+        </p>
+    }
+    else
+    {
+        @if (Profile.PersonalSites.Count == 0)
+        {
+            <p>You have no personal sites.</p>
+        }
+        else
+        {
+            <ul class="personal-sites-list">
+                @foreach (var site in Profile.PersonalSites)
+                {
+                    <li @key="site.Id">
+                        <span class="personal-site-name">@site.Name</span>
+                        <span class="personal-site-url">@site.Url</span>
+                        @if (confirmingRemove == site.Id)
+                        {
+                            <span>Remove @site.Name?</span>
+                            <FluentButton Appearance="ButtonAppearance.Primary" Disabled="@Profile.IsBusy"
+                                          OnClick="@(() => RemoveAsync(site.Id))">Confirm remove</FluentButton>
+                            <FluentButton OnClick="@CancelRemove">Keep site</FluentButton>
+                        }
+                        else
+                        {
+                            <FluentButton Disabled="@(Profile.IsBusy || draft is not null)"
+                                          OnClick="@(() => Edit(site))">Edit</FluentButton>
+                            <FluentButton Disabled="@(Profile.IsBusy || draft is not null)"
+                                          OnClick="@(() => confirmingRemove = site.Id)">Remove</FluentButton>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    }
+    @if (draft is not null)
+    {
+        <div class="personal-site-form">
+            <h3>@(editingId is null ? "Add site" : "Edit site")</h3>
+            @Field("personal-site-name", "Name", nameof(PersonalSiteDraft.Name), draft.Name, value => draft.Name = value, true)
+            @Field("personal-site-url", "URL", nameof(PersonalSiteDraft.Url), draft.Url, value => draft.Url = value, true)
+            @Field("personal-site-description", "Description", nameof(PersonalSiteDraft.Description), draft.Description, value => draft.Description = value)
+            @Field("personal-site-icon", "Icon (Bootstrap Icons class, for example bi bi-journal)", nameof(PersonalSiteDraft.Icon), draft.Icon, value => draft.Icon = value)
+            @Field("personal-site-categories", "Categories (comma-separated)", nameof(PersonalSiteDraft.Categories), draft.Categories, value => draft.Categories = value)
+            <div class="personal-site-actions">
+                <FluentButton Appearance="ButtonAppearance.Primary" Disabled="@(Profile.IsBusy || !Profile.IsLoaded)" OnClick="@SaveAsync">Save site</FluentButton>
+                <FluentButton OnClick="@Close">Cancel</FluentButton>
+            </div>
+        </div>
+    }
+    else if (Profile.IsLoaded)
+    {
+        <FluentButton Disabled="@Profile.IsBusy" OnClick="@Add">Add site</FluentButton>
+    }
+    @if (Profile.SiteError is not null)
+    {
+        <p class="personal-sites-error" role="alert">@Profile.SiteError</p>
+    }
+</section>
+
+@code {
+    private PersonalSiteDraft? draft;
+    private string? editingId;
+    private string? confirmingRemove;
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private int account;
+
+    protected override void OnInitialized()
+    {
+        account = Profile.AccountRevision;
+        Profile.Changed += OnProfileChanged;
+    }
+
+    private RenderFragment Field(string id, string label, string key, string value, Action<string> set, bool required = false) => __builder =>
+    {
+        var error = errors.GetValueOrDefault(key);
+        <div class="personal-site-field">
+            <label for="@id">@label</label>
+            <input id="@id" type="text" value="@value" required="@required"
+                   aria-invalid="@(error is null ? "false" : "true")"
+                   aria-describedby="@(error is null ? null : id + "-error")"
+                   @onchange="@(args => set(args.Value?.ToString() ?? string.Empty))" />
+            @if (error is not null)
+            {
+                <span id="@(id + "-error")" class="personal-site-field-error">@error</span>
+            }
+        </div>
+    };
+
+    private void Add()
+    {
+        draft = new PersonalSiteDraft();
+        editingId = null;
+        confirmingRemove = null;
+        errors = new Dictionary<string, string>();
+    }
+
+    private void Edit(PersonalSiteInfo site)
+    {
+        draft = PersonalSiteDraft.FromSite(site);
+        editingId = site.Id;
+        confirmingRemove = null;
+        errors = new Dictionary<string, string>();
+    }
+
+    private void Close()
+    {
+        draft = null;
+        editingId = null;
+        errors = new Dictionary<string, string>();
+    }
+
+    private void CancelRemove() => confirmingRemove = null;
+
+    private async Task SaveAsync()
+    {
+        if (draft is not { } current) return;
+        errors = current.Validate();
+        if (errors.Count > 0) return;
+        var operationAccount = account;
+        var saved = editingId is { } id
+            ? await Profile.UpdateSiteAsync(id, current)
+            : await Profile.CreateSiteAsync(current);
+        if (saved && operationAccount == account && ReferenceEquals(draft, current)) Close();
+    }
+
+    private async Task RemoveAsync(string id)
+    {
+        if (await Profile.DeleteSiteAsync(id)) confirmingRemove = null;
+    }
+
+    private void OnProfileChanged() => _ = InvokeAsync(() =>
+    {
+        if (account != Profile.AccountRevision)
+        {
+            account = Profile.AccountRevision;
+            Close();
+            confirmingRemove = null;
+        }
+        StateHasChanged();
+    });
+
+    public void Dispose() => Profile.Changed -= OnProfileChanged;
+}

@@ -3,7 +3,7 @@
 @inject IDialogService DialogService
 @inject ISiteClickTracker ClickTracker
 
-@* @spec UX-009 UX-011 UX-015 *@
+@* @spec UX-009 UX-011 UX-015 UX-032 *@
 <div class="subsite-card-wrapper @(!Site.IsAvailable ? "offline" : null)" data-available="@Site.IsAvailable.ToString().ToLowerInvariant()">
     <FluentCard Class="subsite-card" Height="100%" Style="@CardStyle" @onclick="HandleCardClick">
         <FluentStack Orientation="Orientation.Vertical" Width="100%" VerticalGap="12" Style="flex: 1;">
@@ -18,6 +18,10 @@
 
             <FluentStack Orientation="Orientation.Vertical" VerticalGap="8" Style="flex: 1;">
                 <FluentText As="TextTag.H3" Size="TextSize.Size400" Weight="TextWeight.Semibold">@Site.Name</FluentText>
+                @if (Site is PersonalSiteInfo)
+                {
+                    <span class="personal-label">Personal</span>
+                }
                 @if (!Site.IsAvailable)
                 {
                     <span class="offline-label">Offline</span>
@@ -68,8 +72,10 @@
             return;
         }
 
-        // Track the click
-        await ClickTracker.RecordClickAsync(Site.Id);
+        if (Site is not PersonalSiteInfo)
+        {
+            await ClickTracker.RecordClickAsync(Site.Id);
+        }
 
         // Try to launch each app in order
         foreach (var app in Site.Apps)

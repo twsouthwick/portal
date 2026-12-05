@@ -211,6 +211,69 @@ Personal and managed sites whose category labels match exactly, including
 case, share a group; case variants remain distinct to preserve current
 behavior.
 
+### Browser personal sites (approved under owner delegation; issue #96)
+
+One circuit-scoped `BrowserAccountProfile` holds the circuit's account-profile
+snapshot, ETag, Hide offline apps preference, personal sites, and their
+pending or failed operations. Sharing one snapshot keeps preference and
+personal-site writes from invalidating each other's ETags. `SiteProvider`
+starts the initial load, attaches the authentication-change handler, and
+recomposes the presentation whenever either the profile or the managed catalog
+changes. The search toolbar exposes the profile's refresh and preference
+controls; it neither owns nor clears the shared state.
+
+Personal sites stay out of `IDigitalFortressProvider` and its global snapshot.
+`SiteProvider` maps each profile entry to a web-only `PersonalSiteInfo` that
+keeps the server-issued UUID, name, URL, optional description, icon
+(`bi bi-globe` when absent), and categories. It has no roles, usage content,
+app protocols, private or internal flags, and no availability probe, so it is
+treated as available. Presentation, keys, and de-duplication use a
+source-qualified key (`managed:` or `personal:` plus the ID), so a managed ID
+that matches a personal UUID remains a separate site, and two entries with the
+same URL remain separate. Personal sites never record or read Most Used click
+counts, which are keyed by managed ID only. Composition appends personal
+sites after authorized managed sites. Category grouping is unchanged: exact,
+case-sensitive labels, alphabetical web order, and `Other` for sites without
+categories. A visible Personal label distinguishes personal cards.
+
+The home route always renders the search toolbar, even when no site is
+available. The toolbar has a Manage my sites control that opens an inline
+personal-sites panel; the empty-catalog notification appears below the
+toolbar. The panel lists the account's personal sites with Edit and Remove
+actions and has an Add site action. Its form has labelled Name, URL,
+Description, Icon, and Categories (comma-separated) fields. Before sending,
+the form checks the profile's shared rules locally. Name and an absolute
+`http`/`https` URL without user information are required. It shows the
+specific field message next to the field and never fetches the URL. The
+server-side shared validation remains authoritative. Add uses the
+server-issued ID returned by the conditional create operation. Edit sends a
+merge patch for that ID, with `null` removing cleared optional fields. Remove
+requires an inline confirmation and then patches the site to `null`. Every
+write uses the current snapshot ETag.
+
+The form stays open with the user's input until the server confirms the write.
+Validation, authentication or authorization, missing-site, size, storage, and
+stale-ETag failures each show a specific message. On a stale write, the model
+refetches the snapshot without applying the draft, and the user must submit
+again explicitly. A storage failure clears the snapshot, so the panel shows
+customization as unavailable until Refresh. A failed write is never shown as
+saved. A successful write replaces the snapshot and recomposes the catalog.
+The new state is visible after a reload in another browser, because every
+load reads the server profile.
+
+Profile and catalog failures are independent. When the profile cannot be
+loaded, managed sites continue to render and the toolbar reports that
+customization is unavailable. When the managed catalog is unavailable,
+`SiteProvider` shows the catalog-unavailable alert and removes managed sites
+and their launch actions. If the profile is loaded, it still renders the page
+with personal sites only, under the last known instance name or `Digital
+Fortress`, so the user can view and manage them. A catalog recovery
+notification recomposes managed sites with the current personal entries.
+Authentication changes and circuit disposal clear the shared state. Late
+results from an old identity are discarded, and an open form or draft closes
+when the account changes. Automatic updates for already-open sessions remain
+separate work (#131). The native client is separate work (#95).
+
 ## Live Catalog Presentation (owner-approved design, 2026-11-30)
 
 The owner selected live web updates backed by the server's Kubernetes snapshot
@@ -225,9 +288,11 @@ remains initialization work, not a side effect of every catalog update.
 Existing category/search selection is retained while valid and otherwise
 returns to a valid parent using existing navigation behavior. Initial loading
 and synchronization failures have explicit visible states. An unavailable
-catalog clears previously displayed site data and launch actions rather than
+catalog clears previously displayed managed site data and launch actions rather than
 leaving stale sites interactive; a recovery notification restores the filtered
-catalog. The owner approved this design, and it is implemented.
+catalog. The owner approved this design, and it is implemented. Personal sites
+from a loaded account profile remain usable during catalog unavailability
+(issue #96).
 
 An open usage dialog is also closed on any catalog change. The dialog is
 rendered outside the `SiteProvider` subtree, so it cannot safely inherit the

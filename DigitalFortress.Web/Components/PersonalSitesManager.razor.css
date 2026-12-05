@@ -1,0 +1,73 @@
+/* @spec UX-029 */
+.personal-sites {
+    margin-top: 0.75rem;
+    padding: 1rem;
+    background: var(--neutral-layer-2);
+    border: 1px solid var(--neutral-stroke-rest);
+    border-radius: 0.5rem;
+}
+
+.personal-sites-title {
+    margin: 0 0 0.5rem;
+    font-size: 1.125rem;
+}
+
+.personal-sites-list {
+    list-style: none;
+    margin: 0 0 0.75rem;
+    padding: 0;
+}
+
+.personal-sites-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0;
+    border-bottom: 1px solid var(--neutral-stroke-divider-rest, var(--neutral-stroke-rest));
+}
+
+.personal-site-name {
+    font-weight: 600;
+}
+
+.personal-site-url {
+    flex: 1;
+    overflow-wrap: anywhere;
+    color: var(--neutral-foreground-hint, var(--neutral-foreground-rest));
+}
+
+.personal-site-form h3 {
+    margin: 0.75rem 0 0.5rem;
+    font-size: 1rem;
+}
+
+.personal-site-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin-bottom: 0.5rem;
+}
+
+.personal-site-field input {
+    padding: 0.4rem 0.5rem;
+    color: var(--neutral-foreground-rest);
+    background: var(--neutral-layer-1);
+    border: 1px solid var(--neutral-stroke-rest);
+    border-radius: 0.25rem;
+}
+
+.personal-site-field input:focus-visible {
+    outline: 2px solid var(--accent-fill-rest);
+    outline-offset: 1px;
+}
+
+.personal-site-field-error,
+.personal-sites-error {
+    color: var(--error, #c50f1f);
+}
+
+.personal-site-actions {
+    display: flex;
+    gap: 0.5rem;
+}

@@ -222,8 +222,8 @@ public sealed class BrowserOfflinePreferenceTests
     internal static JsonElement Patch(bool value) => JsonSerializer.SerializeToElement(new { settings = new { hideOfflineApps = value } });
     internal static UserProfileService Service(MemoryProfiles store, string instance = "instance-a") =>
         new(store, new UserProfileStoreOptions { InstanceId = instance });
-    internal static BrowserOfflinePreference Model(MemoryProfiles store, MigrationStorage storage, string instance = "instance-a") =>
-        new(Service(store, instance), storage, NullLogger<BrowserOfflinePreference>.Instance);
+    internal static BrowserAccountProfile Model(MemoryProfiles store, MigrationStorage storage, string instance = "instance-a") =>
+        new(Service(store, instance), storage, NullLogger<BrowserAccountProfile>.Instance);
 
     internal sealed class MigrationStorage : IPreferenceMigrationStorage
     {

@@ -111,6 +111,16 @@ account has never set or reset the preference. Those old values are not
 account-scoped and may have been left by another user. Migration failures retain
 the old value and are shown for retry; pending migrations are not reused after
 an account or instance switch.
+
+In the browser, **Manage my sites** lists your personal sites and lets you add,
+edit, or remove them (removal asks for confirmation). Each site needs a name
+and an absolute `http` or `https` URL; description, Bootstrap Icons class, and
+comma-separated categories are optional. Personal sites are saved to your
+account on this instance, appear with a **Personal** label alongside the
+managed catalog, and stay usable when the managed catalog is unavailable. They
+are never probed for availability and do not affect Most Used ordering. A site
+is shown as saved only after the server confirms it; a failed or conflicting
+save keeps your input for an explicit retry.
 Sites without a selector are considered online.
 Pod reads require `list` permission, supplied by the chart.
 This replaces `workloadRef`; migrate existing resources and update CRD/RBAC
