@@ -152,7 +152,7 @@ test('Helm renders cross-namespace reads and chart runtime settings', () => {
   assert.doesNotMatch(render('first', ['--set', 'forwardedHeaders.enabled=false']), /ASPNETCORE_FORWARDEDHEADERS_ENABLED/);
 });
 
-// @spec K8S-012 K8S-013 K8S-014 K8S-015 K8S-016 K8S-017 K8S-018 K8S-019 K8S-021 K8S-024 K8S-025 K8S-026 K8S-027
+// @spec K8S-012 K8S-013 K8S-014 K8S-015 K8S-016 K8S-017 K8S-018 K8S-019 K8S-021 K8S-024 K8S-025 K8S-026 K8S-027 K8S-032
 test('Helm exposes operator configuration without changing default workloads', async () => {
   const { writeFile, mkdtemp } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
@@ -174,10 +174,16 @@ test('Helm exposes operator configuration without changing default workloads', a
   const configured = render(null, [
     '--set', 'userProfile.instanceId=stable-instance',
     '--set', 'userProfile.namespace=profiles',
+    '--set', 'rbac.namespaces[0]=managed-sites',
   ]);
   assert.match(configured, /name: UserProfile__InstanceId\s+value: "stable-instance"/);
   assert.match(configured, /name: UserProfile__Namespace\s+value: "profiles"/);
-  assert.match(configured, /kind: Role\nmetadata:[\s\S]*?namespace: profiles[\s\S]*?resources: \["digitalfortressuserprofiles"\]\n    verbs: \["get", "create", "update"\]/);
+  const profileRole = configured.split('---').find((doc) =>
+    /kind: Role\n/.test(doc) && /resources: \["digitalfortressuserprofiles"\]/.test(doc));
+  assert.match(profileRole, /namespace: profiles/);
+  assert.match(profileRole, /verbs: \["get", "create", "update", "list", "watch"\]/);
+  const configuredClusterRole = configured.split('---').find((doc) => /kind: ClusterRole\n/.test(doc));
+  assert.doesNotMatch(configuredClusterRole, /digitalfortressuserprofiles/);
   for (const namespace of ['first', 'second']) {
     const output = execFileSync('helm', [
       'template', 'digital-fortress', './chart', '--namespace', namespace,
@@ -191,6 +197,11 @@ test('Helm exposes operator configuration without changing default workloads', a
     assert.match(output, new RegExp(`kind: RoleBinding\\nmetadata:\\n  name: ${name}\\n  namespace: profiles[\\s\\S]*?kind: Role\\n  name: ${name}`));
   }
   assert.doesNotMatch(render(null, ['--set', 'rbac.create=false']), /kind: (?:Cluster)?Role\n/);
+  assert.doesNotMatch(render(null, [
+    '--set', 'rbac.create=false',
+    '--set', 'userProfile.instanceId=stable-instance',
+    '--set', 'userProfile.namespace=profiles',
+  ]), /kind: (?:Cluster)?Role(?:Binding)?\n/);
   assert.doesNotMatch(defaults, /name: KUBERNETES_SERVICE_HOST/);
   assert.doesNotMatch(defaults, /Oidc__Native|Oidc__ApiAudience|imagePullSecrets|^\s+(resources|livenessProbe|readinessProbe|startupProbe|volumeMounts|volumes):\s*$/m);
   assert.match(defaults, /resources: \["configmaps"\]/);

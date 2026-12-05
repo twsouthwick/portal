@@ -1,4 +1,7 @@
 using System.ComponentModel;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Options;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
@@ -30,6 +33,14 @@ public static class UserProfileEndpointExtensions
         Describe(group.MapGet("", (HttpContext context, UserProfileService service, ILoggerFactory logger) =>
             ExecuteAsync(context, service, logger, Operation.Get)), "GetUserProfile", "Read the account-private profile.")
             .Produces<UserProfileDocument>();
+        group.MapGet("/changes", StreamChangesAsync)
+            .WithName("GetUserProfileChanges")
+            .WithSummary("Stream account-private profile invalidations.")
+            .WithDescription("Generic changed or unavailable server-sent events. Subscribe before reading the profile; re-fetch after connection and each invalidation. The stream closes at bearer-token expiry.")
+            .Produces<string>(StatusCodes.Status200OK, contentType: "text/event-stream")
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized, "application/problem+json")
+            .Produces<ProblemDetails>(StatusCodes.Status403Forbidden, "application/problem+json")
+            .Produces<ProblemDetails>(StatusCodes.Status503ServiceUnavailable, "application/problem+json");
         Describe(group.MapPatch("", (HttpContext context, UserProfileService service, ILoggerFactory logger) =>
             ExecuteAsync(context, service, logger, Operation.Patch)), "PatchUserProfile", "Atomically apply JSON Merge Patch.")
             // Keep unsupported media on this bearer-authorized handler, not routing's unauthenticated 415 endpoint.
@@ -46,6 +57,89 @@ public static class UserProfileEndpointExtensions
         Describe(group.MapDelete("", (HttpContext context, UserProfileService service, ILoggerFactory logger) =>
             ExecuteAsync(context, service, logger, Operation.Reset)), "ResetUserProfile", "Reset editable data while retaining migration protection.")
             .Produces(204);
+    }
+
+    // @spec AUTH-038 AUTH-039 AUTH-041
+    private static async Task<IResult> StreamChangesAsync(
+        HttpContext context, UserProfileService service, IHostApplicationLifetime lifetime, ILoggerFactory loggerFactory)
+    {
+        var expiry = GetTokenExpiry(context);
+        var remaining = expiry is { } expires ? expires - DateTimeOffset.UtcNow : TimeSpan.Zero;
+        if (remaining <= TimeSpan.Zero)
+        {
+            context.Response.Headers.WWWAuthenticate = "Bearer";
+            return Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Unauthorized");
+        }
+
+        UserProfileChangeSubscription subscription;
+        try
+        {
+            subscription = service.Subscribe(context.User);
+        }
+        catch (UserProfileRequestException exception)
+        {
+            return Results.Problem(statusCode: exception.StatusCode, title: exception.Message);
+        }
+        catch (Exception exception) when (exception is UserProfileUnavailableException or UserProfileDataException)
+        {
+            loggerFactory.CreateLogger(nameof(UserProfileEndpointExtensions))
+                .LogError(exception, "Profile change monitoring is unavailable.");
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "User profile change monitoring is temporarily unavailable.");
+        }
+
+        using (subscription)
+        using (var stream = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping))
+        {
+            var maximumDelay = TimeSpan.FromMilliseconds(uint.MaxValue - 1d);
+            stream.CancelAfter(remaining > maximumDelay ? maximumDelay : remaining);
+            var cancellationToken = stream.Token;
+            context.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+            context.Response.ContentType = "text/event-stream";
+            context.Response.Headers["X-Accel-Buffering"] = "no";
+            var heartbeat = context.RequestServices.GetService<IOptions<UserProfileChangeStreamOptions>>()?.Value.HeartbeatInterval
+                ?? TimeSpan.FromSeconds(15);
+            try
+            {
+                using var timer = new PeriodicTimer(heartbeat);
+                var changed = subscription.ReadAsync(cancellationToken).AsTask();
+                var heartbeatElapsed = timer.WaitForNextTickAsync(cancellationToken).AsTask();
+                while (!cancellationToken.IsCancellationRequested)
+                {
+                    if (await Task.WhenAny(changed, heartbeatElapsed) == changed)
+                    {
+                        var state = await changed == UserProfileChange.Changed ? "changed" : "unavailable";
+                        await context.Response.WriteAsync($"event: {state}\ndata: {state}\n\n", cancellationToken);
+                        await context.Response.Body.FlushAsync(cancellationToken);
+                        changed = subscription.ReadAsync(cancellationToken).AsTask();
+                    }
+                    else
+                    {
+                        if (!await heartbeatElapsed) break;
+                        await context.Response.WriteAsync(": heartbeat\n\n", cancellationToken);
+                        await context.Response.Body.FlushAsync(cancellationToken);
+                        heartbeatElapsed = timer.WaitForNextTickAsync(cancellationToken).AsTask();
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+            }
+        }
+        return Results.Empty;
+    }
+
+    private static DateTimeOffset? GetTokenExpiry(HttpContext context)
+    {
+        var expires = context.Features.Get<IAuthenticateResultFeature>()?.AuthenticateResult?.Properties?.ExpiresUtc;
+        if (long.TryParse(context.User.FindFirst("exp")?.Value, out var seconds) &&
+            seconds >= DateTimeOffset.MinValue.ToUnixTimeSeconds() &&
+            seconds <= DateTimeOffset.MaxValue.ToUnixTimeSeconds())
+        {
+            var claimExpiry = DateTimeOffset.FromUnixTimeSeconds(seconds);
+            return expires is { } ticketExpiry && ticketExpiry < claimExpiry ? ticketExpiry : claimExpiry;
+        }
+        return expires;
     }
 
     private static RouteHandlerBuilder Describe(RouteHandlerBuilder endpoint, string name, string summary)
@@ -168,3 +262,8 @@ public sealed record UserProfileSiteInput(string Name, string Url, string? Descr
 public sealed record UserProfileCreatedSite(string Id, string Name, string Url, string? Description, string? Icon, string[]? Categories);
 public sealed record UserProfileMigrationInput(Guid IdempotencyId, bool HideOfflineApps);
 public sealed record UserProfileMigrationResponse(string Outcome, UserProfileDocument Profile);
+
+public sealed class UserProfileChangeStreamOptions
+{
+    public TimeSpan HeartbeatInterval { get; set; } = TimeSpan.FromSeconds(15);
+}

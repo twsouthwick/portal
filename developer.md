@@ -215,6 +215,20 @@ Operators must verify compatible web ID-token and native access-token
 issuer/subject values before enabling shared profiles with their OIDC provider.
 Pairwise subjects remain isolated; they are never joined by email.
 
+`GET /api/profile/changes` is a bearer-only SSE stream of account-scoped
+`changed` or `unavailable` invalidations and heartbeat comments. It carries
+no profile fields or identifiers. Establish the stream before the first
+profile read, re-fetch on connection, reconnection, and invalidation, and
+repeat a read if another invalidation arrives during it. ETags are opaque
+equality validators; discard obsolete responses and use the latest accepted
+ETag for conditional writes. The stream closes at token expiry, so clients
+refresh credentials and reconnect. Blazor circuits use the in-process
+`UserProfileService.Subscribe` method and dispose it on account changes or
+circuit shutdown. Automatic client presentation remains separate from this
+server notification infrastructure. Profile-watch failures do not signal the
+managed catalog stream; `unavailable` indicates notification delivery is
+unsynchronized, not necessarily that an individual profile read has failed.
+
 To check the bundled site roles, sign in as `admin` and verify Site 1 and
 `/site1/content/icon.png` are accessible. In a separate browser session, sign
 in as `media`: the admin-only sites should be hidden and that content URL

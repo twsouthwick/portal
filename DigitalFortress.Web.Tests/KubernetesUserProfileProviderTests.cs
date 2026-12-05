@@ -2,10 +2,12 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Net;
 using System.Text;
+using DigitalFortress.Kubernetes;
 using DigitalFortress.Web.Services;
 using k8s;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace DigitalFortress.Web.Tests;
@@ -325,7 +327,7 @@ public sealed class KubernetesUserProfileProviderTests
             crdClient.GetAsync("profiles", "profile-test", default));
     }
 
-    // @spec K8S-025 K8S-029
+    // @spec K8S-025 K8S-029 SITE-046
     [Fact]
     public async Task InvalidKubeconfigReportsProfileStorageUnavailable()
     {
@@ -341,9 +343,16 @@ public sealed class KubernetesUserProfileProviderTests
                 ["UserProfile:Namespace"] = Options.Namespace
             }).Build();
             var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddSingleton<KubernetesCatalogSnapshotStore>();
+            services.AddSingleton<KubernetesCatalogWatcher>();
+            services.AddHostedService(provider => provider.GetRequiredService<KubernetesCatalogWatcher>());
             services.AddKubernetesUserProfiles(configuration);
             using var providerServices = services.BuildServiceProvider();
             var provider = providerServices.GetRequiredService<IUserProfileProvider>();
+            var hosted = providerServices.GetServices<IHostedService>().ToArray();
+            Assert.Single(hosted.OfType<KubernetesCatalogWatcher>());
+            Assert.Single(hosted.OfType<KubernetesUserProfileWatcher>());
 
             await Assert.ThrowsAsync<UserProfileUnavailableException>(() =>
                 provider.GetAsync(new("https://identity.example", "alice")));

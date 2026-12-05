@@ -20,6 +20,10 @@ public sealed record UserProfileMigration(string Outcome, UserProfileSnapshot Sn
 /// </summary>
 public sealed class UserProfileService(IUserProfileProvider provider, UserProfileStoreOptions options)
 {
+    // @spec AUTH-038 SITE-045
+    public UserProfileChangeSubscription Subscribe(ClaimsPrincipal principal) =>
+        provider.Subscribe(ResolveIdentity(principal));
+
     // @spec AUTH-029 AUTH-031 SITE-038 SITE-042
     public async Task<UserProfileSnapshot> GetAsync(ClaimsPrincipal principal, CancellationToken cancellationToken = default)
     {

@@ -141,6 +141,40 @@ preference cannot be re-imported. Unsupported future profile versions are
 preserved when safely understood or reject mutation explicitly; they are
 never silently downgraded.
 
+### Account-scoped profile invalidations (approved for issue #129)
+
+The profile provider exposes a subscription bound to the same validated
+issuer and subject and configured instance as its reads and writes. The
+subscription carries only `changed` or `unavailable`, never profile content,
+site identifiers, credentials, or usage data. Its account key is the same
+opaque, length-delimited instance/issuer/subject hash used for the Kubernetes
+resource name. A caller cannot select a different account. Each subscription
+has one coalescing pending signal and limits changed notifications to one per
+250 ms after its initial notification, so rapid writes cannot create an
+unbounded refresh queue or rate.
+
+One hosted watcher per server process lists the configured profile namespace,
+then watches from the list resource version. It processes resource names and
+versions only for routing; it does not retain profile contents from the list
+or watch. Events for a resource notify only subscribers to its exact derived
+name. Ordinary watch timeouts reconnect from the last cursor; expired cursors
+cause a complete paginated relist. List, watch, decoding, permission, and
+transport failures mark notification synchronization unavailable and retry
+with bounded backoff. Initial synchronization and every recovery signal all
+active subscriptions to re-read, whether or not a particular profile changed
+while disconnected. This signal describes monitor recovery, not another
+account's activity. Managed-catalog state and its change token are independent.
+
+Subscribe before the initial profile read. The initial signal and every
+reconnection require a fresh `GET`; a signal arriving during a read requires
+another read. A consumer must serialize reads or discard obsolete responses,
+and must discard responses and subscriptions when its account or instance
+changes. Profile ETags are opaque equality validators, not ordered revisions:
+conditional writes use the latest accepted ETag and stale writes refetch and
+require an explicit retry. The in-process subscription is disposed on circuit
+disposal, sign-out, or account change. Browser and native presentation using
+these subscriptions belongs to #131 and #130 respectively.
+
 JSON Merge Patch applies only to allowed client-editable profile fields:
 omitted keys are unchanged, `null` removes an optional setting or site,
 arrays replace as a whole, and literal JSON null is not a persisted value.

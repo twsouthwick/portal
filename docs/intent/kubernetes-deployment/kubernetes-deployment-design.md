@@ -69,11 +69,23 @@ and must not be silently adopted or recreated when external management is
 selected. A profile namespace value defaults to the Helm release namespace;
 operators may select a dedicated namespace. Profile API access is granted by
 a namespaced Role and RoleBinding separate from the catalog ClusterRole. The
-initial provider requires only the verbs needed to read, create, and
-resource-version-conditional update one namespaced profile. It does not grant
-cluster-wide profile reads, broad Secret access, or profile writes to the
-managed-catalog identity. Any later watch permission belongs to #129 and must
-remain scoped to the configured profile namespace.
+provider requires `get`, `create`, and `update` for profile operations and
+`list` and `watch` for the #129 account-scoped invalidation monitor. All five
+verbs are limited to the configured profile namespace, independently of
+managed-catalog dependency namespaces. The chart grants no cluster-wide
+profile access, broad Secret access, or additional profile write verbs.
+`rbac.create=false` omits this Role and RoleBinding; external RBAC must grant
+the equivalent namespaced permissions.
+
+Each server process starts one namespaced profile watcher only when profile
+storage is configured. A complete paginated list establishes its cursor;
+watch events advance the cursor and route generic invalidations by the opaque
+resource name. A normal watch timeout resumes from the last cursor, while
+resource-version expiry or a failed watch causes a relist. Until initial
+synchronization or during a failure, subscriptions report notification
+unavailability; recovery requires subscribers to re-read their own profiles.
+The watcher does not change managed-catalog availability or bypass the
+profile CRD encryption-at-rest prerequisite.
 
 The chart exposes a stable opaque `userProfile.instanceId` and optional
 `userProfile.namespace`; the application receives the instance ID and

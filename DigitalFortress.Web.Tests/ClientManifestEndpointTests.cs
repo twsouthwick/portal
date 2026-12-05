@@ -403,9 +403,18 @@ public sealed class ClientManifestEndpointTests
                 scheme.Value.GetProperty("scheme").GetString() == "bearer");
         Assert.True(operation.TryGetProperty("security", out var security));
         Assert.NotEmpty(security.EnumerateArray());
+        // @spec AUTH-041
         Assert.Equal(
-            ["/api/manifest", "/api/manifest/changes", "/api/profile", "/api/profile/sites", "/api/profile/migrations/hide-offline-apps"],
+            ["/api/manifest", "/api/manifest/changes", "/api/profile", "/api/profile/changes", "/api/profile/sites", "/api/profile/migrations/hide-offline-apps"],
             paths.EnumerateObject().Select(path => path.Name).ToArray());
+        var profileStream = paths.GetProperty("/api/profile/changes").GetProperty("get");
+        Assert.NotEmpty(profileStream.GetProperty("security").EnumerateArray());
+        var profileStreamResponse = profileStream.GetProperty("responses").GetProperty("200");
+        Assert.True(profileStreamResponse.GetProperty("content").TryGetProperty("text/event-stream", out _));
+        Assert.False(profileStreamResponse.TryGetProperty("headers", out var streamHeaders) &&
+            streamHeaders.TryGetProperty("ETag", out _));
+        Assert.True(profileStream.GetProperty("responses").TryGetProperty("401", out _));
+        Assert.True(profileStream.GetProperty("responses").TryGetProperty("503", out _));
 
         using var productionProvider = new MutableDigitalFortressProvider(DigitalFortressDetails());
         using var productionFactory = CreateFactory(productionProvider, "Production");

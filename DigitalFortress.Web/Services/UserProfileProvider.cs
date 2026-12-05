@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DigitalFortress.Kubernetes;
 using k8s;
 using k8s.Autorest;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -27,6 +28,8 @@ public sealed record UserProfileRecord(
 
 public interface IUserProfileProvider
 {
+    UserProfileChangeSubscription Subscribe(UserProfileIdentity identity);
+
     Task<UserProfileRecord?> GetAsync(UserProfileIdentity identity, CancellationToken cancellationToken = default);
 
     Task<UserProfileRecord> CreateAsync(
@@ -73,7 +76,8 @@ public sealed class UserProfileDataException(string message, Exception? innerExc
 // @spec SITE-038 SITE-042 K8S-024 K8S-025 K8S-026 K8S-029
 public sealed class KubernetesUserProfileProvider(
     UserProfileStoreOptions options,
-    IUserProfileResourceClient client) : IUserProfileProvider
+    IUserProfileResourceClient client,
+    UserProfileChangeHub? notifications = null) : IUserProfileProvider
 {
     internal const string Group = "digitalfortress.swick.app";
     internal const string Version = "v1alpha1";
@@ -82,6 +86,14 @@ public sealed class KubernetesUserProfileProvider(
     internal const int MaxMigrationStateBytes = UserProfileValidation.MaxMigrationStateBytes;
     internal const int MaxResourceBytes = 1024 * 1024;
     internal const int SupportedSchemaVersion = UserProfileValidation.SupportedSchemaVersion;
+
+    // @spec SITE-045 SITE-048
+    public UserProfileChangeSubscription Subscribe(UserProfileIdentity identity)
+    {
+        var (_, _, name, _) = ResolveScope(identity);
+        return (notifications ?? throw new UserProfileUnavailableException(
+            "User profile change monitoring is not configured.")).Subscribe(name);
+    }
 
     public async Task<UserProfileRecord?> GetAsync(
         UserProfileIdentity identity, CancellationToken cancellationToken = default)
@@ -473,6 +485,7 @@ public static class UserProfileProviderExtensions
         var options = configuration.GetSection("UserProfile").Get<UserProfileStoreOptions>()
             ?? new UserProfileStoreOptions();
         services.TryAddSingleton(options);
+        services.TryAddSingleton<UserProfileChangeHub>();
         if (string.IsNullOrWhiteSpace(options.InstanceId) ||
             string.IsNullOrWhiteSpace(options.Namespace) ||
             !HasKubernetesConfiguration())
@@ -484,6 +497,10 @@ public static class UserProfileProviderExtensions
         services.TryAddSingleton<IUserProfileResourceClient>(_ =>
             new KubernetesUserProfileResourceClient(CreateKubernetesClient));
         services.TryAddSingleton<IUserProfileProvider, KubernetesUserProfileProvider>();
+        services.TryAddSingleton<IKubernetesResourceClient>(_ => new KubernetesResourceClient(CreateKubernetesClient));
+        services.TryAddSingleton<KubernetesUserProfileWatcherOptions>();
+        services.TryAddSingleton<KubernetesUserProfileWatcher>();
+        services.AddHostedService(provider => provider.GetRequiredService<KubernetesUserProfileWatcher>());
         return services;
     }
 
@@ -511,6 +528,8 @@ public static class UserProfileProviderExtensions
     {
         private static UserProfileUnavailableException Unavailable() =>
             new("Kubernetes user profile storage is not configured or available.");
+
+        public UserProfileChangeSubscription Subscribe(UserProfileIdentity identity) => throw Unavailable();
 
         public Task<UserProfileRecord?> GetAsync(
             UserProfileIdentity identity, CancellationToken cancellationToken = default) =>
