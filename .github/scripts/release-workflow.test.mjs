@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 
-const buildWorkflow = await readFile(new URL('../workflows/build.yaml', import.meta.url), 'utf8');
+const buildWorkflow = (await readFile(new URL('../workflows/build.yaml', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
 const webProject = await readFile(new URL('../../DigitalFortress.Web/DigitalFortress.Web.csproj', import.meta.url), 'utf8');
 const chartValues = await readFile(new URL('../../chart/values.yaml', import.meta.url), 'utf8');
 const deployment = await readFile(new URL('../../chart/templates/deployment.yaml', import.meta.url), 'utf8');
@@ -29,6 +29,17 @@ test('server image is compiled with Native AOT per architecture on matching runn
   assert.match(image, /\/p:ContainerImageFormat=OCI/);
   assert.match(job('server'), /dotnet test DigitalFortress\.slnx/);
   assert.doesNotMatch(job('server'), /PublishContainer/);
+});
+
+// @spec DELIVERY-013 DELIVERY-014 DELIVERY-032
+test('server image resolves a nonempty MinVer version after restoring the project', () => {
+  const image = job('server-image');
+  const restore = image.indexOf('dotnet restore DigitalFortress.Web/DigitalFortress.Web.csproj');
+  const version = image.indexOf('- name: Determine version');
+  assert.ok(restore >= 0 && restore < version, 'restore precedes version resolution');
+  assert.match(image, /version="\$\(dotnet msbuild DigitalFortress\.Web\/DigitalFortress\.Web\.csproj -target:MinVer -getProperty:MinVerVersion\)"/);
+  assert.match(image, /test -n "\$version"/);
+  assert.match(image, /\/p:Version=\$\{\{ steps\.version\.outputs\.version \}\}/);
 });
 
 // @spec DELIVERY-033

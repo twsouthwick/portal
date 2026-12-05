@@ -256,9 +256,15 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci --prefix DigitalFortress.Web
 
+      - name: Restore
+        run: dotnet restore DigitalFortress.Web/DigitalFortress.Web.csproj --runtime ${{ matrix.rid }}
+
       - name: Determine version
         id: version
-        run: echo "version=$(dotnet msbuild DigitalFortress.Web/DigitalFortress.Web.csproj -target:MinVer -getProperty:MinVerVersion)" >> "$GITHUB_OUTPUT"
+        run: |
+          version="$(dotnet msbuild DigitalFortress.Web/DigitalFortress.Web.csproj -target:MinVer -getProperty:MinVerVersion)"
+          test -n "$version" || { echo "::error::MinVer returned an empty version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # @spec DELIVERY-032 DELIVERY-033
       - name: Publish Native AOT OCI archive
