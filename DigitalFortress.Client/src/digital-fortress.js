@@ -39,6 +39,7 @@ const settingsPanel = $('settings-panel');
 const settingsBack = $('settings-back');
 const settingsOrigin = $('settings-origin');
 const offlineFilterStatus = $('offline-filter-status');
+const offlineFilterRetry = $('offline-filter-retry');
 const browseSitesStatus = $('browse-sites-status');
 const browseSitesChoices = {
   automatic: $('browse-sites-automatic'),
@@ -46,6 +47,7 @@ const browseSitesChoices = {
   all: $('browse-sites-all'),
 };
 const HIDE_OFFLINE_KEY = 'hideOfflineApps';
+const MIGRATION_KEY = 'hideOfflineApps.accountMigration.v1';
 const BROWSE_SITES_KEY = 'browseSites';
 
 let platform = 'unknown';
@@ -63,6 +65,14 @@ let networkTimer = null;
 let networkSequence = 0;
 let liveConnection = null;
 let hideOffline = false;
+let preferenceView = null;
+let preferenceRevision = -1;
+let preferenceEpoch = 0;
+let preferenceBusy = false;
+let preferenceRefreshPending = false;
+let preferenceDraft = null;
+let migrationError = null;
+let scopeWarning = null;
 let browsePreference = 'automatic';
 let latestViewRevision = -1;
 let settingsOpen = false;
@@ -109,6 +119,191 @@ function setLocalView(next) {
   homeNetwork = false;
   homeNetworkResult = null;
   view = next;
+}
+
+function resetPreference({ keepDraft = false } = {}) {
+  preferenceEpoch++;
+  preferenceView = null;
+  preferenceRevision = -1;
+  preferenceBusy = false;
+  preferenceRefreshPending = false;
+  migrationError = null;
+  scopeWarning = null;
+  if (!keepDraft) preferenceDraft = null;
+  hideOffline = false;
+  hideOfflineSwitch.checked = false;
+  hideOfflineSwitch.disabled = true;
+}
+
+function setPreference(next, epoch) {
+  if (epoch !== preferenceEpoch || !Number.isSafeInteger(next?.revision) || next.revision <= preferenceRevision) return false;
+  preferenceRevision = next.revision;
+  if (preferenceDraft && next.scope && preferenceDraft.scope !== next.scope) {
+    preferenceDraft = null;
+    scopeWarning = 'The account or instance changed; the previous unsaved preference was not transferred.';
+  }
+  preferenceView = next;
+  return true;
+}
+
+/** @spec CLIENT-110 CLIENT-107 CLIENT-109 */
+function renderPreference() {
+  const draft = preferenceDraft?.scope === preferenceView?.scope ? preferenceDraft : null;
+  hideOffline = draft?.value ?? preferenceView?.hideOfflineApps ?? false;
+  hideOfflineSwitch.checked = hideOffline;
+  hideOfflineSwitch.disabled = signingIn || preferenceBusy || !preferenceView?.canWrite;
+  const messages = [];
+  if (draft) messages.push(`Unsaved choice. Last saved: ${preferenceView?.hideOfflineApps ? 'On' : 'Off'}.`);
+  if (preferenceView?.status === 'stale') messages.push('Account preference is stale. Connect and refresh before editing.');
+  else if (preferenceView?.status === 'signInRequired') messages.push('Sign in again to edit your account preference.');
+  else if (preferenceView?.status === 'loading') messages.push('Loading your account preference.');
+  if (preferenceView?.error) messages.push(preferenceView.error);
+  if (migrationError) messages.push(migrationError);
+  if (scopeWarning) messages.push(scopeWarning);
+  offlineFilterStatus.textContent = messages.join(' ');
+  offlineFilterStatus.hidden = messages.length === 0;
+  offlineFilterRetry.hidden = !draft || !preferenceView?.canWrite;
+  offlineFilterRetry.disabled = preferenceBusy || signingIn;
+}
+
+function readMigration() {
+  const raw = window.localStorage.getItem(MIGRATION_KEY);
+  if (raw === null) return null;
+  const entry = JSON.parse(raw);
+  if (!entry || typeof entry !== 'object' || typeof entry.scope !== 'string' || !entry.scope ||
+      typeof entry.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(entry.id) ||
+      typeof entry.value !== 'boolean' || !['pending', 'complete', 'abandoned'].includes(entry.status)) {
+    throw new Error('The legacy preference migration journal is invalid.');
+  }
+  return entry;
+}
+
+/** @spec CLIENT-111 CLIENT-108 */
+function claimMigration(scope) {
+  let entry = readMigration();
+  if (entry?.status === 'complete') {
+    const raw = window.localStorage.getItem(HIDE_OFFLINE_KEY);
+    if (raw === null) return null;
+    if (entry.scope !== scope || raw !== String(entry.value)) {
+      throw new Error('The legacy preference changed or belongs to another account; its value was retained.');
+    }
+    window.localStorage.removeItem(HIDE_OFFLINE_KEY);
+    return null;
+  }
+  if (entry?.status === 'abandoned') {
+    if (window.localStorage.getItem(HIDE_OFFLINE_KEY) !== null) {
+      throw new Error('The abandoned legacy preference belongs to another account or instance and was retained.');
+    }
+    return null;
+  }
+  if (entry && entry.scope !== scope) {
+    window.localStorage.setItem(MIGRATION_KEY, JSON.stringify({ ...entry, status: 'abandoned' }));
+    throw new Error('A pending legacy preference belongs to another account or instance and was retained.');
+  }
+  if (!entry) {
+    const raw = window.localStorage.getItem(HIDE_OFFLINE_KEY);
+    if (raw === null) return null;
+    if (raw !== 'true' && raw !== 'false') throw new Error('The legacy Hide offline apps preference is invalid.');
+    entry = { scope, id: window.crypto.randomUUID(), value: raw === 'true', status: 'pending' };
+    window.localStorage.setItem(MIGRATION_KEY, JSON.stringify(entry));
+  }
+  return entry;
+}
+
+function completeMigration(entry) {
+  const current = readMigration();
+  if (!current || current.status !== 'pending' || current.scope !== entry.scope ||
+      current.id !== entry.id || current.value !== entry.value) {
+    throw new Error('The legacy preference migration changed; its value was retained.');
+  }
+  window.localStorage.setItem(MIGRATION_KEY, JSON.stringify({ ...current, status: 'complete' }));
+  const raw = window.localStorage.getItem(HIDE_OFFLINE_KEY);
+  if (raw !== null && raw !== String(current.value)) {
+    throw new Error('The legacy preference changed during migration; its value was retained.');
+  }
+  window.localStorage.removeItem(HIDE_OFFLINE_KEY);
+}
+
+async function loadCachedPreference(epoch) {
+  try {
+    setPreference(await invoke('profile_startup'), epoch);
+  } catch (error) {
+    if (epoch === preferenceEpoch) migrationError = `Could not restore the account preference: ${String(error)}`;
+  }
+  if (epoch === preferenceEpoch && view) render();
+}
+
+function finishPreferenceOperation(epoch) {
+  if (epoch !== preferenceEpoch) return;
+  preferenceBusy = false;
+  if (preferenceRefreshPending) {
+    preferenceRefreshPending = false;
+    void refreshPreference(epoch);
+  } else if (view) {
+    render();
+  }
+}
+
+/** @spec CLIENT-111 CLIENT-108 CLIENT-109 */
+async function refreshPreference(epoch = preferenceEpoch) {
+  if (epoch !== preferenceEpoch) return;
+  if (preferenceBusy) {
+    preferenceRefreshPending = true;
+    return;
+  }
+  preferenceBusy = true;
+  if (view) render();
+  let profileLoaded = false;
+  let migrationPending = false;
+  try {
+    const loaded = await invoke('refresh_profile');
+    if (!setPreference(loaded, epoch) || loaded.status !== 'upToDate' || !loaded.canWrite || !loaded.scope) return;
+    profileLoaded = true;
+    const entry = claimMigration(loaded.scope);
+    if (!entry) {
+      migrationError = null;
+      return;
+    }
+    migrationPending = true;
+    const result = await invoke('migrate_hide_offline_apps', { scope: entry.scope, id: entry.id, value: entry.value });
+    migrationPending = false;
+    if (!setPreference(result, epoch)) return;
+    if (result.scope === entry.scope && (result.outcome === 'imported' || result.outcome === 'skipped')) {
+      completeMigration(entry);
+      migrationError = null;
+    } else {
+      migrationError = `Legacy preference migration could not finish. Refresh to retry. ${result.error ?? ''}`.trim();
+    }
+  } catch (error) {
+    if (epoch === preferenceEpoch) {
+      if ((!profileLoaded || migrationPending) && preferenceView) {
+        preferenceView = { ...preferenceView, status: 'stale', canWrite: false };
+      }
+      migrationError = `Legacy preference migration or profile refresh failed. Refresh to retry. ${String(error)}`;
+    }
+  } finally {
+    finishPreferenceOperation(epoch);
+  }
+}
+
+/** @spec CLIENT-107 CLIENT-108 CLIENT-109 */
+async function savePreference() {
+  const draft = preferenceDraft;
+  const epoch = preferenceEpoch;
+  if (!draft || preferenceBusy || !preferenceView?.canWrite || preferenceView.scope !== draft.scope) return;
+  preferenceBusy = true;
+  if (view) render();
+  try {
+    const result = await invoke('save_hide_offline_apps', { scope: draft.scope, value: draft.value });
+    if (!setPreference(result, epoch)) return;
+    if (result.scope === draft.scope && result.outcome === 'saved') preferenceDraft = null;
+  } catch (error) {
+    if (epoch === preferenceEpoch) {
+      preferenceView = { ...preferenceView, status: 'stale', canWrite: false, error: `Could not save your preference: ${String(error)}` };
+    }
+  } finally {
+    finishPreferenceOperation(epoch);
+  }
 }
 
 function stopNetworkChecks() {
@@ -345,7 +540,7 @@ function resetHeader() {
   connectivity.hidden = true;
 }
 
-/** @spec CLIENT-040 CLIENT-085 CLIENT-086 */
+/** @spec CLIENT-040 CLIENT-085 CLIENT-086 CLIENT-109 */
 function renderHeader() {
   if (addressFromDigitalFortress) {
     resetHeader();
@@ -360,7 +555,7 @@ function renderHeader() {
   refreshStatus.textContent = line.text;
   refreshStatus.dataset.state = line.state;
   refreshButton.disabled = view.status === 'refreshing' || signingIn;
-  headerSignin.hidden = view.status !== 'signInRequired';
+  headerSignin.hidden = view.status !== 'signInRequired' && preferenceView?.status !== 'signInRequired';
   headerSignin.disabled = signingIn;
   settingsOrigin.textContent = signinOrigin.textContent;
   renderConnectivity();
@@ -607,6 +802,7 @@ function closeDetails() {
 
 /** @spec CLIENT-036 CLIENT-048 CLIENT-086 CLIENT-094 */
 function render() {
+  renderPreference();
   const showSignin = view.status === 'signedOut' || (!view.manifest && view.status === 'signInRequired');
   if (showSignin) {
     settingsOpen = false;
@@ -648,6 +844,7 @@ async function refresh() {
   const startingRevision = view?.revision;
   view = { ...view, status: 'refreshing' };
   render();
+  const preference = refreshPreference();
   try {
     if (setView(await invoke('refresh_manifest'))) showBanner(view.warning, { state: 'warn' });
   } catch (error) {
@@ -658,6 +855,7 @@ async function refresh() {
   }
   render();
   await startNetworkChecks();
+  await preference;
 }
 
 /** @spec CLIENT-015 CLIENT-034 CLIENT-035 CLIENT-036 */
@@ -668,9 +866,11 @@ async function signIn() {
   showBanner('Finish signing in with your browser…', { state: 'info', cancellable: true });
   try {
     setView(await invoke('sign_in'));
+    resetPreference({ keepDraft: true });
     signingIn = false;
     render();
     showBanner(view.warning || 'Signed in. Updating your sites…', { state: view.warning ? 'warn' : 'info' });
+    await loadCachedPreference(preferenceEpoch);
     await startNetworkChecks();
     await refresh();
   } catch (error) {
@@ -685,6 +885,7 @@ async function signIn() {
 async function signOut() {
   try {
     setView(await invoke('sign_out'));
+    resetPreference();
     liveConnection = null;
     stopNetworkChecks();
     selectedCategory = null;
@@ -699,6 +900,7 @@ async function signOut() {
 /** @spec CLIENT-018 CLIENT-067 CLIENT-068 CLIENT-069 CLIENT-071 */
 async function showDigitalFortress(origin, { autoSignIn = false } = {}) {
   if (!invoke) return;
+  resetPreference();
   stopNetworkChecks();
   resetHeader();
   bootstrapView.hidden = false;
@@ -723,6 +925,7 @@ async function showDigitalFortress(origin, { autoSignIn = false } = {}) {
     void signIn();
     return;
   }
+  if (view.status !== 'signedOut') await loadCachedPreference(preferenceEpoch);
   await startNetworkChecks();
   if (view.status !== 'signedOut') await refresh();
 }
@@ -737,27 +940,15 @@ connectivityAction.addEventListener('click', () => {
   if (connectivityAction.dataset.action === 'signIn') return signIn();
   if (connectivityAction.dataset.action === 'retry') return refresh();
 });
-/** @spec CLIENT-077 */
+/** @spec CLIENT-077 CLIENT-107 */
 hideOfflineSwitch.addEventListener('change', () => {
-  hideOffline = hideOfflineSwitch.checked;
-  try {
-    window.localStorage.setItem(HIDE_OFFLINE_KEY, JSON.stringify(hideOffline));
-    offlineFilterStatus.hidden = true;
-  } catch (error) {
-    offlineFilterStatus.textContent = `Could not remember Hide offline apps: ${String(error)}`;
-    offlineFilterStatus.hidden = false;
-  }
+  if (!preferenceView?.canWrite || preferenceBusy || !preferenceView.scope) return;
+  scopeWarning = null;
+  preferenceDraft = { scope: preferenceView.scope, value: hideOfflineSwitch.checked };
   if (view) render();
+  return savePreference();
 });
-try {
-  const saved = window.localStorage.getItem(HIDE_OFFLINE_KEY);
-  if (saved !== null && saved !== 'true' && saved !== 'false') throw new Error('Invalid Hide offline apps preference.');
-  hideOffline = saved === 'true';
-} catch (error) {
-  offlineFilterStatus.textContent = `Could not restore Hide offline apps: ${String(error)}`;
-  offlineFilterStatus.hidden = false;
-}
-hideOfflineSwitch.checked = hideOffline;
+offlineFilterRetry.addEventListener('click', savePreference);
 /** @spec CLIENT-094 */
 for (const [preference, choice] of Object.entries(browseSitesChoices)) {
   choice.addEventListener('change', () => {
@@ -785,6 +976,7 @@ for (const [preference, choice] of Object.entries(browseSitesChoices)) choice.ch
 signoutButton.addEventListener('click', signOut);
 changeAddress.addEventListener('click', () => {
   if (signingIn) return;
+  resetPreference({ keepDraft: true });
   stopNetworkChecks();
   resetHeader();
   digitalFortressView.hidden = true;
@@ -798,6 +990,8 @@ function closeAddress() {
   onboardingView.hidden = true;
   digitalFortressView.hidden = false;
   render();
+  const epoch = preferenceEpoch;
+  void loadCachedPreference(epoch).then(() => refreshPreference(epoch));
   startNetworkChecks();
   changeAddress.focus();
 }

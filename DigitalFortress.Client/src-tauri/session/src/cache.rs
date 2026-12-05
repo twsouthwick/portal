@@ -4,14 +4,16 @@ use std::path::{Path, PathBuf};
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 
 use crate::credentials::{Account, CacheKey};
 use crate::manifest::Manifest;
+use crate::profile::{Profile, strong_etag};
 
 const NONCE_LEN: usize = 24;
 pub const CACHE_DIR: &str = "manifest-cache";
+pub const PROFILE_CACHE_DIR: &str = "profile-cache";
 
 /// Decrypted cache contents for one `(origin, iss, sub)` account.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,12 +26,24 @@ pub struct CachedManifest {
     pub manifest: Manifest,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedProfile {
+    pub account: Account,
+    pub instance_id: String,
+    pub etag: String,
+    pub refreshed_at: u64,
+    pub profile: Profile,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum CacheError {
-    #[error("Could not save the Digital Fortress site list: {0}")]
+    #[error("Could not access encrypted Digital Fortress cache: {0}")]
     Io(#[from] std::io::Error),
-    #[error("Could not protect the Digital Fortress site list.")]
+    #[error("Could not protect or read encrypted Digital Fortress cache.")]
     Crypto,
+    #[error("The encrypted Digital Fortress cache is invalid.")]
+    Invalid,
 }
 
 /// @spec CLIENT-039
@@ -46,6 +60,20 @@ pub fn cache_path(data_dir: &Path, account: &Account) -> PathBuf {
     data_dir.join(CACHE_DIR).join(cache_file_name(account))
 }
 
+/// @spec CLIENT-100 CLIENT-108
+pub fn profile_scope(account: &Account, instance_id: &str) -> String {
+    let mut hasher = Sha256::new();
+    for part in [&account.origin, &account.issuer, &account.subject, instance_id] {
+        hasher.update((part.len() as u64).to_be_bytes());
+        hasher.update(part.as_bytes());
+    }
+    hex::encode(hasher.finalize())
+}
+
+pub fn profile_cache_path(data_dir: &Path, account: &Account, instance_id: &str) -> PathBuf {
+    data_dir.join(PROFILE_CACHE_DIR).join(format!("{}.bin", profile_scope(account, instance_id)))
+}
+
 /// @spec CLIENT-017 CLIENT-022 CLIENT-039
 pub fn write_cache(data_dir: &Path, key: &CacheKey, cached: &CachedManifest) -> Result<(), CacheError> {
     write_encrypted(data_dir, key, &cached.account, cached)
@@ -59,6 +87,10 @@ fn write_encrypted(
 ) -> Result<(), CacheError> {
     let path = cache_path(data_dir, file_account);
     let name = cache_file_name(file_account);
+    write_value(&path, &name, key, cached)
+}
+
+fn write_value<T: Serialize>(path: &Path, name: &str, key: &CacheKey, cached: &T) -> Result<(), CacheError> {
     let plaintext = serde_json::to_vec(cached).map_err(|_| CacheError::Crypto)?;
     let mut nonce = [0u8; NONCE_LEN];
     getrandom::fill(&mut nonce).map_err(|_| CacheError::Crypto)?;
@@ -79,25 +111,65 @@ fn write_encrypted(
         file.write_all(&ciphertext)?;
         file.sync_all()?;
     }
-    fs::rename(&temp, &path)?;
+    fs::rename(&temp, path)?;
     Ok(())
+}
+
+fn read_value<T: DeserializeOwned>(path: &Path, name: &str, key: &CacheKey) -> Result<Option<T>, CacheError> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    if bytes.len() < NONCE_LEN {
+        return Err(CacheError::Invalid);
+    }
+    let (nonce, ciphertext) = bytes.split_at(NONCE_LEN);
+    let cipher = XChaCha20Poly1305::new(key.as_bytes().into());
+    let plaintext = cipher
+        .decrypt(&XNonce::try_from(nonce).map_err(|_| CacheError::Invalid)?, Payload { msg: ciphertext, aad: name.as_bytes() })
+        .map_err(|_| CacheError::Crypto)?;
+    serde_json::from_slice(&plaintext).map(Some).map_err(|_| CacheError::Invalid)
 }
 
 /// Returns the cache only if it decrypts under `key` and belongs to `account`.
 /// @spec CLIENT-018 CLIENT-039
 pub fn read_cache(data_dir: &Path, key: &CacheKey, account: &Account) -> Option<CachedManifest> {
     let name = cache_file_name(account);
-    let bytes = fs::read(cache_path(data_dir, account)).ok()?;
-    if bytes.len() < NONCE_LEN {
-        return None;
-    }
-    let (nonce, ciphertext) = bytes.split_at(NONCE_LEN);
-    let cipher = XChaCha20Poly1305::new(key.as_bytes().into());
-    let plaintext = cipher
-        .decrypt(&XNonce::try_from(nonce).ok()?, Payload { msg: ciphertext, aad: name.as_bytes() })
-        .ok()?;
-    let cached: CachedManifest = serde_json::from_slice(&plaintext).ok()?;
+    let cached: CachedManifest = read_value(&cache_path(data_dir, account), &name, key).ok()??;
     (cached.account == *account).then_some(cached)
+}
+
+/// @spec CLIENT-100 CLIENT-108
+pub fn write_profile_cache(data_dir: &Path, key: &CacheKey, cached: &CachedProfile) -> Result<(), CacheError> {
+    let path = profile_cache_path(data_dir, &cached.account, &cached.instance_id);
+    let name = path.file_name().and_then(|name| name.to_str()).ok_or(CacheError::Invalid)?;
+    write_value(&path, name, key, cached)
+}
+
+/// @spec CLIENT-099 CLIENT-100 CLIENT-108
+pub fn read_profile_cache(
+    data_dir: &Path, key: &CacheKey, account: &Account, instance_id: &str,
+) -> Result<Option<CachedProfile>, CacheError> {
+    let path = profile_cache_path(data_dir, account, instance_id);
+    let name = path.file_name().and_then(|name| name.to_str()).ok_or(CacheError::Invalid)?;
+    let Some(cached): Option<CachedProfile> = read_value(&path, name, key)? else { return Ok(None) };
+    let value = serde_json::to_value(&cached.profile).map_err(|_| CacheError::Invalid)?;
+    let profile = Profile::parse(value).map_err(|_| CacheError::Invalid)?;
+    if cached.account != *account || cached.instance_id != instance_id
+        || profile.instance_id() != instance_id || !strong_etag(&cached.etag)
+    {
+        return Err(CacheError::Invalid);
+    }
+    Ok(Some(cached))
+}
+
+/// @spec CLIENT-100 CLIENT-108
+pub fn delete_profile_cache(data_dir: &Path, account: &Account, instance_id: &str) -> Result<(), CacheError> {
+    match fs::remove_file(profile_cache_path(data_dir, account, instance_id)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
 }
 
 /// @spec CLIENT-021
