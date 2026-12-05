@@ -22,6 +22,8 @@ navigation only; update it when references or spec ranges change.
 
 ### Tests
 - Server tests invoked by `.github/workflows/build.yaml`
+- `DigitalFortress.Web.Tests/DigitalFortressExperienceTests.cs` — reflection-free
+  circuit serialization of Fluent UI keyboard arrays (DELIVERY-036)
 - Client tests: `DigitalFortress.Client/tests/`
 - Release workflow tests: `.github/scripts/*.test.mjs`
 - CI selection and aggregate gate tests: `.github/scripts/ci-scope.test.mjs`

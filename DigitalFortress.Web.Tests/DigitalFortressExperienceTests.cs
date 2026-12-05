@@ -1,10 +1,14 @@
 using System.Text.RegularExpressions;
 using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.RenderTree;
+using Microsoft.AspNetCore.Components.Server;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.FluentUI.AspNetCore.Components;
 using Microsoft.Extensions.Primitives;
 using Microsoft.JSInterop;
@@ -14,6 +18,31 @@ using DigitalFortress.Web.Services;
 using Xunit;
 
 namespace DigitalFortress.Web.Tests;
+
+public sealed class CircuitJsonTests(DigitalFortressWebApplicationFactory factory)
+    : IClassFixture<DigitalFortressWebApplicationFactory>
+{
+    // @spec DELIVERY-036
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void KeyboardArrays_UseCircuitMetadataWithoutReflection(bool empty)
+    {
+        var circuit = factory.Services.GetRequiredService<IOptions<CircuitOptions>>().Value;
+#pragma warning disable ASPNETCORE9004 // Exercise the production Native AOT circuit resolver registration.
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            TypeInfoResolver = JsonTypeInfoResolver.Combine(circuit.JsonTypeInfoResolvers.ToArray())
+        };
+#pragma warning restore ASPNETCORE9004
+        KeyCode[] keys = empty ? [] : [KeyCode.Enter, KeyCode.Escape];
+
+        var json = JsonSerializer.Serialize<object>(keys, options);
+
+        Assert.Equal(empty ? "[]" : $"[{(int)KeyCode.Enter},{(int)KeyCode.Escape}]", json);
+        Assert.Equal(keys, JsonSerializer.Deserialize<KeyCode[]>(json, options));
+    }
+}
 
 public sealed class DigitalFortressExperienceTests
 {

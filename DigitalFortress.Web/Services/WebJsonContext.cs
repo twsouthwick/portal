@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.FluentUI.AspNetCore.Components;
 using DigitalFortress.Web.Browser;
 
 namespace DigitalFortress.Web.Services;
@@ -20,6 +21,7 @@ namespace DigitalFortress.Web.Services;
 [JsonSerializable(typeof(JsonObject))]
 [JsonSerializable(typeof(bool))]
 [JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(KeyCode[]))]
 [JsonSerializable(typeof(UserProfileDocument))]
 [JsonSerializable(typeof(UserProfileSiteInput))]
 [JsonSerializable(typeof(UserProfileCreatedSite))]
