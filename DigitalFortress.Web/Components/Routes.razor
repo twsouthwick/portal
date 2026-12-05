@@ -1,4 +1,7 @@
-﻿@rendermode InteractiveServer
+@rendermode InteractiveServer
+@using System.Diagnostics.CodeAnalysis
+@* @spec DELIVERY-036 *@
+@attribute [UnconditionalSuppressMessage("Trimming", "IL2111", Justification = "The Razor compiler reflects over Router parameters; this app does not set Router.NotFoundPage.")]
 
 <Router AppAssembly="typeof(Program).Assembly">
     <Found Context="routeData">

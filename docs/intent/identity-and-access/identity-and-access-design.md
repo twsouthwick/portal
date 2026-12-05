@@ -153,7 +153,9 @@ checking a stale ETag, while reusing that ID with a different body returns
 request can win.
 
 Site creation accepts a JSON object containing the editable site fields and
-returns those normalized fields plus the server-issued `id`. Migration accepts
+returns those normalized fields plus the server-issued `id`. Optional
+`description`, `icon` and `categories` set to `null` are treated as omitted, so
+clients serializing the published DTO with unset optional fields succeed. Migration accepts
 exactly `{ "idempotencyId": "<UUID>", "hideOfflineApps": false }` (the
 boolean may also be true) and returns
 `{ "outcome": "imported" | "skipped", "profile": { ... } }`.

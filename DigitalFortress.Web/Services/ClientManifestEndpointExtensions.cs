@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Primitives;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
@@ -69,9 +70,10 @@ public static class ClientManifestEndpointExtensions
             }
 
             var manifest = ClientManifest.Create(details, context.User);
+            // @spec DELIVERY-036
             var body = JsonSerializer.SerializeToUtf8Bytes(
                 manifest,
-                jsonOptions.Value.SerializerOptions);
+                (JsonTypeInfo<ClientManifest>)jsonOptions.Value.SerializerOptions.GetTypeInfo(typeof(ClientManifest)));
             var etag = new EntityTagHeaderValue(
                 $"\"{Convert.ToHexString(SHA256.HashData(body))}\"");
 

@@ -1,0 +1,24 @@
+# Microsoft.AspNetCore.Http.Json creates a default reflection resolver; source-generated
+# metadata is registered first for application-owned HTTP JSON payloads.
+IL2026: Microsoft.AspNetCore.Http.Json.JsonOptions.CreateDefaultTypeResolver(): Using member 'System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver.DefaultJsonTypeInfoResolver()' which has 'RequiresUnreferencedCodeAttribute' can break functionality when trimming application code. JSON serialization and deserialization might require types that cannot be statically analyzed. Use the overload that takes a JsonTypeInfo or JsonSerializerContext, or make sure all of the required types are preserved.
+
+# Framework substitution-resource warning.
+IL2101: Microsoft.AspNetCore.Components.Endpoints: Embedded XML in assembly 'Microsoft.AspNetCore.Components.Endpoints' contains assembly "fullname" attribute for another assembly 'Microsoft.AspNetCore.Components.Forms'
+
+# Third-party libraries use runtime/reflection patterns; tracked for removal in #146 (KubernetesClient).
+IL2104: Assembly 'KubernetesClient' produced trim warnings. For more information see https://aka.ms/il2104
+IL3053: Assembly 'KubernetesClient' produced AOT analysis warnings.
+IL2104: Assembly 'YamlDotNet' produced trim warnings. For more information see https://aka.ms/il2104
+IL3053: Assembly 'YamlDotNet' produced AOT analysis warnings.
+
+# ASP.NET Core and JS interop assemblies contain framework reflection paths.
+IL2104: Assembly 'Microsoft.AspNetCore.Components' produced trim warnings. For more information see https://aka.ms/il2104
+IL3053: Assembly 'Microsoft.AspNetCore.Components' produced AOT analysis warnings.
+IL2104: Assembly 'Microsoft.AspNetCore.Components.Endpoints' produced trim warnings. For more information see https://aka.ms/il2104
+IL3053: Assembly 'Microsoft.AspNetCore.Components.Endpoints' produced AOT analysis warnings.
+IL2104: Assembly 'Microsoft.AspNetCore.Components.Server' produced trim warnings. For more information see https://aka.ms/il2104
+IL3053: Assembly 'Microsoft.AspNetCore.Components.Server' produced AOT analysis warnings.
+IL3053: Assembly 'Microsoft.AspNetCore.Components.Web' produced AOT analysis warnings.
+IL3053: Assembly 'Microsoft.AspNetCore.Http.Extensions' produced AOT analysis warnings.
+IL2104: Assembly 'Microsoft.JSInterop' produced trim warnings. For more information see https://aka.ms/il2104
+IL3053: Assembly 'Microsoft.JSInterop' produced AOT analysis warnings.

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
@@ -16,19 +17,13 @@ using DigitalFortress.Web.Components;
 using DigitalFortress.Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+ComponentRoots.PreserveRoutedComponents();
 
 // Add service defaults & Aspire client integrations.
 builder.AddServiceDefaults();
 
 // Add services to the container.
-builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents(options =>
-    {
-        if (builder.Environment.IsDevelopment())
-        {
-            options.DetailedErrors = true;
-        }
-    });
+AddInteractiveRazorComponents(builder.Services, builder.Environment.IsDevelopment());
 
 builder.Services.AddFluentUIComponents();
 
@@ -102,6 +97,7 @@ builder.Services
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 context.Response.ContentType = "application/problem+json";
                 context.Response.Headers["WWW-Authenticate"] = "Bearer";
+                // @spec DELIVERY-036
                 var body = JsonSerializer.Serialize(
                     new ProblemDetails
                     {
@@ -109,7 +105,7 @@ builder.Services
                         Title = "Unauthorized",
                         Status = StatusCodes.Status401Unauthorized
                     },
-                    new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                    WebJsonContext.Default.ProblemDetails);
                 await context.Response.WriteAsync(body, context.HttpContext.RequestAborted);
             }
         };
@@ -127,6 +123,10 @@ builder.Services.AddAuthorization(options =>
         .Build();
 });
 builder.Services.AddCascadingAuthenticationState();
+
+// @spec DELIVERY-036
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.TypeInfoResolverChain.Insert(0, WebJsonContext.Default));
 
 builder.Services.AddOutputCache();
 // @spec AUTH-017 AUTH-018 SITE-019
@@ -289,5 +289,23 @@ if (app.Environment.IsDevelopment())
 }
 
 app.Run();
+
+// @spec DELIVERY-036
+[UnconditionalSuppressMessage(
+    "Trimming",
+    "IL2026",
+    Justification = "Routed components have explicit DynamicDependency roots, and circuit JSON payloads use the registered source-generated resolvers.")]
+static void AddInteractiveRazorComponents(IServiceCollection services, bool detailedErrors)
+{
+    services.AddRazorComponents()
+        .AddInteractiveServerComponents(options =>
+        {
+            options.DetailedErrors = detailedErrors;
+#pragma warning disable ASPNETCORE9004, FLUENTUI0001 // Evaluation APIs that supply source-generated circuit JSON metadata for Native AOT.
+            options.JsonTypeInfoResolvers.Add(WebJsonContext.Default);
+            options.JsonTypeInfoResolvers.Add(FluentUIJsonSerializerContext.Default);
+#pragma warning restore ASPNETCORE9004, FLUENTUI0001
+        });
+}
 
 public partial class Program;

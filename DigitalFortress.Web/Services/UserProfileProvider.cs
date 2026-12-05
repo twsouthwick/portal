@@ -279,7 +279,7 @@ public sealed class KubernetesUserProfileProvider(
         if (migrationState is not { } migration)
             return;
         if (migration.ValueKind != JsonValueKind.Object ||
-            JsonSerializer.SerializeToUtf8Bytes(migration).Length > MaxMigrationStateBytes)
+            JsonSerializer.SerializeToUtf8Bytes(migration, WebJsonContext.Default.JsonElement).Length > MaxMigrationStateBytes)
         {
             throw new UserProfileDataException(
                 $"Migration state must be an object of at most {MaxMigrationStateBytes} UTF-8 bytes.");
@@ -295,7 +295,7 @@ public sealed class KubernetesUserProfileProvider(
 
     private static JsonElement ToElement(JsonObject value)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(value);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(value, WebJsonContext.Default.JsonObject);
         if (bytes.Length > MaxResourceBytes)
             throw new UserProfileDataException($"A profile resource cannot exceed {MaxResourceBytes} UTF-8 bytes.");
         using var document = JsonDocument.Parse(bytes);

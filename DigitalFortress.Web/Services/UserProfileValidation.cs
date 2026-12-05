@@ -20,7 +20,7 @@ internal static class UserProfileValidation
             !profile.TryGetProperty("settings", out var settings) || settings.ValueKind != JsonValueKind.Object ||
             !profile.TryGetProperty("sites", out var sites) || sites.ValueKind != JsonValueKind.Object)
             throw new UserProfileDataException("A profile must use the supported schema version and contain settings and sites objects.");
-        if (JsonSerializer.SerializeToUtf8Bytes(profile).Length > MaxProfileBytes)
+        if (JsonSerializer.SerializeToUtf8Bytes(profile, WebJsonContext.Default.JsonElement).Length > MaxProfileBytes)
             throw new UserProfileDataException($"A profile cannot exceed {MaxProfileBytes} UTF-8 bytes.");
         if (sites.EnumerateObject().Take(101).Count() > 100)
             throw new UserProfileDataException("A profile cannot contain more than 100 personal sites.");

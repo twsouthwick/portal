@@ -1515,6 +1515,57 @@ it('shows a connectivity banner on the catalog and Settings until the catalog re
   assert.equal(banner.hidden, true, 'server unavailability keeps its own state');
 });
 
+// @spec CLIENT-104
+it('adds off-home-network context only after a completed negative check and updates live', async () => {
+  const internal = site('internal', ['local'], { isInternal: true });
+  const manifest = { name: 'Cached Fortress', sites: [internal] };
+  let resolveInitialCheck;
+  let notifyCheckStarted;
+  let firstCheck = true;
+  const checkStarted = new Promise(resolve => { notifyCheckStarted = resolve; });
+  const page = await catalogPage(manifest, {
+    waitForStartup: false,
+    homeNetwork: () => {
+      if (!firstCheck) return false;
+      firstCheck = false;
+      notifyCheckStarted();
+      return new Promise(resolve => { resolveInitialCheck = resolve; });
+    },
+    commands: {
+      session_startup: () => ({ status: 'offline', manifest, refreshedAt: 1 }),
+      refresh_manifest: () => ({ status: 'offline', manifest, refreshedAt: 1 }),
+    },
+  });
+  await checkStarted;
+  const text = page.elements['connectivity-banner-text'];
+  assert.doesNotMatch(text.textContent, /away from your home network/i);
+
+  resolveInitialCheck(false);
+  await page.startup;
+  assert.match(text.textContent, /away from your home network/i);
+  assert.match(text.textContent, /internal sites may be unreachable/i);
+
+  const offNetworkText = text.textContent;
+  page.setHomeNetwork(new Error('interface enumeration failed'));
+  await page.tickNetwork();
+  assert.equal(text.textContent, offNetworkText, 'a failed check does not change the last completed result');
+
+  let resolveUpdatedCheck;
+  page.setHomeNetwork(() => new Promise(resolve => { resolveUpdatedCheck = resolve; }));
+  await page.emit('session-view', {
+    revision: 100,
+    status: 'offline',
+    manifest: { ...manifest, homeNetworkCidrs: ['192.0.2.0/24'] },
+    refreshedAt: 1,
+  });
+  assert.equal(text.textContent, offNetworkText, 'a changed manifest does not replace the message while its check is pending');
+
+  resolveUpdatedCheck(true);
+  await settle();
+  assert.doesNotMatch(text.textContent, /away from your home network/i);
+  assert.equal(page.elements['connectivity-banner'].hidden, false);
+});
+
 // @spec CLIENT-079 CLIENT-080 CLIENT-082 CLIENT-083
 it('applies newer live catalog views, hides unavailable catalogs, and keeps only valid navigation', async () => {
   const media = site('media', ['Entertainment']);

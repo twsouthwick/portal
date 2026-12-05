@@ -223,18 +223,102 @@ jobs:
       - name: Test
         run: dotnet test DigitalFortress.slnx --no-build --configuration Release
 
-      - name: Validate container packaging
+  # @spec DELIVERY-032 DELIVERY-033 DELIVERY-034
+  server-image:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.selection).jobs['server']
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            rid: linux-x64
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            rid: linux-arm64
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: DigitalFortress.Web/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci --prefix DigitalFortress.Web
+
+      - name: Restore
+        run: dotnet restore DigitalFortress.Web/DigitalFortress.Web.csproj --runtime ${{ matrix.rid }}
+
+      - name: Determine version
+        id: version
         run: |
           version="$(dotnet msbuild DigitalFortress.Web/DigitalFortress.Web.csproj -target:MinVer -getProperty:MinVerVersion)"
+          test -n "$version" || { echo "::error::MinVer returned an empty version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # @spec DELIVERY-032 DELIVERY-033
+      - name: Publish Native AOT OCI archive
+        run: |
+          set -o pipefail
           dotnet publish DigitalFortress.Web/DigitalFortress.Web.csproj \
             --configuration Release \
+            --runtime ${{ matrix.rid }} \
             /t:PublishContainer \
-            /p:ContainerRegistry=ghcr.io \
-            "/p:ContainerRepository=${GITHUB_REPOSITORY_OWNER,,}/digital-fortress" \
-            "/p:ContainerImageTags=\"$version;validation\"" \
-            "/p:Version=$version" \
+            /p:ContainerRepository=digital-fortress \
+            /p:ContainerImageTags=smoke \
             /p:ContainerImageFormat=OCI \
-            "/p:ContainerArchiveOutputPath=$RUNNER_TEMP/digital-fortress-container.tar"
+            "/p:ContainerArchiveOutputPath=$RUNNER_TEMP/digital-fortress-linux-${{ matrix.arch }}.tar" \
+            "/p:Version=${{ steps.version.outputs.version }}" \
+            2>&1 | tee "$RUNNER_TEMP/aot-publish.log"
+          node .github/scripts/aot-warnings.mjs "$RUNNER_TEMP/aot-publish.log" .github/aot-warnings.allow.txt
+
+      - name: Enable the containerd image store
+        uses: docker/setup-docker-action@v5
+        with:
+          daemon-config: |
+            {
+              "features": { "containerd-snapshotter": true }
+            }
+
+      # @spec DELIVERY-034
+      - name: Smoke test container
+        run: |
+          set -euo pipefail
+          docker image load --input "$RUNNER_TEMP/digital-fortress-linux-${{ matrix.arch }}.tar"
+          container_id="$(docker run -d -p 8080:8080 \
+            -e ASPNETCORE_ENVIRONMENT=Development \
+            -e Oidc__Authority=https://identity.example.com \
+            -e Oidc__ClientId=smoke-test \
+            -e Oidc__ClientSecret=smoke-test \
+            -e Oidc__RequireHttpsMetadata=false \
+            -e ASPNETCORE_HTTP_PORTS=8080 \
+            digital-fortress:smoke)"
+          trap 'status=$?; if [ "$status" -ne 0 ]; then docker logs "$container_id" || true; fi; docker rm -f "$container_id" >/dev/null 2>&1 || true; exit "$status"' EXIT
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://localhost:8080/alive >/dev/null; then break; fi
+            if [ "$attempt" -eq 60 ]; then docker logs "$container_id"; exit 1; fi
+            sleep 2
+          done
+          curl --fail --silent http://localhost:8080/_framework/blazor.web.js >/dev/null
+          status="$(curl --silent --dump-header "$RUNNER_TEMP/manifest-headers.txt" --output "$RUNNER_TEMP/manifest.json" --write-out '%{http_code}' http://localhost:8080/api/manifest)"
+          test "$status" = 401
+          grep -qi 'Content-Type: application/problem+json' "$RUNNER_TEMP/manifest-headers.txt"
+
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: server-image-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digital-fortress-linux-${{ matrix.arch }}.tar
+          if-no-files-found: error
 
   release-checks:
     needs: changes
@@ -276,7 +360,7 @@ jobs:
 
   # @spec DELIVERY-026
   required:
-    needs: [changes, server, release-checks, linux-client, windows-client]
+    needs: [changes, server, server-image, release-checks, linux-client, windows-client]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -290,7 +374,7 @@ jobs:
 
   # @spec DELIVERY-027
   publish:
-    needs: [changes, server, release-checks, required]
+    needs: [changes, server, server-image, release-checks, required]
     if: >-
       github.event_name == 'push' &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) &&
@@ -311,26 +395,29 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-          cache: npm
-          cache-dependency-path: DigitalFortress.Web/package-lock.json
 
-      - name: Install Aspire CLI
-        run: |
-          dotnet tool install --tool-path "$HOME/.aspire/bin" aspire.cli --version 17.0.0
-          echo "$HOME/.aspire/bin" >> "$GITHUB_PATH"
-          "$HOME/.aspire/bin/aspire" --version
+      - name: Enable the containerd image store
+        uses: docker/setup-docker-action@v5
+        with:
+          daemon-config: |
+            {
+              "features": { "containerd-snapshotter": true }
+            }
+
+      - uses: actions/download-artifact@v4.6.2
+        with:
+          pattern: server-image-linux-*
+          path: ${{ runner.temp }}/server-images
+          merge-multiple: false
 
       - uses: azure/setup-helm@v4.3.1
         with:
           version: v3.15.4
 
-      - name: Install frontend dependencies
-        run: npm ci --prefix DigitalFortress.Web
-
       - name: Restore
         run: dotnet restore DigitalFortress.slnx
 
-      # @spec DELIVERY-013 DELIVERY-014 DELIVERY-015 DELIVERY-016
+      # @spec DELIVERY-013 DELIVERY-014 DELIVERY-015 DELIVERY-016 DELIVERY-035
       - name: Determine package names and version
         id: package
         run: |
@@ -365,21 +452,23 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin
           printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io --username "$GHCR_USERNAME" --password-stdin
 
-      - name: Publish container
+      # @spec DELIVERY-035
+      - name: Publish multi-architecture containers
         if: steps.package.outputs.publish == 'true'
         env:
           IMAGE_REPOSITORY: ${{ steps.package.outputs.repository }}
           VERSION: ${{ steps.package.outputs.version }}
           IMAGE_TAGS: ${{ steps.package.outputs.tags }}
         run: |
-          dotnet publish DigitalFortress.Web/DigitalFortress.Web.csproj \
-            --configuration Release \
-            /t:PublishContainer \
-            /p:ContainerRegistry=ghcr.io \
-            "/p:ContainerRepository=$IMAGE_REPOSITORY" \
-            "/p:ContainerImageTags=\"$IMAGE_TAGS\"" \
-            "/p:Version=$VERSION" \
-            /p:ContainerImageFormat=OCI
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            docker image load --input "$RUNNER_TEMP/server-images/server-image-linux-$arch/digital-fortress-linux-$arch.tar"
+            docker tag digital-fortress:smoke "ghcr.io/$IMAGE_REPOSITORY:$VERSION-linux-$arch"
+            docker push "ghcr.io/$IMAGE_REPOSITORY:$VERSION-linux-$arch"
+          done
+          while IFS= read -r tag; do
+            docker buildx imagetools create --tag "ghcr.io/$IMAGE_REPOSITORY:$tag" "ghcr.io/$IMAGE_REPOSITORY:$VERSION-linux-amd64" "ghcr.io/$IMAGE_REPOSITORY:$VERSION-linux-arm64"
+          done < <(printf '%s\n' "$IMAGE_TAGS" | tr ';' '\n')
 
       # @spec DELIVERY-015
       - name: Verify published container architectures

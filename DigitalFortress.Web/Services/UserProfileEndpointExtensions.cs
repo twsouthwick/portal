@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
 
@@ -99,7 +100,11 @@ public static class UserProfileEndpointExtensions
                     var migrated = await service.MigrateHideOfflineAppsAsync(context.User, tag,
                         await ReadBodyAsync(context.Request, "application/json", cancellationToken), cancellationToken);
                     snapshot = migrated.Snapshot;
-                    body = JsonSerializer.SerializeToElement(new { outcome = migrated.Outcome, profile = snapshot.Profile });
+                    body = UserProfileService.ToElement(new JsonObject
+                    {
+                        ["outcome"] = migrated.Outcome,
+                        ["profile"] = JsonNode.Parse(snapshot.Profile.GetRawText())
+                    });
                     break;
                 case Operation.Reset:
                     snapshot = await service.ResetAsync(context.User, tag, cancellationToken);
@@ -109,7 +114,7 @@ public static class UserProfileEndpointExtensions
                     throw new InvalidOperationException("Unknown profile operation.");
             }
             context.Response.Headers.ETag = snapshot.ETag;
-            return body is { } value ? Results.Json(value, statusCode: status) : Results.StatusCode(status);
+            return body is { } value ? Results.Json(value, WebJsonContext.Default.JsonElement, statusCode: status) : Results.StatusCode(status);
         }
         catch (UserProfileRequestException exception)
         {

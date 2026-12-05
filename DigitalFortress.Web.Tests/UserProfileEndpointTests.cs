@@ -138,6 +138,25 @@ public sealed class UserProfileEndpointTests
         Assert.Empty((await Body(await Send(client, HttpMethod.Get, subject: "bob")))["sites"]!.AsObject());
     }
 
+    // @spec AUTH-033
+    [Fact]
+    public async Task SiteCreationTreatsNullOptionalFieldsAsOmitted()
+    {
+        using var factory = new ProfileFactory();
+        using var client = factory.CreateClient();
+        var initial = await Send(client, HttpMethod.Get);
+        var create = await Send(client, HttpMethod.Post,
+            """{"name":"NAS","url":"https://nas.test","description":null,"icon":null,"categories":null}""",
+            Tag(initial), path: "/api/profile/sites", media: "application/json");
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var site = await Body(create);
+        Assert.Equal(new[] { "id", "name", "url" }, site.AsObject().Select(p => p.Key).Order());
+        var nullName = await Send(client, HttpMethod.Post,
+            """{"name":null,"url":"https://nas.test"}""", Tag(create),
+            path: "/api/profile/sites", media: "application/json");
+        Assert.Equal(HttpStatusCode.BadRequest, nullName.StatusCode);
+    }
+
     // @spec AUTH-032 AUTH-035 SITE-039 SITE-041
     [Theory]
     [InlineData("null")]

@@ -292,7 +292,8 @@ public sealed class KubernetesCatalogWatcher(
             var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (_, item) in sites.Items.OrderBy(entry => entry.Key, StringComparer.Ordinal))
             {
-                var resource = item.Deserialize<KubernetesDigitalFortressSiteResource>(KubernetesDigitalFortressProvider.JsonOptions)
+                // @spec DELIVERY-036
+                var resource = item.Deserialize(KubernetesJsonContext.Default.KubernetesDigitalFortressSiteResource)
                     ?? throw new InvalidDataException("Kubernetes returned an invalid DigitalFortressSite.");
                 var spec = KubernetesDigitalFortressProvider.ValidateSiteSpec(resource);
                 if (!ids.Add(spec.Id))

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.JSInterop;
 
 namespace DigitalFortress.Web.Browser;
@@ -64,7 +65,7 @@ internal sealed class JsClientBrowserSession : IClientBrowserSession, ILocalStor
     }
 
     // ILocalStorageProvider implementation
-    public async Task<T?> GetItemAsync<T>(string key)
+    public async Task<T?> GetItemAsync<[DynamicallyAccessedMembers(ILocalStorageProvider.JsonSerializedMembers)] T>(string key)
     {
         try
         {

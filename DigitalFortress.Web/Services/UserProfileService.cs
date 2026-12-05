@@ -68,7 +68,7 @@ public sealed class UserProfileService(IUserProfileProvider provider, UserProfil
                 }
             }
         }
-        Merge(profile, JsonSerializer.SerializeToElement(normalizedPatch));
+        Merge(profile, ToElement(normalizedPatch));
         profile["settings"] ??= new JsonObject();
         profile["sites"] ??= new JsonObject();
         ValidateCandidate(profile);
@@ -88,13 +88,16 @@ public sealed class UserProfileService(IUserProfileProvider provider, UserProfil
         var profile = EditableProfile(current);
         var id = Guid.NewGuid().ToString("D");
         var normalizedSite = JsonNode.Parse(site.GetRawText())!.AsObject();
+        foreach (var optional in new[] { "description", "icon", "categories" })
+            if (normalizedSite.TryGetPropertyValue(optional, out var value) && value is null)
+                normalizedSite.Remove(optional);
         NormalizeSite(normalizedSite);
         profile["sites"]![id] = normalizedSite;
         ValidateCandidate(profile);
         var snapshot = await SaveAsync(identity, current, profile, MigrationState(current), cancellationToken);
         var createdSite = profile["sites"]![id]!.DeepClone().AsObject();
         createdSite["id"] = id;
-        return new(JsonSerializer.SerializeToElement(createdSite), snapshot);
+        return new(ToElement(createdSite), snapshot);
     }
 
     // @spec AUTH-033 SITE-042 SITE-044
@@ -144,7 +147,7 @@ public sealed class UserProfileService(IUserProfileProvider provider, UserProfil
         if (operations.Parent is null)
             migration["hideOfflineAppsOperations"] = operations;
         operations[key] = new JsonObject { ["hideOfflineApps"] = value, ["outcome"] = outcome };
-        if (JsonSerializer.SerializeToUtf8Bytes(migration).Length > UserProfileValidation.MaxMigrationStateBytes)
+        if (JsonSerializer.SerializeToUtf8Bytes(migration, WebJsonContext.Default.JsonObject).Length > UserProfileValidation.MaxMigrationStateBytes)
             throw new UserProfileRequestException(413, "The migration history limit has been reached.");
         ValidateCandidate(profile);
         try
@@ -191,11 +194,14 @@ public sealed class UserProfileService(IUserProfileProvider provider, UserProfil
             throw new UserProfileDataException("Stored profile instance does not match the configured scope.");
         var profile = EditableProfile(record);
         profile["instanceId"] = record?.InstanceId ?? options.InstanceId!.Trim();
-        var representation = JsonSerializer.SerializeToElement(profile);
-        var validator = JsonSerializer.SerializeToUtf8Bytes(new
+        var representation = ToElement(profile);
+        var validator = JsonSerializer.SerializeToUtf8Bytes(new JsonObject
         {
-            identity.Issuer, identity.Subject, Generation = record?.Generation, Profile = representation
-        });
+            ["Issuer"] = identity.Issuer,
+            ["Subject"] = identity.Subject,
+            ["Generation"] = record?.Generation,
+            ["Profile"] = profile.DeepClone()
+        }, WebJsonContext.Default.JsonObject);
         return new(representation, $"\"{Convert.ToHexString(SHA256.HashData(validator))}\"");
     }
 
@@ -210,8 +216,8 @@ public sealed class UserProfileService(IUserProfileProvider provider, UserProfil
     {
         try
         {
-            var data = JsonSerializer.SerializeToElement(profile);
-            var state = JsonSerializer.SerializeToElement(migration);
+            var data = ToElement(profile);
+            var state = ToElement(migration);
             var saved = current is null
                 ? await provider.CreateAsync(identity, data, state, cancellationToken)
                 : await provider.UpdateAsync(identity, current.Generation, data, state, cancellationToken);
@@ -269,7 +275,7 @@ public sealed class UserProfileService(IUserProfileProvider provider, UserProfil
                 if (category is not JsonValue value || !value.TryGetValue<string>(out var text))
                     throw BadRequest("Categories must be strings.");
                 text = text.Trim();
-                if (seen.Add(text)) normalized.Add(text);
+                if (seen.Add(text)) normalized.Add((JsonNode)JsonValue.Create(text));
             }
             site["categories"] = normalized;
         }
@@ -281,7 +287,7 @@ public sealed class UserProfileService(IUserProfileProvider provider, UserProfil
         {
             var representation = profile.DeepClone().AsObject();
             representation["instanceId"] = options.InstanceId!.Trim();
-            UserProfileValidation.ValidateProfile(JsonSerializer.SerializeToElement(representation));
+            UserProfileValidation.ValidateProfile(ToElement(representation));
         }
         catch (UserProfileDataException exception)
         {
@@ -326,7 +332,7 @@ public sealed class UserProfileService(IUserProfileProvider provider, UserProfil
 
     private static void ValidateRequest(JsonElement value)
     {
-        if (JsonSerializer.SerializeToUtf8Bytes(value).Length > UserProfileValidation.MaxProfileBytes)
+        if (JsonSerializer.SerializeToUtf8Bytes(value, WebJsonContext.Default.JsonElement).Length > UserProfileValidation.MaxProfileBytes)
             throw new UserProfileRequestException(413, "The profile request exceeds 256 KiB.");
         RequireObject(value);
         RejectDuplicates(value);
@@ -343,6 +349,9 @@ public sealed class UserProfileService(IUserProfileProvider provider, UserProfil
             if (!allowed.Contains(property.Name, StringComparer.Ordinal))
                 throw BadRequest($"Field '{property.Name}' is not editable.");
     }
+
+    internal static JsonElement ToElement(JsonObject value) =>
+        JsonSerializer.SerializeToElement(value, WebJsonContext.Default.JsonObject);
 
     private static UserProfileRequestException BadRequest(string message) => new(400, message);
 }

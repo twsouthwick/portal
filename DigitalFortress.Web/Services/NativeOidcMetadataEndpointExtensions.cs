@@ -23,7 +23,7 @@ public static class NativeOidcMetadataEndpointExtensions
             oidc["ApiAudience"] ?? "digital-fortress-api",
             scopes);
 
-        // @spec AUTH-020 AUTH-021 AUTH-022
+        // @spec AUTH-020 AUTH-021 AUTH-022 DELIVERY-036
         endpoints.MapGet("/.well-known/digital-fortress-native-oidc", (HttpContext context) =>
         {
             if (string.IsNullOrWhiteSpace(metadata.ClientId))
@@ -32,7 +32,7 @@ public static class NativeOidcMetadataEndpointExtensions
             }
 
             context.Response.Headers.CacheControl = "no-cache";
-            return Results.Json(metadata);
+            return Results.Json(metadata, WebJsonContext.Default.NativeOidcMetadata);
         })
         .AllowAnonymous()
         .WithName("GetNativeOidcMetadata")
