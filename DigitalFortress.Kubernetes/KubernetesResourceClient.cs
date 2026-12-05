@@ -201,7 +201,9 @@ public sealed class KubernetesResourceClient : IKubernetesResourceClient
     {
         var response = await request;
         onConnected?.Invoke();
+#pragma warning disable CS0618 // Generated watch APIs cannot preserve raw events and response-header connection notification.
         return Task.FromResult(response).WatchAsync<JsonElement, T>(onError, cancellationToken);
+#pragma warning restore CS0618
     }
 
     private static string FieldSelector(KubernetesResourceKey key) => $"metadata.name={key.Name}";

@@ -82,12 +82,7 @@
         }
     }
 
-    private async Task OnHideOfflineChanged(bool value)
-    {
-        var save = Preference.SaveAsync(value);
-        StateHasChanged();
-        await save;
-    }
+    private Task OnHideOfflineChanged(bool value) => Preference.SaveAsync(value);
 
     private Task RetrySave() => OnHideOfflineChanged(Preference.Value);
 
@@ -95,13 +90,9 @@
     {
         var current = Interlocked.Increment(ref identityRevision);
         Preference.Clear();
-        StateHasChanged();
         var state = await Authentication.GetAuthenticationStateAsync();
         if (disposed || current != Volatile.Read(ref identityRevision)) return;
-        var refresh = Preference.RefreshAsync(state.User);
-        StateHasChanged();
-        await refresh;
-        if (!disposed) StateHasChanged();
+        await Preference.RefreshAsync(state.User);
     }
 
     // @spec UX-028 UX-032

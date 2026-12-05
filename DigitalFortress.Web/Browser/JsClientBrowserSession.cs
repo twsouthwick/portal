@@ -16,14 +16,36 @@ internal sealed class JsClientBrowserSession : IClientBrowserSession, ILocalStor
     {
         _jsRuntime = jsRuntime;
         _logger = logger;
-        _moduleTask = new Lazy<Task<IJSObjectReference>>(() =>
-            _jsRuntime.InvokeAsync<IJSObjectReference>("import", "./dist/app.js").AsTask());
+        _moduleTask = new Lazy<Task<IJSObjectReference>>(ImportModuleAsync);
     }
 
+    // @spec UX-007
+    private async Task<IJSObjectReference> ImportModuleAsync()
+    {
+        try
+        {
+            return await _jsRuntime.InvokeAsync<IJSObjectReference>("import", "./dist/app.js");
+        }
+        catch (JSException ex)
+        {
+            _logger.LogWarning(ex, "JavaScript error importing browser module");
+            throw;
+        }
+    }
+
+    // @spec UX-005 UX-007
     public async Task OpenUrlInNewTabAsync(string url)
     {
         var module = await _moduleTask.Value;
-        await module.InvokeVoidAsync("openUrlInNewTab", url);
+        try
+        {
+            await module.InvokeVoidAsync("openUrlInNewTab", url);
+        }
+        catch (JSException ex)
+        {
+            _logger.LogWarning(ex, "JavaScript error opening URL in new tab: {Url}", url);
+            throw;
+        }
     }
 
     public async Task<bool> LaunchAppUrlAsync(string url)
