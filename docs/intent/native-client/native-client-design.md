@@ -504,6 +504,16 @@ token rotation save can leave the prior credential entry intact. If
 invalidation also fails, it rejects the account switch and retains the prior
 active account so that it cannot be silently restored after restart.
 
+**Restart and refresh-token rotation (owner-approved 2026-12-04; issue #176).**
+The access JWT remains in memory and is never persisted. After restart, the
+client restores the account's refresh credential from secure storage, verifies
+the discovered issuer against the stored issuer, and requests a fresh access
+JWT. If the provider rotates the refresh token, the client saves its
+replacement to secure storage; a failed save is surfaced as a persistence
+warning and the client must not claim the refreshed credential will survive
+another restart. Expired or rejected refresh credentials require sign-in;
+network failures remain distinguishable from confirmed credential rejection.
+
 The cache contains only the authenticated, role-filtered client manifest DTO
 returned by `GET /api/manifest`, together with its ETag, account key, and
 refresh timestamp. It contains no token or unfiltered provider data. It is
@@ -829,7 +839,19 @@ webview-managed session. The system-browser cookie is never read, copied, or
 injected, so the first embedded visit can require an additional sign-in.
 On Linux and Windows desktop, store this session in a dedicated webview data
 directory rather than the Digital Fortress UI's profile. Android uses its app-wide
-WebView cookie manager, which is separate from the system browser.
+WebView cookie manager, which is separate from the system browser, and flushes
+that platform store when the embedded activity pauses. The client does not
+modify cookie contents or expiry.
+
+**Native session continuity (owner-approved 2026-12-04; issue #176).**
+Preserve cookies only in the isolated embedded webview profile and let the
+site or identity provider control their expiry. A provider-issued persistent
+cookie, including one obtained through its own Remember me option, may survive
+closing and reopening the app when the platform webview supports it. A
+session-only cookie may require the user to authenticate again after the
+webview session ends. The native app does not copy system-browser cookies,
+read or serialize embedded cookies, or change cookie expiration. Digital
+Fortress sign-out continues to clear the embedded profile.
 
 The host derives the identity-provider origin from the validated signed-in
 account. Top-level navigation is allowed only to the current site's HTTPS
