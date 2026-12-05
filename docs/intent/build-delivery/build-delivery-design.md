@@ -15,14 +15,24 @@ where they disagree.
 ## Build and Verification
 
 The .NET solution includes AppHost, ServiceDefaults, Core, Kubernetes, Web, Web.Tests, and Kubernetes.Tests. Shared target framework, language, and test-project settings live in `Directory.Build.props` and `Directory.Build.targets`.
+Both frontends use Vite and strict TypeScript checking. They align their
+TypeScript and Node typings versions and common strict compiler settings,
+while retaining environment-specific browser and Node configurations.
+
 Building the web project invokes npm dependency installation when needed and
-then the TypeScript/Webpack build (development mode for Debug, production
-otherwise). Before the SDK resolves project static web assets, the frontend
-target refreshes the `wwwroot/dist/**` Content items from Webpack's output.
-This includes JavaScript, CSS, and fonts on the first build from a clean
-checkout and removes stale evaluation-time items when Webpack cleans its output.
-Main CI builds and tests the
-solution and lints the Helm chart.
+then type-checks and bundles the frontend with Vite: development mode for
+Debug, production otherwise. The build preserves the browser interop ES-module
+exports and reconnect side effect, emits `wwwroot/dist/app.js`, `app.css`, and
+font files, and retains development source maps and production console
+removal. Before the SDK resolves project static web assets, the frontend target
+refreshes the `wwwroot/dist/**` Content items from the current output. This
+includes JavaScript, CSS, and fonts on the first build from a clean checkout
+and removes stale evaluation-time items when the bundler cleans its output.
+The Web watch command watches both type-checking and the development bundle.
+
+The native client keeps its Vite development server and HTML entry points.
+Main CI type-checks both frontends, builds and tests the solution, and lints
+the Helm chart.
 
 Client workflows build and smoke-test Linux and Windows desktop targets and
 Android x86_64 debug APKs. Shared UI assertions use adapters and workflows
@@ -323,7 +333,7 @@ including the legacy rolling `dev` release, remain untouched.
 
 | Decision | Current approach | Alternatives considered | Rationale |
 |---|---|---|---|
-| Web frontend build | npm typecheck/Webpack runs as part of the .NET web build. **[inferred]** | Independent frontend build or committed generated output. | `DigitalFortress.Web.csproj` owns npm build targets and generated output is ignored. |
+| Frontend toolchain | Vite and strict TypeScript checking for Web and the native client; the Web bundle remains part of the .NET build. | Keep separate bundlers; use one toolchain that replaces the client's Tauri dev server. | One bundler reduces tooling divergence while preserving Tauri development and Web's generated static-asset contract. |
 | Client verification | Platform-specific smoke and WebDriver/UI adapters share assertions. **[inferred]** | One platform or fully separate test suites. | CI and `DigitalFortress.Client/tests/` configure adapters across targets. |
 | Publishing trigger | Publish only on successful pushes to branch/tag triggers. **[inferred]** | Publish PR artifacts or manual-only releases. | Workflow conditions gate GHCR writes to pushes. |
 | Change-aware CI | **Owner-approved:** pull requests select jobs from changed paths in a tested script; pushes and manual dispatch run everything; each workflow reports one aggregate `required` check. | Workflow-level `paths` filters; merging Android into the build workflow; consolidating projects. | Path filters leave required checks pending, and merging workflows would change the native publisher's gate. Existing project boundaries already separate server, chart, and client inputs. |

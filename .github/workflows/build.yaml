@@ -164,6 +164,10 @@ jobs:
         working-directory: DigitalFortress.Client
         run: npm run typecheck
 
+      # @spec DELIVERY-038
+      - name: Check shared frontend toolchain
+        run: node --test --test-name-pattern='both frontends use' DigitalFortress.Web/frontend-build.test.mjs
+
       - name: Test Digital Fortress URL onboarding
         working-directory: DigitalFortress.Client/src-tauri
         run: cargo test --locked -p digital-fortress-onboarding -p digital-fortress-session
@@ -224,6 +228,10 @@ jobs:
 
       - name: Test browser preference migration
         run: node --test DigitalFortress.Web/ts/preference-migration.test.mjs
+
+      # @spec DELIVERY-037 DELIVERY-038
+      - name: Test frontend build contract
+        run: node --test DigitalFortress.Web/frontend-build.test.mjs
 
       - name: Restore
         run: dotnet restore DigitalFortress.slnx

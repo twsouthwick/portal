@@ -268,9 +268,9 @@ for the current workflow coverage.
 
 ## Frontend development
 
-Frontend sources are in `DigitalFortress.Web/ts` and `DigitalFortress.Web/css`. Webpack compiles
-and bundles them into `DigitalFortress.Web/wwwroot/dist`, which is generated and
-gitignored.
+Both frontends use Vite and strict TypeScript checking. Web sources are in
+`DigitalFortress.Web/ts` and `DigitalFortress.Web/css`; Vite bundles them into
+the generated, gitignored `DigitalFortress.Web/wwwroot/dist`.
 
 ```bash
 cd DigitalFortress.Web
@@ -279,6 +279,7 @@ npm run build   # type-check and create a production bundle
 npm run dev     # type-check and create a development bundle
 npm run watch   # watch TypeScript and bundle changes
 npm run clean   # remove generated output
+node --test frontend-build.test.mjs  # validate both Web bundle modes
 ```
 
 `IClientBrowserSession` is the browser-interoperability boundary used by Razor
