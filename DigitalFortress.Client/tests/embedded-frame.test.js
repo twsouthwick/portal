@@ -131,9 +131,11 @@ it('reports navigation errors and re-enables Back for retry', async () => {
 // @spec CLIENT-097
 it('renders a compact header with an icon-only Back and a root marker', async () => {
   const html = await readFile(new URL('../embedded-frame.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../src/embedded-frame.css', import.meta.url), 'utf8');
   assert.match(html, /<button id="frame-back"[^>]*aria-label="Back"/);
   assert.doesNotMatch(html, /<button id="frame-back"[^>]*>\s*Back\s*</);
   assert.match(html, /aria-hidden="true">·</);
+  assert.match(css, /#frame-location\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*2fr\)\s+auto\s+minmax\(0,\s*3fr\)/);
   const page = await framePage();
   page.events[0]({ payload: [] });
   assert.deepEqual(page.nodes.breadcrumbs.children.map(node => node.textContent), ['/']);

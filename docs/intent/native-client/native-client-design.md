@@ -764,8 +764,9 @@ respect mobile safe areas and the client's system light/dark theme.
 **[owner-approved 2026-12-04; issue #147]** The frame header is a single
 compact row: an icon-only ← Back button (accessible name “Back”, 44px touch
 target), the manifest site name, a subtle “·” divider, and the current page as
-breadcrumbs joined with “›”. At the site root, the page shows “/”. Errors
-appear below that row.
+breadcrumbs joined with “›”. If width is constrained, the site name truncates
+before the current breadcrumb path is hidden. At the site root, the page shows
+“/”. Errors appear below that row.
 
 **[owner-approved 2026-12-04; issue #147]** Loading is indicated in trusted
 app chrome. When an embedded site opens, a centered indeterminate spinner

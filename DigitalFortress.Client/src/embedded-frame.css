@@ -14,7 +14,8 @@ body { display: flex; flex-direction: column; }
   gap: 0 8px;
 }
 #frame-location {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr);
   align-items: baseline;
   gap: 8px;
   min-width: 0;
@@ -22,14 +23,13 @@ body { display: flex; flex-direction: column; }
   white-space: nowrap;
 }
 #site-name {
-  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 600;
 }
-.divider { flex: 0 0 auto; color: var(--muted); }
-#frame-location nav { flex: 1 1 0; min-width: 0; overflow: hidden; }
+.divider { color: var(--muted); }
+#frame-location nav { min-width: 0; overflow: hidden; }
 #breadcrumbs {
   display: flex;
   list-style: none;

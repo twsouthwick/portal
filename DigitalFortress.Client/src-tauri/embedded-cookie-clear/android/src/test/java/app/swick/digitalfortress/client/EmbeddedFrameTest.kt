@@ -215,6 +215,41 @@ class EmbeddedFrameTest {
         assertEquals("/", breadcrumbs.text.toString())
     }
 
+    // @spec CLIENT-097
+    @Test
+    fun longSiteNameKeepsBreadcrumbsVisibleOnNarrowHeader() {
+        val embedded = activity()
+        val view = WebView(embedded)
+        embedded.setContentView(view)
+        EmbeddedFrame.attach(
+            embedded,
+            view,
+            "A very long site name that would otherwise fill the entire header",
+            "https://media.example.com",
+            "https://login.example.com",
+        )
+        val back = button(view, "Back") as ImageButton
+        val header = back.parent as LinearLayout
+        val title = header.findViewWithTag<TextView>("embedded-title")
+        val breadcrumbs = header.findViewWithTag<TextView>("embedded-breadcrumbs")
+        EmbeddedFrame.updateBreadcrumbs(
+            view,
+            "https://media.example.com/library/movies",
+            "https://media.example.com",
+            "https://login.example.com",
+        )
+
+        val width = (320 * embedded.resources.displayMetrics.density).toInt()
+        header.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        header.layout(0, 0, width, header.measuredHeight)
+
+        assertTrue(title.measuredWidth > 0)
+        assertTrue(breadcrumbs.measuredWidth > 0)
+    }
+
     // @spec CLIENT-095 CLIENT-096
     @Test
     fun spinnerHidesTheSiteUntilFirstLoadEndsThenProgressTracksLaterLoads() {

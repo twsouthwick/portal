@@ -1,9 +1,9 @@
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 
-use digital_fortress_session::{SessionManager, SessionView};
 #[cfg(not(target_os = "android"))]
 use digital_fortress_session::{ExternalKind, validate_external};
+use digital_fortress_session::{SessionManager, SessionView};
 use tauri::{AppHandle, Manager, State};
 #[cfg(not(target_os = "android"))]
 use tauri::{
@@ -228,11 +228,41 @@ fn build_frame(
             tauri::LogicalSize::new(1024.0, 668.0),
         )
         .map_err(|error| format!("Could not create the embedded site view: {error}"))?;
+    #[cfg(target_os = "linux")]
+    site_view
+        .with_webview({
+            let load = load_state.clone();
+            let app = app.clone();
+            move |platform_view| {
+                use gtk::prelude::*;
+                use webkit2gtk::{LoadEvent, WebViewExt};
+
+                let native = platform_view.inner();
+                // Tao's window show recursively reveals GTK children unless they opt out.
+                native.set_no_show_all(true);
+                native.connect_load_changed(move |view, event| {
+                    if !matches!(event, LoadEvent::Started | LoadEvent::Finished) {
+                        return;
+                    }
+                    let finished = event == LoadEvent::Finished;
+                    if let Ok(mut state) = load.lock() {
+                        if state.record(finished) {
+                            let _ = view.show();
+                        }
+                        let _ = app.emit_to(FRAME_LABEL, "embedded-loading", *state);
+                    }
+                });
+            }
+        })
+        .map_err(|error| format!("Could not configure the embedded site view: {error}"))?;
     // @spec CLIENT-095
-    if !load_state.lock().is_ok_and(|state| state.loaded) {
+    site_view
+        .hide()
+        .map_err(|error| format!("Could not prepare the embedded site view: {error}"))?;
+    if load_state.lock().is_ok_and(|state| state.loaded) {
         site_view
-            .hide()
-            .map_err(|error| format!("Could not prepare the embedded site view: {error}"))?;
+            .show()
+            .map_err(|error| format!("Could not reveal the embedded site view: {error}"))?;
     }
     frame
         .show()
@@ -275,7 +305,9 @@ fn close_active_view<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<bool, Stri
 
 fn require_frame<R: tauri::Runtime>(caller: &tauri::Webview<R>) -> Result<(), String> {
     if caller.label() != FRAME_LABEL || caller.window().label() != FRAME_LABEL {
-        return Err("Embedded navigation is available only from the Digital Fortress frame.".to_owned());
+        return Err(
+            "Embedded navigation is available only from the Digital Fortress frame.".to_owned(),
+        );
     }
     Ok(())
 }
@@ -289,13 +321,37 @@ mod load_tests {
     fn first_load_end_reveals_once_and_later_loads_only_toggle_progress() {
         let mut state = LoadState::opening();
         assert!(!state.record(false));
-        assert_eq!(state, LoadState { loading: true, loaded: false });
+        assert_eq!(
+            state,
+            LoadState {
+                loading: true,
+                loaded: false
+            }
+        );
         assert!(state.record(true));
-        assert_eq!(state, LoadState { loading: false, loaded: true });
+        assert_eq!(
+            state,
+            LoadState {
+                loading: false,
+                loaded: true
+            }
+        );
         assert!(!state.record(false));
-        assert_eq!(state, LoadState { loading: true, loaded: true });
+        assert_eq!(
+            state,
+            LoadState {
+                loading: true,
+                loaded: true
+            }
+        );
         assert!(!state.record(true));
-        assert_eq!(state, LoadState { loading: false, loaded: true });
+        assert_eq!(
+            state,
+            LoadState {
+                loading: false,
+                loaded: true
+            }
+        );
     }
 }
 
@@ -468,7 +524,9 @@ pub async fn resize_embedded_site(
         let scale = window.scale_factor().map_err(|error| error.to_string())?;
         let height = f64::from(size.height) / scale;
         if !top.is_finite() || top <= 0.0 || top >= height {
-            return Err("The Digital Fortress frame does not leave room for the embedded site.".to_owned());
+            return Err(
+                "The Digital Fortress frame does not leave room for the embedded site.".to_owned(),
+            );
         }
         let site = app
             .get_webview(WINDOW_LABEL)

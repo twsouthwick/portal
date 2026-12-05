@@ -80,9 +80,9 @@ object EmbeddedFrame {
             addView(back, LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt()).apply {
                 marginEnd = padding
             })
-            addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f))
+            addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(divider)
-            addView(breadcrumbs, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(breadcrumbs, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f))
         }
         frame.addView(header)
         // @spec CLIENT-096

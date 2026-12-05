@@ -35,6 +35,7 @@ url = "2"
 keyring-core = "1.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "=0.18.2" }
 webkit2gtk = { version = "=2.0", features = ["v2_40"] }
 zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
 
