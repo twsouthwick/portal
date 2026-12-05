@@ -109,6 +109,18 @@ test('Helm exposes operator configuration without changing default workloads', a
   assert.match(configured, /name: UserProfile__InstanceId\s+value: "stable-instance"/);
   assert.match(configured, /name: UserProfile__Namespace\s+value: "profiles"/);
   assert.match(configured, /kind: Role\nmetadata:[\s\S]*?namespace: profiles[\s\S]*?resources: \["digitalfortressuserprofiles"\]\n    verbs: \["get", "create", "update"\]/);
+  for (const namespace of ['first', 'second']) {
+    const output = execFileSync('helm', [
+      'template', 'digital-fortress', './chart', '--namespace', namespace,
+      '--set', 'oidc.authority=https://identity.example.com',
+      '--set', 'oidc.existingSecret=digital-fortress-oidc',
+      '--set', 'userProfile.instanceId=stable-instance',
+      '--set', 'userProfile.namespace=profiles',
+    ], { encoding: 'utf8' });
+    const name = `${namespace}-digital-fortress-user-profiles`;
+    assert.match(output, new RegExp(`kind: Role\\nmetadata:\\n  name: ${name}\\n  namespace: profiles`));
+    assert.match(output, new RegExp(`kind: RoleBinding\\nmetadata:\\n  name: ${name}\\n  namespace: profiles[\\s\\S]*?kind: Role\\n  name: ${name}`));
+  }
   assert.doesNotMatch(render(null, ['--set', 'rbac.create=false']), /kind: (?:Cluster)?Role\n/);
   assert.doesNotMatch(defaults, /name: KUBERNETES_SERVICE_HOST/);
   assert.doesNotMatch(defaults, /Oidc__Native|Oidc__ApiAudience|imagePullSecrets|^\s+(resources|livenessProbe|readinessProbe|startupProbe|volumeMounts|volumes):\s*$/m);

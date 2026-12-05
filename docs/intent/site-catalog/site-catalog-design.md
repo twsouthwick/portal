@@ -154,7 +154,9 @@ through `POST /api/profile/migrations/hide-offline-apps`, with a
 client-generated migration ID and the current `If-Match`. The operation is
 atomic: if `hideOfflineApps` is already set, it preserves that value and
 records a safe skip; otherwise it stores the submitted value, including
-`false`, and records successful import. The result and migration ID are
+`false`, and records successful import. The provider accepts migration state
+on create as well as update, so the first import and its replay record are
+persisted in the same create-if-absent write. The result and migration ID are
 retained server-side so a retry with the same ID and body is repeat-safe; a
 reused ID with a different body is rejected. Idempotency replay is checked
 before the `If-Match` comparison so a lost successful response can be

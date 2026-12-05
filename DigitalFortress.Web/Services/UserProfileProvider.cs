@@ -31,7 +31,8 @@ public interface IUserProfileProvider
     Task<UserProfileRecord?> GetAsync(UserProfileIdentity identity, CancellationToken cancellationToken = default);
 
     Task<UserProfileRecord> CreateAsync(
-        UserProfileIdentity identity, JsonElement profile, CancellationToken cancellationToken = default);
+        UserProfileIdentity identity, JsonElement profile, JsonElement? migrationState = null,
+        CancellationToken cancellationToken = default);
 
     Task<UserProfileRecord> UpdateAsync(
         UserProfileIdentity identity,
@@ -79,6 +80,8 @@ public sealed class KubernetesUserProfileProvider(
     internal const string Version = "v1alpha1";
     internal const string Plural = "digitalfortressuserprofiles";
     internal const int MaxProfileBytes = 256 * 1024;
+    internal const int MaxMigrationStateBytes = 64 * 1024;
+    internal const int MaxResourceBytes = 1024 * 1024;
     internal const int SupportedSchemaVersion = 1;
     private const int MaxSites = 100;
 
@@ -93,12 +96,14 @@ public sealed class KubernetesUserProfileProvider(
     }
 
     public async Task<UserProfileRecord> CreateAsync(
-        UserProfileIdentity identity, JsonElement profile, CancellationToken cancellationToken = default)
+        UserProfileIdentity identity, JsonElement profile, JsonElement? migrationState = null,
+        CancellationToken cancellationToken = default)
     {
         var (instanceId, @namespace, name, identityHash) = ResolveScope(identity);
         ValidateProfile(profile);
+        ValidateMigrationState(migrationState);
         var generation = NewGeneration();
-        var resource = CreateResource(@namespace, name, instanceId, identityHash, generation, profile, null, null);
+        var resource = CreateResource(@namespace, name, instanceId, identityHash, generation, profile, migrationState, null);
         var created = await client.CreateAsync(@namespace, ToElement(resource), cancellationToken);
         return ReadRecord(created, instanceId, identityHash);
     }
@@ -116,6 +121,7 @@ public sealed class KubernetesUserProfileProvider(
             throw new UserProfileConflictException("A profile generation is required for an update.");
         }
         ValidateProfile(profile);
+        ValidateMigrationState(migrationState);
 
         var existing = await client.GetAsync(@namespace, name, cancellationToken)
             ?? throw new UserProfileConflictException("The profile no longer exists.");
@@ -249,10 +255,7 @@ public sealed class KubernetesUserProfileProvider(
         JsonElement? migrationState = null;
         if (spec.TryGetProperty("migrationState", out var migration))
         {
-            if (migration.ValueKind != JsonValueKind.Object)
-            {
-                throw new UserProfileDataException("The stored profile migration state is invalid.");
-            }
+            ValidateMigrationState(migration);
             migrationState = migration.Clone();
         }
 
@@ -263,6 +266,7 @@ public sealed class KubernetesUserProfileProvider(
     {
         if (profile.ValueKind != JsonValueKind.Object ||
             !profile.TryGetProperty("schemaVersion", out var schemaVersion) ||
+            schemaVersion.ValueKind != JsonValueKind.Number ||
             !schemaVersion.TryGetInt32(out var version) ||
             version != SupportedSchemaVersion ||
             !profile.TryGetProperty("settings", out var settings) ||
@@ -301,6 +305,8 @@ public sealed class KubernetesUserProfileProvider(
     private static void ValidateSite(string id, JsonElement site)
     {
         if (!Guid.TryParseExact(id, "D", out _) ||
+            id[14] is < '1' or > '8' ||
+            id[19] is not ('8' or '9' or 'a' or 'A' or 'b' or 'B') ||
             site.ValueKind != JsonValueKind.Object ||
             !site.TryGetProperty("name", out var name) ||
             name.ValueKind != JsonValueKind.String ||
@@ -371,6 +377,18 @@ public sealed class KubernetesUserProfileProvider(
 
     private static string NewGeneration() => Guid.NewGuid().ToString("N");
 
+    private static void ValidateMigrationState(JsonElement? migrationState)
+    {
+        if (migrationState is not { } migration)
+            return;
+        if (migration.ValueKind != JsonValueKind.Object ||
+            JsonSerializer.SerializeToUtf8Bytes(migration).Length > MaxMigrationStateBytes)
+        {
+            throw new UserProfileDataException(
+                $"Migration state must be an object of at most {MaxMigrationStateBytes} UTF-8 bytes.");
+        }
+    }
+
     private static string? GetString(JsonElement element, string property) =>
         element.ValueKind == JsonValueKind.Object &&
         element.TryGetProperty(property, out var value) &&
@@ -378,8 +396,14 @@ public sealed class KubernetesUserProfileProvider(
             ? value.GetString()
             : null;
 
-    private static JsonElement ToElement(JsonObject value) =>
-        JsonDocument.Parse(value.ToJsonString()).RootElement.Clone();
+    private static JsonElement ToElement(JsonObject value)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(value);
+        if (bytes.Length > MaxResourceBytes)
+            throw new UserProfileDataException($"A profile resource cannot exceed {MaxResourceBytes} UTF-8 bytes.");
+        using var document = JsonDocument.Parse(bytes);
+        return document.RootElement.Clone();
+    }
 }
 
 public sealed class KubernetesUserProfileResourceClient(Func<IKubernetes> kubernetesFactory)
@@ -440,6 +464,10 @@ public sealed class KubernetesUserProfileResourceClient(Func<IKubernetes> kubern
         {
             throw new UserProfileConflictException("The profile was created by another writer.", exception);
         }
+        catch (HttpOperationException exception) when (exception.Response?.StatusCode == HttpStatusCode.UnprocessableEntity)
+        {
+            throw new UserProfileDataException("Kubernetes rejected the profile resource as invalid.", exception);
+        }
         catch (HttpOperationException exception)
         {
             throw new UserProfileUnavailableException("Could not create the user profile in Kubernetes.", exception);
@@ -465,10 +493,13 @@ public sealed class KubernetesUserProfileResourceClient(Func<IKubernetes> kubern
                 cancellationToken: cancellationToken);
             return replaced.Clone();
         }
-        catch (HttpOperationException exception) when (
-            exception.Response?.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity)
+        catch (HttpOperationException exception) when (exception.Response?.StatusCode == HttpStatusCode.Conflict)
         {
             throw new UserProfileConflictException("The profile changed during the update.", exception);
+        }
+        catch (HttpOperationException exception) when (exception.Response?.StatusCode == HttpStatusCode.UnprocessableEntity)
+        {
+            throw new UserProfileDataException("Kubernetes rejected the profile resource as invalid.", exception);
         }
         catch (HttpOperationException exception) when (IsMissingProfile(exception, name))
         {
@@ -550,7 +581,8 @@ public static class UserProfileProviderExtensions
             Task.FromException<UserProfileRecord?>(Unavailable());
 
         public Task<UserProfileRecord> CreateAsync(
-            UserProfileIdentity identity, JsonElement profile, CancellationToken cancellationToken = default) =>
+            UserProfileIdentity identity, JsonElement profile, JsonElement? migrationState = null,
+            CancellationToken cancellationToken = default) =>
             Task.FromException<UserProfileRecord>(Unavailable());
 
         public Task<UserProfileRecord> UpdateAsync(

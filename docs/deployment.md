@@ -334,8 +334,13 @@ Encrypting only Secrets does not protect custom resources, and Digital
 Fortress does not apply application-managed encryption to these records.
 Follow the [Kubernetes encryption-at-rest guidance](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/)
 and verify that the API-server encryption configuration covers this resource.
-Authorized Kubernetes API readers can still read profile data if it is not
-encrypted. Back up profiles with the cluster's normal backup process and
+Existing objects remain in their previous storage format until rewritten after
+encryption is enabled. Follow the Kubernetes guidance to rewrite existing
+profiles and verify the resulting ciphertext in the underlying datastore;
+configuration alone does not prove that existing objects are encrypted.
+Authorized Kubernetes API readers receive plaintext even when encryption at
+rest is enabled, so restrict profile API access using Kubernetes RBAC.
+Back up profiles with the cluster's normal backup process and
 protect the CRD from pruning. Uninstalling the Helm release keeps the CRD;
 explicitly deleting it removes all profiles.
 

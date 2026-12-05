@@ -56,10 +56,12 @@ The initial durable profile provider uses a separate namespaced
 account-private profile plus its opaque generation and migration-completion
 state. The profile's Kubernetes name is derived from the server-controlled
 instance ID and validated issuer-plus-subject without exposing raw identity
-values. The configured instance ID is stable across restarts and host-name
-changes. Changing it intentionally selects a different profile namespace of
-identities; existing resources remain in place and are not migrated or joined
-by email.
+values. Migration state is a JSON object limited to 64 KiB of serialized UTF-8;
+the complete serialized resource submitted to Kubernetes is limited to 1 MiB.
+Both limits are checked before a create or update. The configured instance ID
+is stable across restarts and host-name changes. Changing it intentionally
+selects a different profile namespace of identities; existing resources remain
+in place and are not migrated or joined by email.
 
 The chart-managed profile CRD follows the current `crds.install` lifecycle:
 it is kept on Helm uninstall, can be omitted for an externally managed CRD,

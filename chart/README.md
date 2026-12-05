@@ -111,8 +111,11 @@ Profiles contain private site URLs and preferences. Before storing production
 profiles, configure and verify Kubernetes API-server encryption at rest for
 the `digitalfortressuserprofiles` resource on Kubernetes 1.26 or later.
 Encrypting only Secrets does not protect this custom resource. The application
-does not encrypt profile CRs itself. Back up the custom resources and CRD
-schema through the cluster's normal backup process.
+does not encrypt profile CRs itself. Existing objects must be rewritten after
+encryption is enabled and their ciphertext verified in the underlying datastore.
+Authorized Kubernetes API readers still receive plaintext, so restrict RBAC.
+Back up the custom resources and CRD schema through the cluster's normal backup
+process. See the [deployment guide](../docs/deployment.md) for details.
 
 ### Pod selectors
 
