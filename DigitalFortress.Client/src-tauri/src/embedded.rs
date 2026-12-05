@@ -117,10 +117,39 @@ fn is_loopback(url: &Url) -> bool {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadState {
+    loading: bool,
+    loaded: bool,
+}
+
+impl LoadState {
+    #[cfg(any(not(target_os = "android"), test))]
+    fn opening() -> Self {
+        Self {
+            loading: true,
+            loaded: false,
+        }
+    }
+
+    /// Records a main-frame load event and returns whether the remote view should now be revealed.
+    #[cfg(any(not(target_os = "android"), test))]
+    // @spec CLIENT-095 CLIENT-096
+    fn record(&mut self, finished: bool) -> bool {
+        self.loading = !finished;
+        let reveal = finished && !self.loaded;
+        self.loaded |= finished;
+        reveal
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct EmbeddedViewState {
     #[cfg(not(target_os = "android"))]
     navigation: Arc<Mutex<Option<NavigationPolicy>>>,
+    #[cfg(not(target_os = "android"))]
+    load: Arc<Mutex<LoadState>>,
     site_name: Arc<Mutex<Option<String>>>,
     lifecycle: Arc<tokio::sync::Mutex<()>>,
 }
@@ -130,6 +159,7 @@ fn build_frame(
     app: &AppHandle,
     site: &digital_fortress_session::EmbeddedSite,
     navigation: Arc<Mutex<Option<NavigationPolicy>>>,
+    load: Arc<Mutex<LoadState>>,
 ) -> Result<(), String> {
     let frontend = app
         .get_webview("main")
@@ -153,14 +183,25 @@ fn build_frame(
     let new_window_app = app.clone();
     let breadcrumb_app = app.clone();
     let breadcrumb_navigation = navigation.clone();
+    let load_state = load.clone();
     let builder = tauri::webview::WebviewBuilder::new(
         WINDOW_LABEL,
         WebviewUrl::External(site.site_url.clone()),
     )
     .on_navigation(move |url| navigation_allowed(&navigation_app, &navigation, url))
-    // @spec CLIENT-087 CLIENT-088
+    // @spec CLIENT-087 CLIENT-088 CLIENT-095 CLIENT-096
     .on_page_load(move |view, payload| {
-        if view.label() != WINDOW_LABEL || payload.event() != PageLoadEvent::Finished {
+        if view.label() != WINDOW_LABEL {
+            return;
+        }
+        let finished = payload.event() == PageLoadEvent::Finished;
+        if let Ok(mut state) = load.lock() {
+            if state.record(finished) {
+                let _ = view.show();
+            }
+            let _ = breadcrumb_app.emit_to(FRAME_LABEL, "embedded-loading", *state);
+        }
+        if !finished {
             return;
         }
         let Ok(state) = breadcrumb_navigation.lock() else {
@@ -178,7 +219,7 @@ fn build_frame(
     });
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let builder = builder.data_directory(profile_directory(app)?);
-    frame
+    let site_view = frame
         .as_ref()
         .window()
         .add_child(
@@ -187,6 +228,12 @@ fn build_frame(
             tauri::LogicalSize::new(1024.0, 668.0),
         )
         .map_err(|error| format!("Could not create the embedded site view: {error}"))?;
+    // @spec CLIENT-095
+    if !load_state.lock().is_ok_and(|state| state.loaded) {
+        site_view
+            .hide()
+            .map_err(|error| format!("Could not prepare the embedded site view: {error}"))?;
+    }
     frame
         .show()
         .and_then(|_| frame.set_focus())
@@ -231,6 +278,25 @@ fn require_frame<R: tauri::Runtime>(caller: &tauri::Webview<R>) -> Result<(), St
         return Err("Embedded navigation is available only from the Digital Fortress frame.".to_owned());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod load_tests {
+    use super::LoadState;
+
+    // @spec CLIENT-095 CLIENT-096
+    #[test]
+    fn first_load_end_reveals_once_and_later_loads_only_toggle_progress() {
+        let mut state = LoadState::opening();
+        assert!(!state.record(false));
+        assert_eq!(state, LoadState { loading: true, loaded: false });
+        assert!(state.record(true));
+        assert_eq!(state, LoadState { loading: false, loaded: true });
+        assert!(!state.record(false));
+        assert_eq!(state, LoadState { loading: true, loaded: true });
+        assert!(!state.record(true));
+        assert_eq!(state, LoadState { loading: false, loaded: true });
+    }
 }
 
 #[cfg(all(test, not(target_os = "android")))]
@@ -331,9 +397,11 @@ mod frame_tests {
 pub struct FrameInfo {
     site_name: String,
     breadcrumbs: Vec<String>,
+    #[serde(flatten)]
+    load: LoadState,
 }
 
-/// @spec CLIENT-063 CLIENT-087 CLIENT-088
+/// @spec CLIENT-063 CLIENT-087 CLIENT-088 CLIENT-095 CLIENT-096
 #[tauri::command]
 pub async fn embedded_frame_info(
     caller: tauri::Webview,
@@ -349,9 +417,17 @@ pub async fn embedded_frame_info(
         .clone()
         .ok_or("No embedded site is open.")?;
     let breadcrumbs = current_breadcrumbs(&app, &embedded);
+    #[cfg(not(target_os = "android"))]
+    let load = *embedded
+        .load
+        .lock()
+        .map_err(|_| "The embedded load state is unavailable.")?;
+    #[cfg(target_os = "android")]
+    let load = LoadState::default();
     Ok(FrameInfo {
         site_name,
         breadcrumbs,
+        load,
     })
 }
 
@@ -600,10 +676,19 @@ pub async fn open_site_in_app(
             .navigation
             .lock()
             .map_err(|_| "The embedded navigation policy is unavailable.")? = Some(policy);
+        *embedded
+            .load
+            .lock()
+            .map_err(|_| "The embedded load state is unavailable.")? = LoadState::opening();
     }
 
     #[cfg(not(target_os = "android"))]
-    let result = build_frame(&app, &site, embedded.navigation.clone());
+    let result = build_frame(
+        &app,
+        &site,
+        embedded.navigation.clone(),
+        embedded.load.clone(),
+    );
     #[cfg(target_os = "android")]
     let result = tauri_plugin_embedded_cookie_clear::open_site(
         &app,

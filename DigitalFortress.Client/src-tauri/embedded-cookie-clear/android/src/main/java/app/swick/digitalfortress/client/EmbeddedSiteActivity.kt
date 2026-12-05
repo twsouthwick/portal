@@ -71,14 +71,20 @@ class EmbeddedSiteActivity : AppCompatActivity() {
                     return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                 }
 
+                // @spec CLIENT-095 CLIENT-096
                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                    if (allowed(url)) return
+                    if (allowed(url)) {
+                        EmbeddedFrame.loadStarted(view)
+                        return
+                    }
                     view.stopLoading()
+                    EmbeddedFrame.loadFinished(view)
                     if (view.canGoBack()) view.goBack()
                     Toast.makeText(this@EmbeddedSiteActivity, "Blocked navigation outside this site.", Toast.LENGTH_LONG).show()
                 }
 
                 override fun onPageFinished(view: WebView, url: String) {
+                    EmbeddedFrame.loadFinished(view)
                     EmbeddedFrame.updateBreadcrumbs(view, url, siteUrl, issuer)
                 }
 
