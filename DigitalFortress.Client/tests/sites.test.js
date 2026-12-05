@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
-import { allSites, appsFor, badges, categoryTone, composeSites, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from '../src/sites.js';
+import { allSites, appsFor, categoriesForSave, badges, categoryTone, composeSites, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from '../src/sites.js';
 
 const settle = () => new Promise(resolve => setTimeout(resolve));
 const site = (id, categories = [], extra = {}) => ({ id, name: id, categories, apps: [], ...extra });
@@ -180,7 +180,7 @@ async function catalogPage(manifest, {
     addEventListener(name, handler) { listeners[`document:${name}`] = handler; },
   };
   runInNewContext(script, {
-    allSites, appsFor, badges, categoryTone, composeSites, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories,
+    allSites, appsFor, categoriesForSave, badges, categoryTone, composeSites, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories,
     marked: { parse: markdown => markdown },
     DOMPurify: { sanitize: html => html },
     URL,
@@ -362,6 +362,45 @@ it('offers sign-in for profile authentication failures and keeps same-account in
   await page.elements['header-signin'].click();
   assert.equal(page.elements['personal-editor'].hidden, false);
   assert.equal(page.elements['personal-name'].value, 'Keep this draft');
+});
+
+// @spec CLIENT-111
+it('discards a draft after reauthentication when the account cannot be confirmed', async () => {
+  let profile = profileView(false);
+  const page = await catalogPage({ sites: [] }, { commands: {
+    profile_startup: () => profile, refresh_profile: () => profile,
+    sign_in: () => ({ status: 'upToDate', manifest: { sites: [] } }),
+  } });
+  await page.elements['personal-add'].click();
+  page.elements['personal-name'].value = 'Previous account';
+  profile = profileView(false, { scope: null, status: 'failed', canWrite: false, error: 'HTTP 503' });
+  await page.elements['header-signin'].click();
+  assert.equal(page.elements['personal-editor'].hidden, true);
+  assert.equal(page.elements['personal-name'].value, '');
+});
+
+// @spec CLIENT-110 CLIENT-111
+it('keeps a failed draft until the user cancels and preserves comma-containing categories', async () => {
+  const id = '123e4567-e89b-42d3-a456-426614174000';
+  const sites = { [id]: { name: 'Lunch', url: 'https://lunch.test', categories: ['Food, Drinks'] } };
+  let outcome = 'conflict';
+  const page = await catalogPage(null, { browse: 'all', commands: {
+    profile_startup: () => profileView(false, { sites }), refresh_profile: () => profileView(false, { sites }),
+    save_personal_site: () => profileView(false, { sites, outcome }),
+  } });
+  const { elements } = page;
+  await elements['site-groups'].querySelectorAll('.site-details-action')[0].click();
+  await elements['site-details'].querySelectorAll('.personal-edit-action')[0].click();
+  elements['personal-name'].value = 'Dinner';
+  await elements['personal-save'].click();
+  assert.equal(page.calls.at(-1).args.fields.categories[0], 'Food, Drinks');
+  assert.equal(elements['personal-add'].disabled, true);
+  await elements['site-groups'].querySelectorAll('.site-details-action')[0].click();
+  assert.equal(elements['site-details'].querySelectorAll('.personal-edit-action')[0].disabled, true);
+  assert.equal(elements['site-details'].querySelectorAll('.personal-delete-action')[0].disabled, true);
+  assert.equal(elements['personal-name'].value, 'Dinner');
+  await elements['personal-cancel'].click();
+  assert.equal(elements['personal-add'].disabled, false);
 });
 
 // @spec CLIENT-030 CLIENT-040 CLIENT-074 CLIENT-077 CLIENT-085 CLIENT-086 CLIENT-094
@@ -2035,4 +2074,12 @@ it('ignores a delayed refresh response older than a pushed unavailable view', as
   assert.equal(page.elements['refresh-status'].textContent, 'Server unavailable');
   assert.match(page.elements['site-groups'].textContent, /temporarily unavailable/);
   assert.deepEqual(page.elements['site-groups'].querySelectorAll('.site-card'), []);
+});
+
+// @spec CLIENT-110
+it('keeps unchanged saved categories exactly and splits edited category text', () => {
+  const saved = ['Food, Drinks', 'Tools'];
+  assert.deepEqual(categoriesForSave('Food, Drinks, Tools', saved), saved);
+  assert.deepEqual(categoriesForSave('Food, Tools ,', saved), ['Food', 'Tools']);
+  assert.deepEqual(categoriesForSave('', []), []);
 });

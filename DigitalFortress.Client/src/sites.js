@@ -14,6 +14,16 @@ export function composeSites(managed, personal) {
 }
 
 /** @spec CLIENT-041 */
+/**
+ * Converts the comma-separated category field for saving. An unchanged field keeps the saved
+ * categories exactly, so names that contain commas are not split.
+ * @spec CLIENT-110
+ */
+export function categoriesForSave(text, saved = []) {
+  if (text === saved.join(', ')) return [...saved];
+  return text.split(',').map(value => value.trim()).filter(Boolean);
+}
+
 export function groupSites(sites) {
   const groups = new Map();
   const add = (category, site) => {

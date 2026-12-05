@@ -2,7 +2,7 @@
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import { allSites, appsFor, badges, categoryTone, composeSites, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from './sites.js';
+import { allSites, appsFor, categoriesForSave, badges, categoryTone, composeSites, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from './sites.js';
 
 const invoke = window.__TAURI__?.core?.invoke;
 const $ = id => document.getElementById(id);
@@ -92,8 +92,9 @@ function clearPersonalDraft() {
 
 /** @spec CLIENT-110 CLIENT-111 */
 function editPersonalSite(site = null, deleting = false) {
-  if (preferenceBusy || signingIn || !preferenceView?.canWrite) return;
-  personalDraft = { scope: preferenceView.scope, id: site?.personalId ?? null, deleting };
+  if (personalDraft || preferenceBusy || signingIn || !preferenceView?.canWrite) return;
+  personalDraft = { scope: preferenceView.scope, id: site?.personalId ?? null, deleting, confirmed: true,
+    categories: site?.categories ?? [] };
   for (const [key, field] of Object.entries(personalFields)) {
     field.value = key === 'categories' ? (site?.categories ?? []).join(', ') : site?.[key] ?? '';
   }
@@ -110,7 +111,7 @@ function editPersonalSite(site = null, deleting = false) {
 /** @spec CLIENT-104 CLIENT-110 CLIENT-111 */
 function renderPersonalSites() {
   const disabled = signingIn || preferenceBusy || !preferenceView?.canWrite;
-  $('personal-add').disabled = disabled;
+  $('personal-add').disabled = disabled || !!personalDraft;
   $('personal-save').disabled = disabled;
   $('personal-confirm-delete').disabled = disabled;
   $('personal-cancel').disabled = preferenceBusy;
@@ -133,7 +134,7 @@ async function savePersonalSite() {
   const fields = draft.deleting ? null : Object.fromEntries(Object.entries(personalFields)
     .filter(([key, field]) => key === 'name' || key === 'url' || field.value?.trim())
     .map(([key, field]) => [key, key === 'categories'
-      ? field.value.split(',').map(value => value.trim()).filter(Boolean) : field.value]));
+      ? categoriesForSave(field.value, draft.categories) : field.value]));
   preferenceBusy = true;
   render();
   try {
@@ -207,6 +208,7 @@ function resetPreference({ keepDraft = false } = {}) {
   scopeWarning = null;
   if (!keepDraft) preferenceDraft = null;
   if (!keepDraft) clearPersonalDraft();
+  else if (personalDraft) personalDraft.confirmed = false;
   hideOffline = false;
   hideOfflineSwitch.checked = false;
   hideOfflineSwitch.disabled = true;
@@ -216,11 +218,13 @@ function setPreference(next, epoch) {
   if (epoch !== preferenceEpoch || !Number.isSafeInteger(next?.revision) || next.revision <= preferenceRevision) return false;
   preferenceRevision = next.revision;
   if (personalDraft && next.scope !== personalDraft.scope) {
-    // A scope-less transient error cannot be used to transfer a draft to a new account.
-    if (next.scope || next.status === 'signedOut') {
+    // A scope-less transient error keeps a draft only when its account was not re-established since.
+    if (next.scope || next.status === 'signedOut' || (!personalDraft.confirmed && next.status !== 'loading')) {
       clearPersonalDraft();
-      scopeWarning = 'The account or instance changed; the previous personal-site draft was discarded.';
+      scopeWarning = 'The account or instance changed or could not be confirmed; the previous personal-site draft was discarded.';
     }
+  } else if (personalDraft) {
+    personalDraft.confirmed = true;
   }
   if (preferenceDraft && next.scope && preferenceDraft.scope !== next.scope) {
     preferenceDraft = null;
@@ -839,9 +843,9 @@ function renderDetails() {
         : null,
       site.source === 'personal'
         ? [
-          h('button', { class: 'chip-button personal-edit-action', type: 'button', disabled: preferenceBusy || !preferenceView?.canWrite,
+          h('button', { class: 'chip-button personal-edit-action', type: 'button', disabled: preferenceBusy || !preferenceView?.canWrite || !!personalDraft,
             onclick: () => editPersonalSite(site) }, 'Edit personal site'),
-          h('button', { class: 'chip-button personal-delete-action', type: 'button', disabled: preferenceBusy || !preferenceView?.canWrite,
+          h('button', { class: 'chip-button personal-delete-action', type: 'button', disabled: preferenceBusy || !preferenceView?.canWrite || !!personalDraft,
             onclick: () => editPersonalSite(site, true) }, 'Delete personal site'),
         ] : null),
       apps.length ? h('section', { class: 'details-section' },
