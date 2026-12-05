@@ -313,6 +313,12 @@ jobs:
             sleep 2
           done
           curl --fail --silent http://localhost:8080/_framework/blazor.web.js >/dev/null
+          js_status="$(curl --silent --show-error --dump-header "$RUNNER_TEMP/js-headers.txt" --output /dev/null --write-out '%{http_code}' http://localhost:8080/dist/app.js)"
+          test "$js_status" = 200
+          grep -qi 'Content-Type: text/javascript' "$RUNNER_TEMP/js-headers.txt"
+          css_status="$(curl --silent --show-error --dump-header "$RUNNER_TEMP/css-headers.txt" --output /dev/null --write-out '%{http_code}' http://localhost:8080/dist/app.css)"
+          test "$css_status" = 200
+          grep -qi 'Content-Type: text/css' "$RUNNER_TEMP/css-headers.txt"
           status="$(curl --silent --dump-header "$RUNNER_TEMP/manifest-headers.txt" --output "$RUNNER_TEMP/manifest.json" --write-out '%{http_code}' http://localhost:8080/api/manifest)"
           test "$status" = 401
           grep -qi 'Content-Type: application/problem+json' "$RUNNER_TEMP/manifest-headers.txt"

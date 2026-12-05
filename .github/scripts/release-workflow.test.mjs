@@ -15,6 +15,19 @@ const job = (name) => {
   return next === -1 ? buildWorkflow.slice(start) : buildWorkflow.slice(start, start + 1 + next);
 };
 
+// @spec DELIVERY-001
+test('frontend generation refreshes Content before the SDK discovers static assets', () => {
+  const target = webProject.match(/<Target Name="CompileTypeScript"[\s\S]*?<\/Target>/)?.[0];
+  assert.ok(target, 'frontend build target exists');
+  assert.match(target, /BeforeTargets="ResolveProjectStaticWebAssets"/);
+  assert.match(target, /<Content Remove="wwwroot\/dist\/\*\*" \/>/);
+  assert.match(target, /<Content Include="wwwroot\/dist\/\*\*" \/>/);
+  assert.ok(target.indexOf('<Content Remove=') < target.indexOf('<Exec '),
+    'remove evaluation-time items before Webpack deletes stale files');
+  assert.ok(target.indexOf('<Content Include=') > target.lastIndexOf('<Exec '),
+    'include only current files after Webpack has cleaned and rebuilt its output');
+});
+
 // @spec DELIVERY-032
 test('server image is compiled with Native AOT per architecture on matching runners', () => {
   assert.match(webProject, /<PublishAot>true<\/PublishAot>/);
@@ -64,6 +77,12 @@ test('each Native AOT image is smoke-tested before it is uploaded for publishing
   assert.match(image, /Oidc__RequireHttpsMetadata=false/);
   assert.match(image, /\/alive/);
   assert.match(image, /\/_framework\/blazor\.web\.js/);
+  for (const [asset, contentType] of [['js', 'text/javascript'], ['css', 'text/css']]) {
+    assert.match(image, new RegExp(`curl[^\\n]*--write-out[^\\n]*http://localhost:8080/dist/app\\.${asset}`));
+    assert.match(image, new RegExp(`test "\\$${asset}_status" = 200`));
+    assert.match(image, new RegExp(`grep -qi 'Content-Type: ${contentType}' "\\$RUNNER_TEMP/${asset}-headers.txt"`));
+  }
+  assert.doesNotMatch(image, /curl[^\n]*(?:--location| -L\b)/);
   assert.match(image, /\/api\/manifest[\s\S]*401[\s\S]*application\/problem\+json/);
 });
 
