@@ -808,7 +808,7 @@ fn build_window(
         .map_err(|error| format!("Could not open the embedded site: {error}"))
 }
 
-/// @spec CLIENT-050 CLIENT-051 CLIENT-052 CLIENT-063 CLIENT-066 CLIENT-070 CLIENT-105
+/// @spec CLIENT-050 CLIENT-051 CLIENT-052 CLIENT-063 CLIENT-066 CLIENT-070 CLIENT-105 CLIENT-116
 #[tauri::command]
 pub async fn open_site_in_app(
     app: AppHandle,

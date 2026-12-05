@@ -252,6 +252,31 @@ button:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* @spec CLIENT-110 */
+.personal-sites {
+  margin-bottom: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.personal-editor {
+  display: grid;
+  gap: .5rem;
+  margin-top: .75rem;
+}
+
+.personal-editor input,
+.personal-editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: .6rem;
+  border: 1px solid var(--border-strong);
+  border-radius: .25rem;
+  color: var(--text);
+  background: var(--surface-2);
+  font: inherit;
+}
+
 /* @spec CLIENT-028 */
 .connection-status[data-state] {
   position: relative;

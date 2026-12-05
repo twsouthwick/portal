@@ -108,7 +108,7 @@ smoke scripts.
 | Live catalog subscription | CLIENT-078 to CLIENT-084 |
 | Connectivity banner and home-network context | CLIENT-101 to CLIENT-104 |
 | Native session continuity | CLIENT-105, CLIENT-106 |
-| Server-backed user profile | CLIENT-098 to CLIENT-100, CLIENT-107 to CLIENT-112 |
+| Server-backed user profile | CLIENT-098 to CLIENT-100, CLIENT-107 to CLIENT-116 |
 
 ## Key Findings
 

@@ -150,6 +150,20 @@ remains in memory. The old WebView key is unscoped, may belong to a prior user,
 and is imported automatically with a scoped, idempotent journal; pending values
 are retained on failure and never transferred to a different scope. The native
 origin, credentials, managed catalog cache, and Browse sites choice stay local.
+The same Rust profile view carries validated personal sites. The WebView
+composes `managed:<id>` and `personal:<uuid>` entries for presentation only,
+leaving the encrypted managed manifest unchanged. `save_personal_site` sends
+POST creation or a site-scoped conditional merge PATCH for edits and deletion;
+creation inserts the validated normalized server response and its UUID into
+the preceding profile with the returned ETag. Preference writes and site writes
+share that snapshot. Conflict/missing-site responses refresh without replaying
+the mutation; the inline editor retains same-scope input for explicit retry.
+Both personal system-browser and embedded launches resolve the source-qualified
+ID in Rust against the active validated account profile, including its approved
+encrypted cache. Personal entries remain visible without a managed manifest,
+including during managed-catalog `503` responses, and have no health probes or
+managed authorization/content. HTTPS embedded launches retain the existing
+isolated webview and origin policy.
 
 Run migration storage tests with
 `node --test DigitalFortress.Web/ts/preference-migration.test.mjs` (Node.js 24),

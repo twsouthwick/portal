@@ -213,6 +213,15 @@ async fn refresh_profile(app: AppHandle, session: State<'_, SessionManager>) -> 
     Ok(session.refresh_profile(&saved_origin(&app)?).await)
 }
 
+/// @spec CLIENT-110 CLIENT-111 CLIENT-108
+#[tauri::command]
+async fn save_personal_site(
+    app: AppHandle, session: State<'_, SessionManager>, scope: String,
+    id: Option<String>, fields: Option<serde_json::Value>,
+) -> Result<ProfileView, String> {
+    Ok(session.save_personal_site(&saved_origin(&app)?, &scope, id.as_deref(), fields).await)
+}
+
 /// @spec CLIENT-107 CLIENT-108
 #[tauri::command]
 async fn save_hide_offline_apps(
@@ -383,7 +392,7 @@ async fn launch_site_app(
 }
 
 /// Opens only the HTTP destination of an available site in the active manifest.
-/// @spec CLIENT-091
+/// @spec CLIENT-091 CLIENT-113
 #[tauri::command]
 async fn open_site_in_browser(
     app: AppHandle,
@@ -394,7 +403,7 @@ async fn open_site_in_browser(
     let url = session
         .http_site_url(&origin, &site_id)
         .await
-        .ok_or("This HTTP site is not available in the active catalog.")?;
+        .ok_or("This site is not available in the active catalog or account profile.")?;
     app.opener()
         .open_url(url.as_str(), None::<&str>)
         .map_err(|error| error.to_string())
@@ -479,6 +488,7 @@ pub fn run() {
             refresh_manifest,
             profile_startup,
             refresh_profile,
+            save_personal_site,
             save_hide_offline_apps,
             migrate_hide_offline_apps,
             sign_in,

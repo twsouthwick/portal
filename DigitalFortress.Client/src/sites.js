@@ -2,6 +2,17 @@
 
 const OTHER = 'Other';
 
+/** Presentation only: never write these entries to the managed manifest cache. @spec CLIENT-106 CLIENT-112 */
+export function composeSites(managed, personal) {
+  return [
+    ...(managed ?? []).map(site => ({ ...site, id: `managed:${site.id}`, source: 'managed' })),
+    ...Object.entries(personal ?? {}).map(([id, fields]) => ({
+      ...fields, id: `personal:${id}`, personalId: id, source: 'personal',
+      isAvailable: true, apps: [], usageInstructions: '', isPrivate: false, isInternal: false,
+    })),
+  ];
+}
+
 /** @spec CLIENT-041 */
 export function groupSites(sites) {
   const groups = new Map();
@@ -54,7 +65,7 @@ export function iconClass(icon) {
 
 /** @spec CLIENT-042 CLIENT-076 */
 export function badges(site) {
-  return [site.isAvailable === false && 'Offline', site.isPrivate && 'Private', site.isInternal && 'Internal'].filter(Boolean);
+  return [site.source === 'personal' && 'Personal', site.isAvailable === false && 'Offline', site.isPrivate && 'Private', site.isInternal && 'Internal'].filter(Boolean);
 }
 
 function scheme(url) {

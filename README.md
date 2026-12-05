@@ -118,6 +118,13 @@ visible when the managed catalog is unavailable. Personal sites have no roles,
 usage guides, app links, availability checks, or click tracking. A save that
 fails or conflicts with another session keeps your entry and asks you to save
 again; **Refresh personal sites** reloads the server copy.
+Native users can use **Add site** above the catalog and the personal site's
+Details actions to edit or confirm deletion. The same account-backed sites
+remain usable when the managed catalog is unavailable. **Refresh** reloads
+the saved profile without discarding an unsaved draft; disconnected encrypted
+copies are labeled stale and read-only. HTTP and HTTPS personal sites can open
+in the system browser, while HTTPS also supports **Open in app** in the
+isolated viewer.
 Sites without a selector are considered online.
 Pod reads require `list` permission, supplied by the chart.
 This replaces `workloadRef`; migrate existing resources and update CRD/RBAC

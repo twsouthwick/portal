@@ -2,7 +2,7 @@
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import { allSites, appsFor, badges, categoryTone, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from './sites.js';
+import { allSites, appsFor, badges, categoryTone, composeSites, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from './sites.js';
 
 const invoke = window.__TAURI__?.core?.invoke;
 const $ = id => document.getElementById(id);
@@ -78,6 +78,82 @@ let latestViewRevision = -1;
 let settingsOpen = false;
 let pendingSiteId = null;
 let renderedCategoryLayout;
+let personalDraft = null;
+const personalFields = Object.fromEntries(['name', 'url', 'description', 'icon', 'categories']
+  .map(key => [key, $(`personal-${key}`)]));
+
+function clearPersonalDraft() {
+  personalDraft = null;
+  for (const field of Object.values(personalFields)) field.value = '';
+  $('personal-editor').hidden = true;
+  $('personal-delete').hidden = true;
+  $('personal-cancel').hidden = true;
+}
+
+/** @spec CLIENT-110 CLIENT-111 */
+function editPersonalSite(site = null, deleting = false) {
+  if (preferenceBusy || signingIn || !preferenceView?.canWrite) return;
+  personalDraft = { scope: preferenceView.scope, id: site?.personalId ?? null, deleting };
+  for (const [key, field] of Object.entries(personalFields)) {
+    field.value = key === 'categories' ? (site?.categories ?? []).join(', ') : site?.[key] ?? '';
+  }
+  $('personal-title').textContent = site ? `Edit ${site.name}` : 'Add personal site';
+  $('personal-editor').hidden = deleting;
+  $('personal-delete').hidden = !deleting;
+  $('personal-cancel').hidden = false;
+  openSiteId = null;
+  render();
+  (deleting ? $('personal-confirm-delete') : personalFields.name).focus();
+  resetScroll();
+}
+
+/** @spec CLIENT-104 CLIENT-110 CLIENT-111 */
+function renderPersonalSites() {
+  const disabled = signingIn || preferenceBusy || !preferenceView?.canWrite;
+  $('personal-add').disabled = disabled;
+  $('personal-save').disabled = disabled;
+  $('personal-confirm-delete').disabled = disabled;
+  $('personal-cancel').disabled = preferenceBusy;
+  for (const field of Object.values(personalFields)) field.disabled = disabled;
+  const messages = [];
+  if (personalDraft) messages.push('Unsaved personal-site changes.');
+  if (!preferenceView?.canWrite) messages.push('Personal sites are read-only. Connect, sign in and Refresh before making changes.');
+  if (preferenceView?.status === 'stale') messages.push('Last saved personal sites are stale.');
+  if (preferenceView?.error) messages.push(preferenceView.error);
+  if (scopeWarning) messages.push(scopeWarning);
+  $('personal-status').textContent = messages.join(' ');
+  $('personal-status').hidden = !messages.length;
+}
+
+/** @spec CLIENT-110 CLIENT-111 CLIENT-108 */
+async function savePersonalSite() {
+  const draft = personalDraft;
+  const epoch = preferenceEpoch;
+  if (!draft || preferenceBusy || !preferenceView?.canWrite || draft.scope !== preferenceView.scope) return;
+  const fields = draft.deleting ? null : Object.fromEntries(Object.entries(personalFields)
+    .filter(([key, field]) => key === 'name' || key === 'url' || field.value?.trim())
+    .map(([key, field]) => [key, key === 'categories'
+      ? field.value.split(',').map(value => value.trim()).filter(Boolean) : field.value]));
+  preferenceBusy = true;
+  render();
+  try {
+    const result = await invoke('save_personal_site', { scope: draft.scope, id: draft.id, fields });
+    if (!setPreference(result, epoch)) return;
+    if (result.scope === draft.scope && result.outcome === 'saved') clearPersonalDraft();
+  } catch (error) {
+    if (epoch === preferenceEpoch) {
+      preferenceView = { ...preferenceView, status: 'stale', canWrite: false,
+        error: `Personal-site changes are not saved. Refresh and review before retrying. ${String(error)}` };
+    }
+  } finally {
+    finishPreferenceOperation(epoch);
+  }
+}
+
+$('personal-add').addEventListener('click', () => editPersonalSite());
+$('personal-save').addEventListener('click', savePersonalSite);
+$('personal-confirm-delete').addEventListener('click', savePersonalSite);
+$('personal-cancel').addEventListener('click', () => { clearPersonalDraft(); render(); $('personal-add').focus(); });
 
 /** Records a navigation step so platform back (Android's WebView `goBack`) returns to it. */
 function pushStep(step) {
@@ -130,6 +206,7 @@ function resetPreference({ keepDraft = false } = {}) {
   migrationError = null;
   scopeWarning = null;
   if (!keepDraft) preferenceDraft = null;
+  if (!keepDraft) clearPersonalDraft();
   hideOffline = false;
   hideOfflineSwitch.checked = false;
   hideOfflineSwitch.disabled = true;
@@ -138,6 +215,13 @@ function resetPreference({ keepDraft = false } = {}) {
 function setPreference(next, epoch) {
   if (epoch !== preferenceEpoch || !Number.isSafeInteger(next?.revision) || next.revision <= preferenceRevision) return false;
   preferenceRevision = next.revision;
+  if (personalDraft && next.scope !== personalDraft.scope) {
+    // A scope-less transient error cannot be used to transfer a draft to a new account.
+    if (next.scope || next.status === 'signedOut') {
+      clearPersonalDraft();
+      scopeWarning = 'The account or instance changed; the previous personal-site draft was discarded.';
+    }
+  }
   if (preferenceDraft && next.scope && preferenceDraft.scope !== next.scope) {
     preferenceDraft = null;
     scopeWarning = 'The account or instance changed; the previous unsaved preference was not transferred.';
@@ -379,6 +463,10 @@ function showBanner(message, { state = 'info', cancellable = false } = {}) {
 async function openExternal(url, kind, site) {
   if (site?.isAvailable === false) return;
   try {
+    if (site?.source === 'personal') {
+      await invoke('open_site_in_browser', { siteId: site.id });
+      return;
+    }
     await invoke('open_external', { url, kind });
   } catch (error) {
     showBanner(String(error), { state: 'error' });
@@ -595,7 +683,7 @@ function closeSettings() {
 }
 
 function visibleSites() {
-  return (view?.manifest?.sites ?? []).filter(site =>
+  return composeSites(view?.manifest?.sites, preferenceView?.sites).filter(site =>
     (!site.isInternal || homeNetwork) && (!hideOffline || site.isAvailable !== false));
 }
 
@@ -613,7 +701,7 @@ function renderGrid() {
     ? selected?.sites ?? (browsePreference === 'automatic' ? sites : undefined)
     : sites;
   if (openSiteId !== null && !openable?.some(site => site.id === openSiteId)) openSiteId = null;
-  if (!manifest) {
+  if (!manifest && !sites.length) {
     siteGroups.replaceChildren(h('p', { class: 'empty-state' },
       view.status === 'refreshing' ? 'Loading your sites…'
         : view.status === 'unavailable' ? 'Your Digital Fortress is temporarily unavailable. Your sites will return when it recovers.'
@@ -748,7 +836,14 @@ function renderDetails() {
       isHttpsUrl(site.url)
         ? h('button', { class: 'secondary-button details-open-in-app', type: 'button', disabled: site.isAvailable === false, onclick: () => openSiteInApp(site.id) },
           'Open in app', h('i', { class: 'bi bi-window', 'aria-hidden': 'true' }))
-        : null),
+        : null,
+      site.source === 'personal'
+        ? [
+          h('button', { class: 'chip-button personal-edit-action', type: 'button', disabled: preferenceBusy || !preferenceView?.canWrite,
+            onclick: () => editPersonalSite(site) }, 'Edit personal site'),
+          h('button', { class: 'chip-button personal-delete-action', type: 'button', disabled: preferenceBusy || !preferenceView?.canWrite,
+            onclick: () => editPersonalSite(site, true) }, 'Delete personal site'),
+        ] : null),
       apps.length ? h('section', { class: 'details-section' },
         h('h3', {}, 'Apps'),
         h('ul', { class: 'app-list', role: 'list' }, apps.map(app => h('li', { class: 'app-row' },
@@ -803,7 +898,8 @@ function closeDetails() {
 /** @spec CLIENT-036 CLIENT-048 CLIENT-086 CLIENT-094 */
 function render() {
   renderPreference();
-  const showSignin = view.status === 'signedOut' || (!view.manifest && view.status === 'signInRequired');
+  renderPersonalSites();
+  const showSignin = view.status === 'signedOut' || (!view.manifest && !preferenceView?.scope && view.status === 'signInRequired');
   if (showSignin) {
     settingsOpen = false;
     if (!appChooser.hidden) closeAppChooser({ returnFocus: false });
