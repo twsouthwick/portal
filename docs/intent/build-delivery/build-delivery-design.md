@@ -16,7 +16,12 @@ where they disagree.
 
 The .NET solution includes AppHost, ServiceDefaults, Core, Kubernetes, Web, Web.Tests, and Kubernetes.Tests. Shared target framework, language, and test-project settings live in `Directory.Build.props` and `Directory.Build.targets`.
 Building the web project invokes npm dependency installation when needed and
-then the TypeScript/Webpack production build. Main CI builds and tests the
+then the TypeScript/Webpack build (development mode for Debug, production
+otherwise). Before the SDK resolves project static web assets, the frontend
+target refreshes the `wwwroot/dist/**` Content items from Webpack's output.
+This includes JavaScript, CSS, and fonts on the first build from a clean
+checkout and removes stale evaluation-time items when Webpack cleans its output.
+Main CI builds and tests the
 solution and lints the Helm chart.
 
 Client workflows build and smoke-test Linux and Windows desktop targets and
@@ -69,10 +74,12 @@ delegate source generators.
 - **Smoke test.** Before the archive is uploaded, each architecture job loads
   it into Docker configured with the containerd image store for OCI archive
   support. It starts the container in Development, with placeholder
-  OIDC settings that do not require HTTPS metadata. It then verifies three
+  OIDC settings that do not require HTTPS metadata. It then verifies these
   things:
   - `/alive` returns 200.
   - `/_framework/blazor.web.js` is served anonymously.
+  - `/dist/app.js` and `/dist/app.css` return anonymous HTTP 200 responses
+    with JavaScript and CSS content types, without following redirects.
   - An unauthenticated `/api/manifest` returns 401 with
     `application/problem+json`.
 
