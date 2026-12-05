@@ -61,7 +61,8 @@ delegate source generators.
   `.github/aot-warnings.allow.txt`. Any warning not on the list fails the job
   and is printed. Changing the allowlist is a reviewed change.
 - **Smoke test.** Before the archive is uploaded, each architecture job loads
-  it into Docker. It starts the container in Development, with placeholder
+  it into Docker configured with the containerd image store for OCI archive
+  support. It starts the container in Development, with placeholder
   OIDC settings that do not require HTTPS metadata. It then verifies three
   things:
   - `/alive` returns 200.
@@ -191,10 +192,11 @@ succeed for the pushed revision, and pushes always run their full job set.
 
 The build workflow validates both Native AOT architecture images without
 publishing on pull requests. `publish` pushes the exact archives that
-`server-image` tested. Docker loads each archive and pushes it to a
-`<version>-linux-<arch>` staging tag. Each release tag is then created with
-`docker buildx imagetools create` as one OCI index that references both
-images. The result is verified to list `linux/amd64` and `linux/arm64`. Main pushes publish a MinVer prerelease image and
+`server-image` tested. Docker with the containerd image store loads each
+archive and pushes it to a `<version>-linux-<arch>` staging tag. Each release
+tag is then created with `docker buildx imagetools create` as one OCI index
+that references both images. The result is verified to list `linux/amd64` and
+`linux/arm64`. Main pushes publish a MinVer prerelease image and
 chart plus the mutable `dev` image tag. Stable `vMAJOR.MINOR.PATCH` tags
 publish the matching image and chart versions and the stable image aliases
 `MAJOR.MINOR`, `MAJOR`, and `latest`. The chart's `appVersion` is the default

@@ -55,6 +55,9 @@ test('each Native AOT image is smoke-tested before it is uploaded for publishing
   const smoke = image.indexOf('Smoke test container');
   const upload = image.indexOf('actions/upload-artifact');
   assert.ok(smoke > 0 && upload > smoke, 'smoke test precedes upload');
+  const setup = image.indexOf('uses: docker/setup-docker-action@v5');
+  assert.ok(setup >= 0 && setup < smoke, 'OCI-capable image store precedes smoke test');
+  assert.match(image.slice(setup, smoke), /"containerd-snapshotter": true/);
   assert.match(image, /docker image load --input "\$RUNNER_TEMP\/digital-fortress-linux-\$\{\{ matrix\.arch \}\}\.tar"/);
   assert.match(image, /ASPNETCORE_ENVIRONMENT=Development/);
   assert.match(image, /ASPNETCORE_HTTP_PORTS=8080/);
@@ -73,6 +76,10 @@ test('container release workflow uses MinVer channels and publishes both Linux a
   const publish = job('publish');
   assert.match(publish, /actions\/download-artifact/);
   assert.doesNotMatch(publish, /dotnet publish/);
+  const setup = publish.indexOf('uses: docker/setup-docker-action@v5');
+  const load = publish.indexOf('docker image load');
+  assert.ok(setup >= 0 && setup < load, 'OCI-capable image store precedes archive load');
+  assert.match(publish.slice(setup, load), /"containerd-snapshotter": true/);
   assert.match(publish, /docker image load --input "\$RUNNER_TEMP\/server-images\/server-image-linux-\$arch\/digital-fortress-linux-\$arch\.tar"/);
   assert.match(publish, /docker tag digital-fortress:smoke "ghcr\.io\/\$IMAGE_REPOSITORY:\$VERSION-linux-\$arch"/);
   assert.match(publish, /docker push "ghcr\.io\/\$IMAGE_REPOSITORY:\$VERSION-linux-\$arch"/);

@@ -282,6 +282,14 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/aot-publish.log"
           node .github/scripts/aot-warnings.mjs "$RUNNER_TEMP/aot-publish.log" .github/aot-warnings.allow.txt
 
+      - name: Enable the containerd image store
+        uses: docker/setup-docker-action@v5
+        with:
+          daemon-config: |
+            {
+              "features": { "containerd-snapshotter": true }
+            }
+
       # @spec DELIVERY-034
       - name: Smoke test container
         run: |
@@ -387,6 +395,14 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
+
+      - name: Enable the containerd image store
+        uses: docker/setup-docker-action@v5
+        with:
+          daemon-config: |
+            {
+              "features": { "containerd-snapshotter": true }
+            }
 
       - uses: actions/download-artifact@v4.6.2
         with:
