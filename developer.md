@@ -129,6 +129,16 @@ Invalid data, unavailable storage/locking, and cleanup failures are visible.
 The unscoped old key cannot identify its previous owner. Browser click history
 and the browsing-layout preference are unchanged.
 
+Browser personal sites use the circuit-scoped `BrowserPersonalSites` model in
+the same process: creation calls `CreateSiteAsync` and edits/deletes send
+site-scoped merge patches, each with the current ETag. Stale (`412`) or
+missing-site (`404`) writes refresh the list and ETag but keep the draft for an
+explicit retry. `BrowserProfileSnapshots` shares successful writes so the Hide
+offline apps preference and personal sites in one circuit keep the latest ETag.
+`SiteProvider` composes personal sites with the filtered managed catalog only
+for presentation; entries are identified by `(SiteInfo.Source, Id)` and
+personal sites are never click-tracked or added to the shared catalog snapshot.
+
 The native client reads the same profile through its Rust session and sends
 conditional bearer-authenticated updates without exposing tokens to the WebView.
 Startup and manual **Refresh** load the preference; a disconnected cached value

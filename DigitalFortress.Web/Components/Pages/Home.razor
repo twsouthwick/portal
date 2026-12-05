@@ -1,15 +1,26 @@
 ﻿@page "/"
 
+@* @spec UX-020 UX-030 *@
+@if (ManagedCatalogUnavailable)
+{
+    <div class="site-provider-status managed-unavailable" role="alert" data-catalog-state="@UnavailableState">
+        <strong>Managed sites unavailable.</strong>
+        The site catalog is temporarily unavailable. This page will update automatically when it recovers.
+    </div>
+}
+
 @if (SiteDetails is { Sites: { } sites } && sites.Any())
 {
     <SiteSearchBar Sites="@SiteDetails.Sites">
         <SiteBrowsingView Sites="@context" Mode="@ViewMode" />
     </SiteSearchBar>
 }
-else
+else if (!ManagedCatalogUnavailable)
 {
     <EmptySubsiteNotification />
 }
+
+<PersonalSitesManager />
 
 @code {
     [CascadingParameter]
@@ -17,4 +28,9 @@ else
 
     [CascadingParameter(Name = "CurrentViewMode")]
     public SiteViewMode ViewMode { get; set; }
+
+    [CascadingParameter(Name = "ManagedCatalogUnavailable")]
+    public bool ManagedCatalogUnavailable { get; set; }
+
+    private const string UnavailableState = "unavailable";
 }

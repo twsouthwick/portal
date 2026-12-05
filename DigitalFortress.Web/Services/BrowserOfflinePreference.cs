@@ -7,12 +7,25 @@ using Microsoft.JSInterop;
 
 namespace DigitalFortress.Web.Services;
 
-public sealed class BrowserOfflinePreference(
-    UserProfileService profiles, IPreferenceMigrationStorage storage, ILogger<BrowserOfflinePreference> logger)
+public sealed class BrowserOfflinePreference : IDisposable
 {
+    private readonly UserProfileService profiles;
+    private readonly IPreferenceMigrationStorage storage;
+    private readonly ILogger<BrowserOfflinePreference> logger;
+    private readonly BrowserProfileSnapshots? snapshots;
     private ClaimsPrincipal? principal;
     private UserProfileSnapshot? snapshot;
     private int revision;
+
+    public BrowserOfflinePreference(UserProfileService profiles, IPreferenceMigrationStorage storage,
+        ILogger<BrowserOfflinePreference> logger, BrowserProfileSnapshots? snapshots = null)
+    {
+        this.profiles = profiles;
+        this.storage = storage;
+        this.logger = logger;
+        this.snapshots = snapshots;
+        if (snapshots is not null) snapshots.Saved += Adopt;
+    }
 
     public bool Value { get; private set; }
     public bool IsLoaded => snapshot is not null;
@@ -96,6 +109,7 @@ public sealed class BrowserOfflinePreference(
                 }
                 if (operation != revision) return;
                 Apply(result.Snapshot);
+                snapshots?.Publish(this, user, result.Snapshot);
                 await storage.CompleteAsync(migration.Id);
             }
             catch (Exception ex) when (IsExpectedFailure(ex))
@@ -140,6 +154,7 @@ public sealed class BrowserOfflinePreference(
             if (operation != revision) return;
             Apply(saved);
             IsUnsaved = false;
+            snapshots?.Publish(this, user, saved);
         }
         catch (UserProfileRequestException ex) when (ex.StatusCode == 412)
         {
@@ -180,6 +195,19 @@ public sealed class BrowserOfflinePreference(
 
     private static string Hash(JsonObject value) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, WebJsonContext.Default.JsonObject)));
+
+    public void Dispose()
+    {
+        if (snapshots is not null) snapshots.Saved -= Adopt;
+    }
+
+    // @spec UX-029
+    private void Adopt(object sender, ClaimsPrincipal user, UserProfileSnapshot saved)
+    {
+        if (ReferenceEquals(sender, this) || IsBusy || IsUnsaved || snapshot is null
+            || !BrowserProfileSnapshots.SameAccount(principal, user)) return;
+        Apply(saved);
+    }
 
     private void Apply(UserProfileSnapshot saved)
     {

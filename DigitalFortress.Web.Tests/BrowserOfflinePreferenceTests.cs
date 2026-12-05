@@ -317,6 +317,7 @@ public sealed class BrowserOfflinePreferenceTests
         public bool FailAfterCommit { get; set; }
         public bool FailBeforeCommit { get; set; }
         public Task? ReadGate { get; set; }
+        public Task? WriteGate { get; set; }
         public async Task<UserProfileRecord?> GetAsync(UserProfileIdentity identity, CancellationToken cancellationToken = default)
         {
             if (ReadGate is { } gate) await gate;
@@ -329,8 +330,9 @@ public sealed class BrowserOfflinePreferenceTests
         public Task<UserProfileRecord> UpdateAsync(UserProfileIdentity identity, string expectedGeneration,
             JsonElement profile, JsonElement? migrationState, CancellationToken cancellationToken = default) =>
             Save(identity, expectedGeneration, profile, migrationState);
-        private Task<UserProfileRecord> Save(UserProfileIdentity identity, string? generation, JsonElement profile, JsonElement? migration)
+        private async Task<UserProfileRecord> Save(UserProfileIdentity identity, string? generation, JsonElement profile, JsonElement? migration)
         {
+            if (WriteGate is { } gate) await gate;
             if (Unavailable || FailBeforeCommit) throw new UserProfileUnavailableException("Storage unavailable.");
             if (Records.GetValueOrDefault(identity)?.Generation != generation)
                 throw new UserProfileConflictException("Concurrent write.");
@@ -338,7 +340,7 @@ public sealed class BrowserOfflinePreferenceTests
             Records[identity] = record;
             Writes++;
             if (FailAfterCommit) { FailAfterCommit = false; throw new UserProfileUnavailableException("Response lost."); }
-            return Task.FromResult(record);
+            return record;
         }
     }
 }

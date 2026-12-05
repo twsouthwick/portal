@@ -148,7 +148,7 @@ configured protocol and opens the corresponding store URL if it fails. Click
 frequency is stored in browser local storage. Browser detection and app launch
 are implemented in `DigitalFortress.Web/ts/` and called through `IClientBrowserSession`.
 
-### Server-backed preferences and personal sites (proposed for issue #93)
+### Browser personal sites (approved under owner delegation; issue #96)
 
 The web experience combines the caller's personal profile with the
 administrator-managed catalog only at the UI boundary. Personal entries use
@@ -158,6 +158,46 @@ catalog explicitly reports unavailable but the profile is valid, the UI
 retains usable personal sites and reports the catalog failure separately;
 managed sites remain unavailable. A profile-storage failure does not turn
 into an empty profile or a false success.
+
+A circuit-scoped `BrowserPersonalSites` model reads the profile through
+`UserProfileService` with the circuit's authenticated principal and projects
+its `sites` map into `SiteInfo` entries with `Source = Personal`, the
+server-issued UUID as `Id`, `bi bi-globe` when no icon is set, and
+`IsAvailable = true` because personal sites have no availability signal. They
+have no roles, content, usage guide, app protocols, private/internal flags, or
+click tracking. `SiteInfo.Source` defaults to `Managed`, is not read from
+manifests, and is part of every web identity comparison, so a personal UUID
+and a managed ID with the same text remain distinct cards. Personal data is
+never written into the shared provider snapshot.
+
+`SiteProvider` owns composition per circuit. It loads the managed catalog and
+the personal model independently, applies role, private-browser, and platform
+filtering only to managed sites, and cascades managed plus personal entries.
+Live managed-catalog changes recompose with the current personal entries, and
+personal-site changes recompose with the last managed result. When the managed
+catalog is unavailable, managed sites and their launch actions are removed. If
+the profile is loaded, the layout and personal sites stay usable below a
+managed-catalog-unavailable alert; otherwise the existing full unavailable
+state is shown. Authentication changes clear personal entries before reloading
+the new account and discard late results for the old account.
+
+The home page shows a **Personal sites** section whether or not any sites are
+visible, so an empty catalog still offers **Add personal site**. The section
+has a labeled form (name, URL, description, Bootstrap icon class, and
+comma-separated categories), a list of personal sites with Edit and Delete
+actions, Delete confirmation, and a Refresh personal sites action. The form
+checks required name, absolute HTTP(S) URL without user information, icon
+pattern, and limits before submitting; the server remains authoritative and its
+validation, authentication, and storage errors are shown with the draft kept.
+Creates use the conditional `POST` and edits/deletes use a site-scoped merge
+patch with the current ETag. A stale (`412`) or missing (`404`) write keeps the
+draft, refreshes the list and validator, and asks the user to review and save
+again, so nothing is silently overwritten. Successful profile writes from the
+personal-site model and the Hide offline apps preference publish the new
+snapshot within the circuit so the other model adopts its ETag when it has no
+pending edit, avoiding self-inflicted conflicts. Automatic updates from other
+sessions remain #131; native personal sites remain #95; whole-profile reset
+(UX-026) is separate.
 
 ### Browser account preference (approved under owner delegation; issue #94)
 
@@ -229,9 +269,12 @@ remains initialization work, not a side effect of every catalog update.
 Existing category/search selection is retained while valid and otherwise
 returns to a valid parent using existing navigation behavior. Initial loading
 and synchronization failures have explicit visible states. An unavailable
-catalog clears previously displayed site data and launch actions rather than
-leaving stale sites interactive; a recovery notification restores the filtered
-catalog. The owner approved this design, and it is implemented.
+catalog clears previously displayed managed site data and launch actions rather
+than leaving stale sites interactive; a recovery notification restores the
+filtered catalog. The owner approved this design, and it is implemented. Issue
+#96 revises the unavailable state to distinguish sources: a loaded personal
+profile keeps personal sites usable under a managed-catalog alert, and a profile
+failure does not hide the managed catalog.
 
 An open usage dialog is also closed on any catalog change. The dialog is
 rendered outside the `SiteProvider` subtree, so it cannot safely inherit the

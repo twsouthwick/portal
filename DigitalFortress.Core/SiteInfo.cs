@@ -108,4 +108,17 @@ public record SiteInfo
 
     // @spec SITE-037
     public bool IsAvailable { get; init; } = true;
+
+    /// <summary>
+    /// Where the entry came from; identity is the pair of <see cref="Source"/> and <see cref="Id"/>
+    /// </summary>
+    // @spec SITE-040 SITE-043
+    [JsonIgnore]
+    public SiteSource Source { get; init; }
+}
+
+public enum SiteSource
+{
+    Managed,
+    Personal,
 }
