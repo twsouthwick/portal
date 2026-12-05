@@ -11,30 +11,30 @@ async function themeStyles() {
   return { main, theme: shared ? await readFile(new URL(shared[1], mainStyle), 'utf8') : main };
 }
 
-function variables(block) {
+function variables(block: string): Record<string, string> {
   return Object.fromEntries([...block.matchAll(/(--[\w-]+)\s*:\s*(#[\da-f]{6})\s*;/gi)]
     .map(([, name, value]) => [name, value]));
 }
 
-function themes(css) {
+function themes(css: string) {
   const dark = css.match(/:root\s*\{([^}]*)\}/);
   const light = css.match(/@media\s*\(prefers-color-scheme:\s*light\)\s*\{\s*:root\s*\{([^}]*)\}/);
   assert.ok(dark && light, 'both system color schemes must define theme tokens');
   return { dark: variables(dark[1]), light: variables(light[1]) };
 }
 
-function rgb(hex) {
+function rgb(hex: string | undefined): number[] {
   assert.match(hex ?? '', /^#[\da-f]{6}$/i, `expected a hex color, got ${hex}`);
-  return [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16));
+  return [1, 3, 5].map(offset => parseInt(hex!.slice(offset, offset + 2), 16));
 }
 
-function luminance(color) {
+function luminance(color: number[]) {
   return color.map(value => value / 255)
     .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
     .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
 }
 
-function contrast(first, second) {
+function contrast(first: number[], second: number[]) {
   const [low, high] = [luminance(first), luminance(second)].sort((a, b) => a - b);
   return (high + 0.05) / (low + 0.05);
 }
@@ -71,7 +71,7 @@ it('uses neutral system surfaces, a blue accent, and readable theme colors', asy
       ['--focus', '--bg'], ['--focus', '--surface'], ['--focus', '--surface-2'],
       ['--accent-border', '--bg'], ['--accent-border', '--surface'],
     ];
-    for (const [minimum, pairs] of [[4.5, textPairs], [3, boundaryPairs]]) {
+    for (const [minimum, pairs] of [[4.5, textPairs], [3, boundaryPairs]] as [number, string[][]][]) {
       for (const [foreground, background] of pairs) {
         const ratio = contrast(rgb(colors[foreground]), rgb(colors[background]));
         assert.ok(ratio >= minimum, `${name} ${foreground} on ${background}: ${ratio.toFixed(2)} < ${minimum}`);

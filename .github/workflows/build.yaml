@@ -69,6 +69,10 @@ jobs:
       - name: Install client dependencies
         run: npm ci --prefix DigitalFortress.Client
 
+      - name: Type-check native client frontend
+        working-directory: DigitalFortress.Client
+        run: npm run typecheck
+
       - name: Build debug shell
         working-directory: DigitalFortress.Client
         run: npm run tauri -- build --debug --no-bundle
@@ -103,7 +107,7 @@ jobs:
       - name: Test client webview
         working-directory: DigitalFortress.Client
         env:
-          DIGITAL_FORTRESS_CLIENT_TEST_ADAPTER: ./adapters/windows-tauri.js
+          DIGITAL_FORTRESS_CLIENT_TEST_ADAPTER: ./adapters/windows-tauri.ts
         run: |
           $groups = & gsudo --integrity Medium whoami.exe /groups
           if ($LASTEXITCODE -ne 0 -or -not ($groups -match 'S-1-16-8192')) {
@@ -155,6 +159,10 @@ jobs:
 
       - name: Install client dependencies
         run: npm ci --prefix DigitalFortress.Client
+
+      - name: Type-check native client frontend
+        working-directory: DigitalFortress.Client
+        run: npm run typecheck
 
       - name: Test Digital Fortress URL onboarding
         working-directory: DigitalFortress.Client/src-tauri

@@ -2,24 +2,27 @@ import { execFile, spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import { Builder, By, error } from 'selenium-webdriver';
-import { connectWebView, headingExpression } from './android-webview.js';
+import type { WebDriver } from 'selenium-webdriver';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import { connectWebView, headingExpression } from './android-webview.ts';
+import type { ClientAdapter, VisibilityQuery } from './types.ts';
 
 const packageName = 'app.swick.digitalfortress.client';
 
-async function unusedPort() {
+async function unusedPort(): Promise<number> {
   const server = net.createServer();
-  await new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', resolve);
   });
-  const port = server.address().port;
-  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  const port = (server.address() as net.AddressInfo).port;
+  await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   return port;
 }
 
 const deviceUnavailable = /\bdevice offline\b|\bdevice '[^']*' not found\b|\bno devices\/emulators found\b/i;
 
-function adb(args) {
+function adb(args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile('adb', args, { timeout: 10000 }, (failure, stdout) => failure ? reject(failure) : resolve(stdout.trim()));
   });
@@ -37,10 +40,14 @@ async function waitForDevice(timeout = 120000) {
 }
 
 // @spec DELIVERY-030
-export async function createSession(build, waitUntilReady = waitForDevice, record = () => {}) {
+export async function createSession<T>(
+  build: () => Promise<T>,
+  waitUntilReady: () => Promise<unknown> = waitForDevice,
+  record: (observation: string) => void = () => {},
+): Promise<T> {
   try {
     return await build();
-  } catch (failure) {
+  } catch (failure: any) {
     if (!deviceUnavailable.test(String(failure?.message ?? failure))) throw failure;
     record(`Retrying Android session creation after adb reported the device unavailable: ${failure.message}`);
     await waitUntilReady();
@@ -48,7 +55,11 @@ export async function createSession(build, waitUntilReady = waitForDevice, recor
   }
 }
 
-export async function isVisible(driver, { role, text }, record = () => {}) {
+export async function isVisible(
+  driver: WebDriver,
+  { role, text }: VisibilityQuery,
+  record: (observation: string) => void = () => {},
+): Promise<boolean> {
   if (role) throw new Error(`Unsupported native UI role: ${role}`);
   try {
     return await driver.wait(async () => {
@@ -73,13 +84,13 @@ export async function isVisible(driver, { role, text }, record = () => {}) {
   }
 }
 
-export async function createAdapter() {
-  let driver;
-  let service;
-  let serviceError;
+export async function createAdapter(): Promise<ClientAdapter> {
+  let driver: WebDriver | undefined;
+  let service: ChildProcessWithoutNullStreams | undefined;
+  let serviceError: Error | undefined;
   let output = '';
-  const observations = new Set();
-  let webview;
+  const observations = new Set<string>();
+  let webview: Awaited<ReturnType<typeof connectWebView>> | undefined;
 
   return {
     async launch() {
@@ -121,8 +132,8 @@ export async function createAdapter() {
     async isVisible(query) {
       if (query.role === 'heading') {
         webview ??= await connectWebView(packageName);
-        return driver.wait(async () => {
-          const visible = await webview.evaluate(headingExpression(query.text));
+        return driver!.wait(async () => {
+          const visible = await webview!.evaluate(headingExpression(query.text));
           if (typeof visible !== 'boolean') throw new Error('WebView returned an invalid heading visibility result.');
           return visible;
         }, 10000)
@@ -131,7 +142,7 @@ export async function createAdapter() {
             throw failure;
           });
       }
-      return isVisible(driver, query, observation => observations.add(observation));
+      return isVisible(driver!, query, observation => observations.add(observation));
     },
 
     async evaluate(expression) {
@@ -162,7 +173,7 @@ export async function createAdapter() {
         }
       } finally {
         if (service && service.exitCode === null && service.signalCode === null && !serviceError) {
-          const exited = new Promise(resolve => service.once('exit', resolve));
+          const exited = new Promise(resolve => service!.once('exit', resolve));
           service.kill();
           await exited;
         }

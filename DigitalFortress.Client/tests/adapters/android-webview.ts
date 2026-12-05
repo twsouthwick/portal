@@ -3,12 +3,33 @@ import { promisify } from 'node:util';
 
 const adb = promisify(execFile);
 
-async function connectPage(port, page, Socket) {
+type RunAdb = (file: string, args: string[]) => Promise<{ stdout: string }>;
+interface DevToolsSocket {
+  addEventListener(type: string, listener: (event: any) => void, options?: { once?: boolean }): void;
+  removeEventListener(type: string, listener: (event: any) => void): void;
+  send(data: string): void;
+  close(): void;
+}
+type SocketConstructor = new (url: string) => DevToolsSocket;
+
+interface ConnectWebViewOptions {
+  runAdb?: RunAdb;
+  fetchImpl?: (url: string, init?: RequestInit) => Promise<{ ok: boolean; status?: number; json(): Promise<any> }>;
+  Socket?: SocketConstructor;
+  discoveryTimeout?: number;
+}
+
+interface PageConnection {
+  socket: DevToolsSocket;
+  evaluate(expression: string): Promise<unknown>;
+}
+
+async function connectPage(port: string, page: { webSocketDebuggerUrl: string }, Socket: SocketConstructor): Promise<PageConnection> {
   const webSocketPath = new URL(page.webSocketDebuggerUrl).pathname;
   const socket = new Socket(`ws://127.0.0.1:${port}${webSocketPath}`);
   try {
-    await new Promise((resolve, reject) => {
-      const finish = error => {
+    await new Promise<void>((resolve, reject) => {
+      const finish = (error?: Error) => {
         clearTimeout(timer);
         error ? reject(error) : resolve();
       };
@@ -24,16 +45,16 @@ async function connectPage(port, page, Socket) {
   let nextId = 0;
   return {
     socket,
-    async evaluate(expression) {
+    async evaluate(expression: string) {
       const id = ++nextId;
       return new Promise((resolve, reject) => {
-        const finish = (error, value) => {
+        const finish = (error: unknown, value?: unknown) => {
           clearTimeout(timer);
           socket.removeEventListener('message', onMessage);
           socket.removeEventListener('close', onClose);
           error ? reject(error) : resolve(value);
         };
-        const onMessage = event => {
+        const onMessage = (event: MessageEvent) => {
           let message;
           try { message = JSON.parse(event.data); } catch (error) { finish(error); return; }
           if (message.id !== id) return;
@@ -57,7 +78,10 @@ async function connectPage(port, page, Socket) {
   };
 }
 
-export async function connectWebView(packageName, { runAdb = adb, fetchImpl = fetch, Socket = WebSocket, discoveryTimeout = 15000 } = {}) {
+export async function connectWebView(
+  packageName: string,
+  { runAdb = adb, fetchImpl = fetch, Socket = WebSocket, discoveryTimeout = 15000 }: ConnectWebViewOptions = {},
+) {
   const { stdout } = await runAdb('adb', ['shell', 'pidof', packageName]);
   const pid = stdout.trim();
   if (!/^\d+$/.test(pid)) throw new Error(`Expected one running process for ${packageName}, got ${JSON.stringify(pid)}.`);
@@ -66,18 +90,18 @@ export async function connectWebView(packageName, { runAdb = adb, fetchImpl = fe
   const port = forwarded.stdout.trim();
   if (!/^\d+$/.test(port)) throw new Error(`Invalid adb forwarded port: ${JSON.stringify(port)}`);
   const removeForward = () => runAdb('adb', ['forward', '--remove', `tcp:${port}`]);
-  const connections = [];
+  const connections: PageConnection[] = [];
 
   try {
     const deadline = Date.now() + discoveryTimeout;
-    let pages = [];
-    let discoveryError;
+    let pages: any[] = [];
+    let discoveryError: unknown;
     do {
       try {
         const response = await fetchImpl(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1000) });
         if (!response.ok) throw new Error(`WebView target discovery failed: ${response.status}`);
         const targets = await response.json();
-        pages = targets.filter(target => {
+        pages = targets.filter((target: any) => {
           try {
             const url = new URL(target.url);
             return target.type === 'page' && url.hostname === 'tauri.localhost' &&
@@ -95,7 +119,7 @@ export async function connectWebView(packageName, { runAdb = adb, fetchImpl = fe
     } while (true);
     if (discoveryError) throw discoveryError;
     if (!pages.length) throw new Error('Expected at least one Tauri WebView page, found 0.');
-    const connectionErrors = [];
+    const connectionErrors: unknown[] = [];
     for (const page of pages) {
       try {
         connections.push(await connectPage(port, page, Socket));
@@ -105,8 +129,8 @@ export async function connectWebView(packageName, { runAdb = adb, fetchImpl = fe
     }
     if (!connections.length) throw connectionErrors[0];
     return {
-      async evaluate(expression) {
-        const results = await Promise.all(connections.map(async connection => {
+      async evaluate(expression: string) {
+        const results: { value?: unknown; error?: unknown }[] = await Promise.all(connections.map(async connection => {
           try {
             return { value: await connection.evaluate(expression) };
           } catch (error) {
@@ -133,7 +157,7 @@ export async function connectWebView(packageName, { runAdb = adb, fetchImpl = fe
   }
 }
 
-export function headingExpression(text) {
+export function headingExpression(text: string) {
   return `(() => {
     const expected = ${JSON.stringify(text)};
     return Array.from(document.querySelectorAll('main h1')).some(element => {

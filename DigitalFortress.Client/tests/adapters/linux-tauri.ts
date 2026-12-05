@@ -1,26 +1,32 @@
 import { spawn } from 'node:child_process';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { access, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Builder, By, error } from 'selenium-webdriver';
+import type { WebDriver } from 'selenium-webdriver';
+import type { ClientAdapter, VisibilityQuery } from './types.ts';
+
+// homeNetworkStatus serializes a callback that runs in the WebView.
+declare const window: any;
 
 const clientDir = fileURLToPath(new URL('../../', import.meta.url));
 const executable = process.platform === 'win32' ? 'digitalfortressclient.exe' : 'digitalfortressclient';
 
-async function unusedPort() {
+async function unusedPort(): Promise<number> {
   const server = net.createServer();
-  await new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', resolve);
   });
-  const port = server.address().port;
-  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  const port = (server.address() as net.AddressInfo).port;
+  await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   return port;
 }
 
 // @spec CLIENT-003
-export async function isVisible(driver, { role, text }) {
+export async function isVisible(driver: WebDriver, { role, text }: VisibilityQuery): Promise<boolean> {
   const selector = role === 'heading' ? 'main h1' : 'main p, main button';
   try {
     return await driver.wait(async () => {
@@ -36,11 +42,11 @@ export async function isVisible(driver, { role, text }) {
   }
 }
 
-export async function createAdapter() {
-  let driver;
-  let service;
+export async function createAdapter(): Promise<ClientAdapter> {
+  let driver: WebDriver | undefined;
+  let service: ChildProcessWithoutNullStreams | undefined;
   let output = '';
-  let serviceError;
+  let serviceError: Error | undefined;
 
   return {
     async launch() {
@@ -76,17 +82,17 @@ export async function createAdapter() {
     },
 
     async isVisible(query) {
-      return isVisible(driver, query);
+      return isVisible(driver!, query);
     },
 
     async evaluate(expression) {
-      return driver.executeScript(`return ${expression}`);
+      return driver!.executeScript(`return ${expression}`);
     },
 
     async homeNetworkStatus(homeNetworkCidrs) {
-      const outcome = await driver.executeAsyncScript((ranges, done) => {
+      const outcome: any = await driver!.executeAsyncScript((ranges: string[], done: (result: unknown) => void) => {
         window.__TAURI__.core.invoke('home_network_status', { homeNetworkCidrs: ranges })
-          .then(value => done({ value }), error => done({ error: String(error) }));
+          .then((value: unknown) => done({ value }), (error: unknown) => done({ error: String(error) }));
       }, homeNetworkCidrs);
       if (outcome.error) throw new Error(outcome.error);
       return outcome.value;
@@ -108,7 +114,7 @@ export async function createAdapter() {
         if (driver) await driver.quit();
       } finally {
         if (service && service.exitCode === null && service.signalCode === null && !serviceError) {
-          const exited = new Promise(resolve => service.once('exit', resolve));
+          const exited = new Promise(resolve => service!.once('exit', resolve));
           service.kill();
           await exited;
         }

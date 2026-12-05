@@ -2,86 +2,121 @@
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import { allSites, appsFor, categoriesForSave, badges, categoryTone, composeSites, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from './sites.js';
+import { allSites, appsFor, categoriesForSave, badges, categoryTone, composeSites, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from './sites.ts';
+import type { PlatformApp } from './sites.ts';
+import type { LiveConnection, Manifest, PersonalSite, ProfileView, SessionView, Site, SiteApp } from './types.ts';
 
 const invoke = window.__TAURI__?.core?.invoke;
-const $ = id => document.getElementById(id);
+// Elements are present in index.html; components below rely on that.
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const bootstrapView = $('bootstrap-view');
 const onboardingView = $('onboarding-view');
 const digitalFortressView = $('digital-fortress-view');
 const banner = $('digital-fortress-banner');
 const bannerText = $('digital-fortress-banner-text');
-const bannerCancel = $('digital-fortress-banner-cancel');
+const bannerCancel = $<HTMLButtonElement>('digital-fortress-banner-cancel');
 const connectivity = $('connectivity-banner');
 const connectivityText = $('connectivity-banner-text');
-const connectivityAction = $('connectivity-banner-action');
+const connectivityAction = $<HTMLButtonElement>('connectivity-banner-action');
 const signinPanel = $('signin-panel');
 const signinTitle = $('signin-title');
 const signinOrigin = $('signin-origin');
-const signinButton = $('signin-button');
-const changeAddress = $('change-address');
+const signinButton = $<HTMLButtonElement>('signin-button');
+const changeAddress = $<HTMLButtonElement>('change-address');
 const sitesPanel = $('sites-panel');
 const manifestName = $('manifest-name');
 const manifestDescription = $('manifest-description');
 const catalogHeaderControls = $('catalog-header-controls');
 const refreshStatus = $('refresh-status');
-const refreshButton = $('refresh-button');
+const refreshButton = $<HTMLButtonElement>('refresh-button');
 const networkStatus = $('network-status');
-const headerSignin = $('header-signin');
+const headerSignin = $<HTMLButtonElement>('header-signin');
 const signoutButton = $('signout-button');
 const siteGroups = $('site-groups');
 const detailsPanel = $('site-details');
 const appChooser = $('app-chooser');
-const hideOfflineSwitch = $('hide-offline-apps');
+const hideOfflineSwitch = $<HTMLInputElement>('hide-offline-apps');
 const settingsButton = $('settings-button');
 const settingsPanel = $('settings-panel');
 const settingsBack = $('settings-back');
 const settingsOrigin = $('settings-origin');
 const offlineFilterStatus = $('offline-filter-status');
-const offlineFilterRetry = $('offline-filter-retry');
+const offlineFilterRetry = $<HTMLButtonElement>('offline-filter-retry');
 const browseSitesStatus = $('browse-sites-status');
-const browseSitesChoices = {
-  automatic: $('browse-sites-automatic'),
-  categories: $('browse-sites-categories'),
-  all: $('browse-sites-all'),
+const browseSitesChoices: Record<string, HTMLInputElement> = {
+  automatic: $<HTMLInputElement>('browse-sites-automatic'),
+  categories: $<HTMLInputElement>('browse-sites-categories'),
+  all: $<HTMLInputElement>('browse-sites-all'),
 };
 const HIDE_OFFLINE_KEY = 'hideOfflineApps';
 const MIGRATION_KEY = 'hideOfflineApps.accountMigration.v1';
 const BROWSE_SITES_KEY = 'browseSites';
 
+type Step = 'appChooser' | 'settings' | 'category' | 'details' | 'address';
+interface StepState {
+  step: Step;
+  depth: number;
+  category: string | null;
+  siteId: string | null;
+}
+
+interface PreferenceDraft {
+  scope: string | null;
+  value: boolean;
+  error?: string | null;
+}
+
+interface PersonalDraft {
+  scope: string | null;
+  id: string | null;
+  deleting: boolean;
+  /** Whether the draft's account was confirmed by the latest profile view. */
+  confirmed: boolean;
+  categories: string[];
+  basis: PersonalSite | null;
+  error: string | null;
+}
+
+interface MigrationEntry {
+  scope: string;
+  id: string;
+  value: boolean;
+  status: 'pending' | 'complete' | 'abandoned';
+}
+
 let platform = 'unknown';
-let view = null;
-let selectedCategory = null;
-let openSiteId = null;
+let view: SessionView | null = null;
+let selectedCategory: string | null = null;
+let openSiteId: string | null = null;
 let signingIn = false;
-let lastCard = null;
+let lastCard: HTMLElement | null = null;
 let navDepth = 0;
 let ignoredPops = 0;
 let addressFromDigitalFortress = false;
 let homeNetwork = false;
-let homeNetworkResult = null;
-let networkTimer = null;
+let homeNetworkResult: boolean | null = null;
+let networkTimer: number | null = null;
 let networkSequence = 0;
-let liveConnection = null;
+let liveConnection: LiveConnection | null = null;
 let hideOffline = false;
-let preferenceView = null;
+let preferenceView: ProfileView | null = null;
 let preferenceRevision = -1;
 let preferenceEpoch = 0;
 let preferenceBusy = false;
 let preferenceRefreshPending = false;
-let preferenceDraft = null;
-let profileConnection = null;
-let migrationError = null;
-let scopeWarning = null;
+let preferenceDraft: PreferenceDraft | null = null;
+let profileConnection: LiveConnection | null = null;
+let migrationError: string | null = null;
+let scopeWarning: string | null = null;
 let browsePreference = 'automatic';
 let latestViewRevision = -1;
 let settingsOpen = false;
-let pendingSiteId = null;
-let renderedCategoryLayout;
-let personalDraft = null;
-const personalFields = Object.fromEntries(['name', 'url', 'description', 'icon', 'categories']
-  .map(key => [key, $(`personal-${key}`)]));
+let pendingSiteId: string | null = null;
+let renderedCategoryLayout: boolean | undefined;
+let personalDraft: PersonalDraft | null = null;
+const personalFields = Object.fromEntries((['name', 'url', 'description', 'icon', 'categories'] as const)
+  .map(key => [key, $<HTMLInputElement>(`personal-${key}`)])) as Record<keyof PersonalSite, HTMLInputElement>;
 
 function clearPersonalDraft() {
   personalDraft = null;
@@ -92,14 +127,14 @@ function clearPersonalDraft() {
 }
 
 /** @spec CLIENT-113 CLIENT-114 */
-function editPersonalSite(site = null, deleting = false) {
+function editPersonalSite(site: Site | null = null, deleting = false) {
   if (personalDraft || preferenceBusy || signingIn || !preferenceView?.canWrite) return;
   const id = site?.personalId ?? null;
   // basis is the saved site the draft started from, so a pushed change to it is reported as a conflict.
-  personalDraft = { scope: preferenceView.scope, id, deleting, confirmed: true,
+  personalDraft = { scope: preferenceView.scope ?? null, id, deleting, confirmed: true,
     categories: site?.categories ?? [], basis: id ? preferenceView.sites?.[id] ?? null : null, error: null };
   for (const [key, field] of Object.entries(personalFields)) {
-    field.value = key === 'categories' ? (site?.categories ?? []).join(', ') : site?.[key] ?? '';
+    field.value = key === 'categories' ? (site?.categories ?? []).join(', ') : String(site?.[key as keyof PersonalSite] ?? '');
   }
   $('personal-title').textContent = site ? `Edit ${site.name}` : 'Add personal site';
   $('personal-editor').hidden = deleting;
@@ -114,12 +149,12 @@ function editPersonalSite(site = null, deleting = false) {
 /** @spec CLIENT-110 CLIENT-113 CLIENT-114 */
 function renderPersonalSites() {
   const disabled = signingIn || preferenceBusy || !preferenceView?.canWrite;
-  $('personal-add').disabled = disabled || !!personalDraft;
-  $('personal-save').disabled = disabled;
-  $('personal-confirm-delete').disabled = disabled;
-  $('personal-cancel').disabled = preferenceBusy;
+  $<HTMLButtonElement>('personal-add').disabled = disabled || !!personalDraft;
+  $<HTMLButtonElement>('personal-save').disabled = disabled;
+  $<HTMLButtonElement>('personal-confirm-delete').disabled = disabled;
+  $<HTMLButtonElement>('personal-cancel').disabled = preferenceBusy;
   for (const field of Object.values(personalFields)) field.disabled = disabled;
-  const messages = [];
+  const messages: string[] = [];
   if (personalDraft) messages.push('Unsaved personal-site changes.');
   if (!preferenceView?.canWrite) messages.push('Personal sites are read-only. Connect, sign in and Refresh before making changes.');
   if (preferenceView?.status === 'stale') messages.push('Last saved personal sites are stale.');
@@ -132,7 +167,7 @@ function renderPersonalSites() {
 
 /** A failed or conflicting save explanation stays with its draft so later profile views cannot clear it.
  * @spec CLIENT-121 */
-function keepOutcomeOnDraft(draft, result, accepted) {
+function keepOutcomeOnDraft(draft: { error?: string | null }, result: ProfileView, accepted: boolean) {
   draft.error = result.error ?? null;
   if (accepted && draft.error && preferenceView?.error === draft.error) preferenceView = { ...preferenceView, error: null };
 }
@@ -150,7 +185,7 @@ async function savePersonalSite() {
   draft.error = null;
   render();
   try {
-    const result = await invoke('save_personal_site', { scope: draft.scope, id: draft.id, expected: draft.basis, fields });
+    const result = await invoke!<ProfileView>('save_personal_site', { scope: draft.scope, id: draft.id, expected: draft.basis, fields });
     const accepted = setPreference(result, epoch);
     // A newer pushed view may supersede the response; its outcome still applies to this draft.
     if (epoch === preferenceEpoch && personalDraft === draft && result?.scope === draft.scope) {
@@ -162,7 +197,7 @@ async function savePersonalSite() {
     }
   } catch (error) {
     if (epoch === preferenceEpoch) {
-      preferenceView = { ...preferenceView, status: 'stale', canWrite: false,
+      preferenceView = { ...preferenceView!, status: 'stale', canWrite: false,
         error: `Personal-site changes are not saved. Refresh and review before retrying. ${String(error)}` };
     }
   } finally {
@@ -176,13 +211,14 @@ $('personal-confirm-delete').addEventListener('click', savePersonalSite);
 $('personal-cancel').addEventListener('click', () => { clearPersonalDraft(); render(); $('personal-add').focus(); });
 
 /** Records a navigation step so platform back (Android's WebView `goBack`) returns to it. */
-function pushStep(step) {
+function pushStep(step: Step) {
   navDepth++;
-  window.history.pushState({ step, depth: navDepth, category: selectedCategory, siteId: openSiteId }, '');
+  const state: StepState = { step, depth: navDepth, category: selectedCategory, siteId: openSiteId };
+  window.history.pushState(state, '');
 }
 
 /** Drops history entries for steps that no longer exist without re-applying them. */
-function discardSteps(depth) {
+function discardSteps(depth: number) {
   if (navDepth <= depth) return;
   const delta = depth - navDepth;
   navDepth = depth;
@@ -190,15 +226,15 @@ function discardSteps(depth) {
   window.history.go(delta);
 }
 
-function rangesKey(manifest) {
+function rangesKey(manifest: Manifest | null | undefined) {
   const ranges = manifest?.homeNetworkCidrs;
   return JSON.stringify(ranges?.length ? ranges : null);
 }
 
 /** @spec CLIENT-084 */
-function setView(next) {
-  if (!Number.isSafeInteger(next?.revision) || next.revision <= latestViewRevision) return false;
-  latestViewRevision = next.revision;
+function setView(next: SessionView | null | undefined): boolean {
+  if (!next || !Number.isSafeInteger(next.revision) || next.revision! <= latestViewRevision) return false;
+  latestViewRevision = next.revision!;
   networkSequence++;
   if (!next?.manifest) {
     homeNetwork = false;
@@ -210,7 +246,7 @@ function setView(next) {
   return true;
 }
 
-function setLocalView(next) {
+function setLocalView(next: SessionView) {
   networkSequence++;
   homeNetwork = false;
   homeNetworkResult = null;
@@ -234,9 +270,9 @@ function resetPreference({ keepDraft = false } = {}) {
   hideOfflineSwitch.disabled = true;
 }
 
-function setPreference(next, epoch) {
-  if (epoch !== preferenceEpoch || !Number.isSafeInteger(next?.revision) || next.revision <= preferenceRevision) return false;
-  preferenceRevision = next.revision;
+function setPreference(next: ProfileView | null | undefined, epoch: number): boolean {
+  if (epoch !== preferenceEpoch || !next || !Number.isSafeInteger(next.revision) || next.revision! <= preferenceRevision) return false;
+  preferenceRevision = next.revision!;
   if (personalDraft && next.scope !== personalDraft.scope) {
     // A scope-less transient error keeps a draft only when its account was not re-established since.
     if (next.scope || next.status === 'signedOut' || (!personalDraft.confirmed && next.status !== 'loading')) {
@@ -264,7 +300,7 @@ function renderPreference() {
   hideOffline = draft?.value ?? preferenceView?.hideOfflineApps ?? false;
   hideOfflineSwitch.checked = hideOffline;
   hideOfflineSwitch.disabled = signingIn || preferenceBusy || !preferenceView?.canWrite;
-  const messages = [];
+  const messages: string[] = [];
   if (draft) messages.push(`Unsaved choice. Last saved: ${preferenceView?.hideOfflineApps ? 'On' : 'Off'}.`);
   if (preferenceView?.status === 'stale') messages.push('Account preference is stale. Connect and refresh before editing.');
   else if (preferenceView?.status === 'signInRequired') messages.push('Sign in again to edit your account preference.');
@@ -282,10 +318,10 @@ function renderPreference() {
   offlineFilterRetry.disabled = preferenceBusy || signingIn;
 }
 
-function readMigration() {
+function readMigration(): MigrationEntry | null {
   const raw = window.localStorage.getItem(MIGRATION_KEY);
   if (raw === null) return null;
-  const entry = JSON.parse(raw);
+  const entry = JSON.parse(raw) as MigrationEntry | null;
   if (!entry || typeof entry !== 'object' || typeof entry.scope !== 'string' || !entry.scope ||
       typeof entry.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(entry.id) ||
       typeof entry.value !== 'boolean' || !['pending', 'complete', 'abandoned'].includes(entry.status)) {
@@ -295,7 +331,7 @@ function readMigration() {
 }
 
 /** @spec CLIENT-111 CLIENT-108 */
-function claimMigration(scope) {
+function claimMigration(scope: string): MigrationEntry | null {
   let entry = readMigration();
   if (entry?.status === 'complete') {
     const raw = window.localStorage.getItem(HIDE_OFFLINE_KEY);
@@ -320,13 +356,13 @@ function claimMigration(scope) {
     const raw = window.localStorage.getItem(HIDE_OFFLINE_KEY);
     if (raw === null) return null;
     if (raw !== 'true' && raw !== 'false') throw new Error('The legacy Hide offline apps preference is invalid.');
-    entry = { scope, id: window.crypto.randomUUID(), value: raw === 'true', status: 'pending' };
+    entry = { scope, id: window.crypto.randomUUID(), value: raw === 'true', status: 'pending' } satisfies MigrationEntry;
     window.localStorage.setItem(MIGRATION_KEY, JSON.stringify(entry));
   }
   return entry;
 }
 
-function completeMigration(entry) {
+function completeMigration(entry: MigrationEntry) {
   const current = readMigration();
   if (!current || current.status !== 'pending' || current.scope !== entry.scope ||
       current.id !== entry.id || current.value !== entry.value) {
@@ -340,16 +376,16 @@ function completeMigration(entry) {
   window.localStorage.removeItem(HIDE_OFFLINE_KEY);
 }
 
-async function loadCachedPreference(epoch) {
+async function loadCachedPreference(epoch: number) {
   try {
-    setPreference(await invoke('profile_startup'), epoch);
+    setPreference(await invoke!<ProfileView>('profile_startup'), epoch);
   } catch (error) {
     if (epoch === preferenceEpoch) migrationError = `Could not restore the account preference: ${String(error)}`;
   }
   if (epoch === preferenceEpoch && view) render();
 }
 
-function finishPreferenceOperation(epoch) {
+function finishPreferenceOperation(epoch: number) {
   if (epoch !== preferenceEpoch) return;
   preferenceBusy = false;
   if (preferenceRefreshPending) {
@@ -372,7 +408,7 @@ async function refreshPreference(epoch = preferenceEpoch) {
   let profileLoaded = false;
   let migrationPending = false;
   try {
-    const loaded = await invoke('refresh_profile');
+    const loaded = await invoke!<ProfileView>('refresh_profile');
     // A pushed profile view may supersede this response; migrate against it when it is for the same scope.
     const current = setPreference(loaded, epoch) ? loaded
       : epoch === preferenceEpoch && preferenceView?.scope === loaded.scope ? preferenceView : null;
@@ -384,7 +420,7 @@ async function refreshPreference(epoch = preferenceEpoch) {
       return;
     }
     migrationPending = true;
-    const result = await invoke('migrate_hide_offline_apps', { scope: entry.scope, id: entry.id, value: entry.value });
+    const result = await invoke!<ProfileView>('migrate_hide_offline_apps', { scope: entry.scope, id: entry.id, value: entry.value });
     migrationPending = false;
     // A newer pushed view may supersede the response; a confirmed outcome still completes the journal.
     setPreference(result, epoch);
@@ -416,7 +452,7 @@ async function savePreference() {
   draft.error = null;
   if (view) render();
   try {
-    const result = await invoke('save_hide_offline_apps', { scope: draft.scope, value: draft.value });
+    const result = await invoke!<ProfileView>('save_hide_offline_apps', { scope: draft.scope, value: draft.value });
     const accepted = setPreference(result, epoch);
     // A newer pushed view may supersede the response; its outcome still applies to this draft.
     if (epoch === preferenceEpoch && preferenceDraft === draft && result?.scope === draft.scope) {
@@ -425,7 +461,7 @@ async function savePreference() {
     }
   } catch (error) {
     if (epoch === preferenceEpoch) {
-      preferenceView = { ...preferenceView, status: 'stale', canWrite: false, error: `Could not save your preference: ${String(error)}` };
+      preferenceView = { ...preferenceView!, status: 'stale', canWrite: false, error: `Could not save your preference: ${String(error)}` };
     }
   } finally {
     finishPreferenceOperation(epoch);
@@ -450,7 +486,7 @@ async function checkHomeNetwork() {
   const previousHomeNetwork = homeNetwork;
   const previousHomeNetworkResult = homeNetworkResult;
   try {
-    const matches = await invoke('home_network_status', { homeNetworkCidrs: manifest.homeNetworkCidrs ?? null });
+    const matches = await invoke!<unknown>('home_network_status', { homeNetworkCidrs: manifest.homeNetworkCidrs ?? null });
     if (sequence !== networkSequence || view?.manifest !== manifest || digitalFortressView.hidden) return;
     if (typeof matches !== 'boolean') throw new Error('Invalid network status.');
     homeNetwork = matches;
@@ -476,25 +512,28 @@ function startNetworkChecks() {
 }
 
 /** Builds an element using text content only; markup never comes from manifest strings here. */
-function h(tag, props = {}, ...children) {
+type Child = Node | string | null | undefined | false;
+type Props = Record<string, string | number | boolean | null | undefined | ((event: Event & { currentTarget: HTMLElement }) => unknown)>;
+
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...children: (Child | Child[])[]): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
     if (value === undefined || value === null || value === false) continue;
-    if (key === 'class') node.className = value;
-    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
-    else node.setAttribute(key, value === true ? '' : value);
+    if (key === 'class') node.className = value as string;
+    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value as EventListener);
+    else node.setAttribute(key, value === true ? '' : String(value));
   }
-  node.append(...children.flat().filter(child => child !== null && child !== undefined && child !== false));
+  node.append(...children.flat().filter((child): child is Node | string => child !== null && child !== undefined && child !== false));
   return node;
 }
 
-const icon = (site, extra = '') => h('i', { class: `${iconClass(site.icon)} ${extra}`.trim(), 'aria-hidden': 'true' });
-const badgeList = site => {
+const icon = (site: Site, extra = '') => h('i', { class: `${iconClass(site.icon)} ${extra}`.trim(), 'aria-hidden': 'true' });
+const badgeList = (site: Site) => {
   const labels = badges(site);
   return labels.length ? h('span', { class: 'badges' }, labels.map(label => h('span', { class: `badge badge-${label.toLowerCase()}` }, label))) : null;
 };
 
-function showBanner(message, { state = 'info', cancellable = false } = {}) {
+function showBanner(message: string | null | undefined, { state = 'info', cancellable = false }: { state?: string; cancellable?: boolean } = {}) {
   banner.hidden = !message;
   bannerText.textContent = message ?? '';
   banner.dataset.state = state;
@@ -502,41 +541,41 @@ function showBanner(message, { state = 'info', cancellable = false } = {}) {
 }
 
 /** @spec CLIENT-046 CLIENT-076 */
-async function openExternal(url, kind, site) {
+async function openExternal(url: string, kind: string, site?: Site) {
   if (site?.isAvailable === false) return;
   try {
     if (site?.source === 'personal') {
-      await invoke('open_site_in_browser', { siteId: site.id });
+      await invoke!('open_site_in_browser', { siteId: site.id });
       return;
     }
-    await invoke('open_external', { url, kind });
+    await invoke!('open_external', { url, kind });
   } catch (error) {
     showBanner(String(error), { state: 'error' });
   }
 }
 
 /** @spec CLIENT-050 CLIENT-076 */
-async function openSiteInApp(siteId) {
+async function openSiteInApp(siteId: string) {
   if (!visibleSites().some(site => site.id === siteId && site.isAvailable !== false)) return;
   try {
-    await invoke('open_site_in_app', { siteId });
+    await invoke!('open_site_in_app', { siteId });
   } catch (error) {
     showBanner(String(error), { state: 'error' });
   }
 }
 
 /** @spec CLIENT-091 */
-async function openSiteInBrowser(siteId) {
+async function openSiteInBrowser(siteId: string) {
   if (!visibleSites().some(site => site.id === siteId && site.isAvailable !== false)) return;
   try {
-    await invoke('open_site_in_browser', { siteId });
+    await invoke!('open_site_in_browser', { siteId });
   } catch (error) {
     showBanner(String(error), { state: 'error' });
   }
 }
 
 /** @spec CLIENT-090 */
-async function openRegisteredApp(siteId, app) {
+async function openRegisteredApp(siteId: string, app: SiteApp) {
   const site = visibleSites().find(candidate => candidate.id === siteId && candidate.isAvailable !== false);
   const currentApp = site && appsFor(site.apps, platform)
     .find(candidate => candidate.name === app.name && candidate.store === app.store
@@ -546,7 +585,7 @@ async function openRegisteredApp(siteId, app) {
     return;
   }
   try {
-    await invoke('launch_site_app', {
+    await invoke!('launch_site_app', {
       siteId: site.id, appName: currentApp.name, store: currentApp.store,
       scheme: currentApp.scheme, storeId: currentApp.storeId,
     });
@@ -555,30 +594,30 @@ async function openRegisteredApp(siteId, app) {
   }
 }
 
-function restoreLaunchFocus(siteId) {
-  const controls = Array.from(siteGroups.querySelectorAll('.site-card'));
+function restoreLaunchFocus(siteId: string | null) {
+  const controls = Array.from(siteGroups.querySelectorAll<HTMLButtonElement>('.site-card'));
   const launch = controls.find(candidate => candidate.dataset.siteId === siteId && !candidate.disabled);
   if (launch) {
     launch.focus();
     return;
   }
-  const details = Array.from(siteGroups.querySelectorAll('.site-details-action'))
+  const details = Array.from(siteGroups.querySelectorAll<HTMLButtonElement>('.site-details-action'))
     .find(candidate => candidate.dataset.siteId === siteId && !candidate.disabled);
   if (details) {
     details.focus();
     return;
   }
-  const back = Array.from(siteGroups.querySelectorAll('.back-button')).find(candidate => !candidate.disabled);
+  const back = Array.from(siteGroups.querySelectorAll<HTMLButtonElement>('.back-button')).find(candidate => !candidate.disabled);
   if (back) {
     back.focus();
     return;
   }
-  const category = Array.from(siteGroups.querySelectorAll('.category-card')).find(candidate => !candidate.disabled);
+  const category = Array.from(siteGroups.querySelectorAll<HTMLButtonElement>('.category-card')).find(candidate => !candidate.disabled);
   if (category) category.focus();
   else siteGroups.focus();
 }
 
-function closeAppChooser({ returnFocus = true, discardHistory = true } = {}) {
+function closeAppChooser({ returnFocus = true, discardHistory = true }: { returnFocus?: boolean; discardHistory?: boolean } = {}) {
   const wasOpen = !appChooser.hidden;
   const siteId = pendingSiteId;
   appChooser.hidden = true;
@@ -588,7 +627,7 @@ function closeAppChooser({ returnFocus = true, discardHistory = true } = {}) {
   if (returnFocus) restoreLaunchFocus(siteId);
 }
 
-function chooseApp(site, apps) {
+function chooseApp(site: Site, apps: PlatformApp[]) {
   pendingSiteId = site.id;
   appChooser.replaceChildren(
     h('div', { class: 'app-chooser-panel' },
@@ -613,8 +652,8 @@ function chooseApp(site, apps) {
   );
   appChooser.hidden = false;
   pushStep('appChooser');
-  const choices = Array.from(appChooser.querySelectorAll('.app-choice'));
-  (choices.find(choice => !choice.disabled) ?? appChooser.querySelectorAll('.app-chooser-cancel')[0]).focus();
+  const choices = Array.from(appChooser.querySelectorAll<HTMLButtonElement>('.app-choice'));
+  (choices.find(choice => !choice.disabled) ?? appChooser.querySelectorAll<HTMLButtonElement>('.app-chooser-cancel')[0]!).focus();
 }
 
 appChooser.addEventListener('keydown', event => {
@@ -624,22 +663,22 @@ appChooser.addEventListener('keydown', event => {
     return;
   }
   if (event.key !== 'Tab') return;
-  const choices = Array.from(appChooser.querySelectorAll('.app-choice')).filter(choice => !choice.disabled);
-  const cancel = Array.from(appChooser.querySelectorAll('.app-chooser-cancel'));
+  const choices = Array.from(appChooser.querySelectorAll<HTMLButtonElement>('.app-choice')).filter(choice => !choice.disabled);
+  const cancel = Array.from(appChooser.querySelectorAll<HTMLButtonElement>('.app-chooser-cancel'));
   const controls = [...choices, ...cancel];
   if (!controls.length) return;
-  const current = controls.indexOf(document.activeElement);
+  const current = controls.indexOf(document.activeElement as HTMLButtonElement);
   if (event.shiftKey && current <= 0) {
     event.preventDefault();
-    controls.at(-1).focus();
+    controls.at(-1)!.focus();
   } else if (!event.shiftKey && current === controls.length - 1) {
     event.preventDefault();
-    controls[0].focus();
+    controls[0]!.focus();
   }
 });
 
 /** @spec CLIENT-090 CLIENT-091 */
-async function launchSite(siteId) {
+async function launchSite(siteId: string) {
   const site = visibleSites().find(candidate => candidate.id === siteId);
   if (!site || site.isAvailable === false) return;
   const apps = appsFor(site.apps, platform);
@@ -648,7 +687,7 @@ async function launchSite(siteId) {
     return;
   }
   if (apps.length === 1) {
-    await openRegisteredApp(site.id, apps[0]);
+    await openRegisteredApp(site.id, apps[0]!);
     return;
   }
   if (isHttpsUrl(site.url)) {
@@ -676,6 +715,7 @@ function renderHeader() {
     resetHeader();
     return;
   }
+  const view = currentView();
   const manifest = view.manifest;
   manifestName.textContent = manifest?.name || 'Your Digital Fortress';
   manifestDescription.textContent = manifest?.description ?? '';
@@ -693,6 +733,7 @@ function renderHeader() {
 
 /** @spec CLIENT-101 CLIENT-102 CLIENT-103 CLIENT-104 */
 function renderConnectivity() {
+  const view = currentView();
   const notice = connectivityBanner(view, undefined, liveConnection, homeNetworkResult);
   connectivity.hidden = !notice;
   if (!notice) return;
@@ -724,7 +765,12 @@ function closeSettings() {
   settingsButton.focus();
 }
 
-function visibleSites() {
+/** The view is set before anything renders; this narrows it for the renderers. */
+function currentView(): SessionView {
+  return view!;
+}
+
+function visibleSites(): Site[] {
   return composeSites(view?.manifest?.sites, preferenceView?.sites).filter(site =>
     (!site.isInternal || homeNetwork) && (!hideOffline || site.isAvailable !== false));
 }
@@ -733,6 +779,7 @@ function visibleSites() {
 function renderGrid() {
   const chooserFocusSiteId = appChooser.hidden ? null : pendingSiteId;
   if (chooserFocusSiteId !== null) closeAppChooser({ returnFocus: false });
+  const view = currentView();
   const manifest = view.manifest;
   const sites = visibleSites();
   const groups = groupSites(sites);
@@ -790,7 +837,7 @@ function renderGrid() {
   if (chooserFocusSiteId !== null) restoreLaunchFocus(chooserFocusSiteId);
 }
 
-function siteEntry(site, tone) {
+function siteEntry(site: Site, tone: string | undefined) {
   return h('li', { class: 'site-entry' },
     h('button', {
       class: 'site-card', type: 'button', 'data-site-id': site.id, 'data-tone': tone,
@@ -807,12 +854,12 @@ function siteEntry(site, tone) {
     h('button', {
       class: 'site-details-action', type: 'button', 'data-site-id': site.id,
       'aria-label': `View details for ${site.name}`,
-      onclick: event => showDetails(site.id, event.currentTarget),
+      onclick: (event: Event & { currentTarget: HTMLElement }) => showDetails(site.id, event.currentTarget),
     }, 'Details'));
 }
 
 /** @spec CLIENT-048 CLIENT-049 */
-function showCategory(category) {
+function showCategory(category: string) {
   selectedCategory = category;
   openSiteId = null;
   renderGrid();
@@ -830,7 +877,7 @@ function closeCategory() {
   const category = selectedCategory;
   selectedCategory = null;
   renderGrid();
-  Array.from(siteGroups.querySelectorAll('.category-card')).find(card => card.dataset.category === category)?.focus();
+  Array.from(siteGroups.querySelectorAll<HTMLElement>('.category-card')).find(card => card.dataset.category === category)?.focus();
 }
 
 function resetScroll() {
@@ -838,11 +885,11 @@ function resetScroll() {
 }
 
 /** @spec CLIENT-044 */
-function instructions(markdown) {
+function instructions(markdown: string) {
   const container = h('div', { class: 'instructions' });
   container.innerHTML = DOMPurify.sanitize(marked.parse(markdown, { async: false }));
   container.addEventListener('click', event => {
-    const link = event.target.closest?.('a');
+    const link = (event.target as Element | null)?.closest?.('a');
     if (!link) return;
     event.preventDefault();
     const href = link.getAttribute('href');
@@ -872,7 +919,7 @@ function renderDetails() {
       site.description ? h('p', { class: 'details-description' }, site.description) : null,
       h('div', { class: 'details-actions' },
       isWebUrl(site.url)
-        ? h('button', { class: 'primary-button details-open', type: 'button', disabled: site.isAvailable === false, onclick: () => openExternal(site.url, 'web', site) },
+        ? h('button', { class: 'primary-button details-open', type: 'button', disabled: site.isAvailable === false, onclick: () => openExternal(site.url!, 'web', site) },
           'Open site', h('i', { class: 'bi bi-box-arrow-up-right', 'aria-hidden': 'true' }))
         : null,
       isHttpsUrl(site.url)
@@ -892,7 +939,7 @@ function renderDetails() {
           h('span', { class: 'app-name' }, app.name),
           h('span', { class: 'app-actions' },
             app.launch ? h('button', { class: 'chip-button', type: 'button', disabled: site.isAvailable === false, onclick: () => openRegisteredApp(site.id, app) }, 'Open') : null,
-            app.storeUrl ? h('button', { class: 'chip-button', type: 'button', onclick: () => openExternal(app.storeUrl, 'web') }, 'Get app') : null))))) : null,
+            app.storeUrl ? h('button', { class: 'chip-button', type: 'button', onclick: () => openExternal(app.storeUrl!, 'web') }, 'Get app') : null))))) : null,
       site.usageInstructions ? h('section', { class: 'details-section' },
         h('h3', {}, 'How to use'),
         instructions(site.usageInstructions)) : null),
@@ -909,7 +956,7 @@ function detailsTone() {
   return index < 0 ? null : categoryTone(index);
 }
 
-function showDetails(siteId, card) {
+function showDetails(siteId: string, card: HTMLElement) {
   openSiteId = siteId;
   lastCard = card;
   if (renderDetails()) {
@@ -931,16 +978,17 @@ function closeDetails() {
   siteGroups.hidden = false;
   const siteId = lastCard?.dataset.siteId;
   const card = siteId && [
-    ...siteGroups.querySelectorAll('.site-details-action'),
-    ...siteGroups.querySelectorAll('.site-card'),
+    ...siteGroups.querySelectorAll<HTMLElement>('.site-details-action'),
+    ...siteGroups.querySelectorAll<HTMLElement>('.site-card'),
   ].find(candidate => candidate.dataset.siteId === siteId);
-  (card ?? siteGroups.querySelectorAll('.category-card')[0])?.focus();
+  ((card ?? siteGroups.querySelectorAll<HTMLElement>('.category-card')[0]) as HTMLElement | undefined)?.focus();
 }
 
 /** @spec CLIENT-036 CLIENT-048 CLIENT-086 CLIENT-094 */
 function render() {
   renderPreference();
   renderPersonalSites();
+  const view = currentView();
   const showSignin = view.status === 'signedOut' || (!view.manifest && !preferenceView?.scope && view.status === 'signInRequired');
   if (showSignin) {
     settingsOpen = false;
@@ -974,20 +1022,20 @@ function render() {
   if (!settingsOpen && (layoutChanged || previousSite !== openSiteId || previousCategory !== selectedCategory)) {
     if (detailsOpen) $('details-back')?.focus();
     else if (selectedCategory !== null) $('categories-back')?.focus();
-    else if (!siteGroups.hidden) (siteGroups.querySelectorAll('.category-card')[0] ?? siteGroups.querySelectorAll('.site-card')[0])?.focus();
+    else if (!siteGroups.hidden) (siteGroups.querySelectorAll<HTMLElement>('.category-card')[0] ?? siteGroups.querySelectorAll<HTMLElement>('.site-card')[0])?.focus();
   }
 }
 
 async function refresh() {
   const startingRevision = view?.revision;
-  view = { ...view, status: 'refreshing' };
+  view = { ...currentView(), status: 'refreshing' };
   render();
   const preference = refreshPreference();
   try {
-    if (setView(await invoke('refresh_manifest'))) showBanner(view.warning, { state: 'warn' });
+    if (setView(await invoke!<SessionView>('refresh_manifest'))) showBanner(currentView().warning, { state: 'warn' });
   } catch (error) {
     if (view?.revision === startingRevision) {
-      view = { ...view, status: 'failed' };
+      view = { ...currentView(), status: 'failed' };
       showBanner(String(error), { state: 'error' });
     }
   }
@@ -1003,11 +1051,12 @@ async function signIn() {
   render();
   showBanner('Finish signing in with your browser…', { state: 'info', cancellable: true });
   try {
-    setView(await invoke('sign_in'));
+    setView(await invoke!<SessionView>('sign_in'));
     resetPreference({ keepDraft: true });
     signingIn = false;
     render();
-    showBanner(view.warning || 'Signed in. Updating your sites…', { state: view.warning ? 'warn' : 'info' });
+    const { warning } = currentView();
+    showBanner(warning || 'Signed in. Updating your sites…', { state: warning ? 'warn' : 'info' });
     await loadCachedPreference(preferenceEpoch);
     await startNetworkChecks();
     await refresh();
@@ -1022,21 +1071,21 @@ async function signIn() {
 /** @spec CLIENT-021 */
 async function signOut() {
   try {
-    setView(await invoke('sign_out'));
+    setView(await invoke!<SessionView>('sign_out'));
     resetPreference();
     liveConnection = null;
     stopNetworkChecks();
     selectedCategory = null;
     openSiteId = null;
     render();
-    showBanner(view.warning, { state: 'warn' });
+    showBanner(currentView().warning, { state: 'warn' });
   } catch (error) {
     showBanner(String(error), { state: 'error' });
   }
 }
 
 /** @spec CLIENT-018 CLIENT-067 CLIENT-068 CLIENT-069 CLIENT-071 */
-async function showDigitalFortress(origin, { autoSignIn = false } = {}) {
+async function showDigitalFortress(origin: string, { autoSignIn = false }: { autoSignIn?: boolean } = {}) {
   if (!invoke) return;
   resetPreference();
   stopNetworkChecks();
@@ -1045,17 +1094,17 @@ async function showDigitalFortress(origin, { autoSignIn = false } = {}) {
   onboardingView.hidden = true;
   digitalFortressView.hidden = true;
   signinOrigin.textContent = origin;
-  platform = await invoke('platform').catch(() => 'unknown');
+  platform = await invoke<string>('platform').catch(() => 'unknown');
   liveConnection = null;
   settingsOpen = false;
   try {
-    setView(await invoke('session_startup'));
+    setView(await invoke<SessionView>('session_startup'));
   } catch (error) {
     setLocalView({ status: 'signedOut', manifest: null, refreshedAt: null, warning: String(error) });
   }
   addressFromDigitalFortress = false;
   discardSteps(0);
-  showBanner(view.warning, { state: 'warn' });
+  showBanner(currentView().warning, { state: 'warn' });
   render();
   bootstrapView.hidden = true;
   digitalFortressView.hidden = false;
@@ -1063,16 +1112,16 @@ async function showDigitalFortress(origin, { autoSignIn = false } = {}) {
     void signIn();
     return;
   }
-  if (view.status !== 'signedOut') await loadCachedPreference(preferenceEpoch);
+  if (currentView().status !== 'signedOut') await loadCachedPreference(preferenceEpoch);
   await startNetworkChecks();
-  if (view.status !== 'signedOut') await refresh();
+  if (currentView().status !== 'signedOut') await refresh();
 }
 
 signinButton.addEventListener('click', signIn);
 headerSignin.addEventListener('click', signIn);
 settingsButton.addEventListener('click', showSettings);
 settingsBack.addEventListener('click', hideSettings);
-bannerCancel.addEventListener('click', () => invoke('cancel_sign_in'));
+bannerCancel.addEventListener('click', () => invoke!('cancel_sign_in'));
 refreshButton.addEventListener('click', refresh);
 connectivityAction.addEventListener('click', () => {
   if (connectivityAction.dataset.action === 'signIn') return signIn();
@@ -1140,7 +1189,7 @@ window.addEventListener('popstate', event => {
     ignoredPops--;
     return;
   }
-  const state = event.state;
+  const state = event.state as StepState | null;
   navDepth = state?.depth ?? 0;
   if (!appChooser.hidden) {
     closeAppChooser({ discardHistory: false });
@@ -1173,17 +1222,17 @@ document.addEventListener('keydown', event => {
 
 /** Applies a host-pushed catalog view; navigation that is no longer valid is dropped by `render`.
  * @spec CLIENT-079 CLIENT-082 CLIENT-083 */
-function applyLiveView(next) {
+function applyLiveView(next: SessionView | null | undefined) {
   if (view === null || view.status === 'signedOut' || !next) return;
   if (!setView(next)) return;
   if (digitalFortressView.hidden) return;
   render();
-  if (next.warning) showBanner(next.warning, { state: 'warn' });
+  if (next!.warning) showBanner(next.warning, { state: 'warn' });
   startNetworkChecks();
 }
 
 /** @spec CLIENT-080 */
-function applyLiveConnection(state) {
+function applyLiveConnection(state: LiveConnection) {
   liveConnection = state === 'stopped' ? null : state;
   if (view && !digitalFortressView.hidden && signinPanel.hidden) renderHeader();
 }
@@ -1191,7 +1240,7 @@ function applyLiveConnection(state) {
 /** Applies a host-pushed profile view; same-scope drafts are kept and `render`
  * reconciles navigation to sites that are no longer visible.
  * @spec CLIENT-121 */
-function applyLiveProfile(next) {
+function applyLiveProfile(next: ProfileView | null) {
   if (view === null || view.status === 'signedOut' || !next) return;
   // An event queued before sign-in replaced the account must not survive the epoch reset.
   if (next.session == null || next.session !== preferenceView?.session) return;
@@ -1201,25 +1250,25 @@ function applyLiveProfile(next) {
 }
 
 /** @spec CLIENT-119 CLIENT-121 */
-function applyLiveProfileConnection(state) {
+function applyLiveProfileConnection(state: LiveConnection) {
   profileConnection = state === 'stopped' ? null : state;
   if (view && !digitalFortressView.hidden) renderPreference();
 }
 
 const tauriEvents = window.__TAURI__?.event;
 if (tauriEvents?.listen) {
-  const reportError = error => showBanner(String(error), { state: 'error' });
-  tauriEvents.listen('embedded-site-error', event => showBanner(String(event.payload), { state: 'error' })).catch(reportError);
-  tauriEvents.listen('session-view', event => applyLiveView(event.payload)).catch(reportError);
-  tauriEvents.listen('session-connection', event => applyLiveConnection(event.payload)).catch(reportError);
-  tauriEvents.listen('profile-view', event => applyLiveProfile(event.payload)).catch(reportError);
-  tauriEvents.listen('profile-connection', event => applyLiveProfileConnection(event.payload)).catch(reportError);
+  const reportError = (error: unknown) => showBanner(String(error), { state: 'error' });
+  tauriEvents.listen<unknown>('embedded-site-error', event => showBanner(String(event.payload), { state: 'error' })).catch(reportError);
+  tauriEvents.listen<SessionView | null>('session-view', event => applyLiveView(event.payload)).catch(reportError);
+  tauriEvents.listen<LiveConnection>('session-connection', event => applyLiveConnection(event.payload)).catch(reportError);
+  tauriEvents.listen<ProfileView | null>('profile-view', event => applyLiveProfile(event.payload)).catch(reportError);
+  tauriEvents.listen<LiveConnection>('profile-connection', event => applyLiveProfileConnection(event.payload)).catch(reportError);
 }
 
 window.digitalFortressApp = { showDigitalFortress };
 
 /** @spec CLIENT-068 CLIENT-069 */
-function showOnboarding(error) {
+function showOnboarding(error?: unknown) {
   resetHeader();
   bootstrapView.hidden = true;
   digitalFortressView.hidden = true;
@@ -1232,7 +1281,7 @@ function showOnboarding(error) {
 }
 
 if (invoke) {
-  invoke('saved_digital_fortress_url').then(origin => {
+  invoke<string | null>('saved_digital_fortress_url').then(origin => {
     if (origin) return showDigitalFortress(origin);
     showOnboarding();
   }, showOnboarding);

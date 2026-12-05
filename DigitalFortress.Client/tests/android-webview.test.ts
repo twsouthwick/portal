@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { connectWebView, headingExpression } from './adapters/android-webview.js';
+import { connectWebView, headingExpression } from './adapters/android-webview.ts';
 
 it('requires the exact visible heading in the WebView DOM', () => {
   const heading = {
@@ -9,8 +9,8 @@ it('requires the exact visible heading in the WebView DOM', () => {
     checkVisibility: () => true,
     getBoundingClientRect: () => ({ width: 30, height: 20, top: 0, left: 0, bottom: 20, right: 30 }),
   };
-  const evaluate = elements => runInNewContext(headingExpression('Digital Fortress'), {
-    document: { querySelectorAll: selector => selector === 'main h1' ? elements : [] },
+  const evaluate = (elements: unknown[]) => runInNewContext(headingExpression('Digital Fortress'), {
+    document: { querySelectorAll: (selector: string) => selector === 'main h1' ? elements : [] },
     innerHeight: 100,
     innerWidth: 100,
     getComputedStyle: () => ({ overflowX: 'hidden', overflowY: 'hidden' }),
@@ -27,18 +27,19 @@ it('requires the exact visible heading in the WebView DOM', () => {
 });
 
 it('connects only to the installed app WebView and releases the adb forward', async () => {
-  const commands = [];
-  const runAdb = async (command, args) => {
+  const commands: string[][] = [];
+  const runAdb = async (command: string, args: string[]) => {
     commands.push([command, ...args]);
     return { stdout: args[0] === 'shell' ? '123\n' : args[1] === 'tcp:0' ? '4321\n' : '' };
   };
   class Socket extends EventTarget {
-    constructor(url) {
+    declare closed: boolean;
+    constructor(url: string) {
       super();
       assert.equal(url, 'ws://127.0.0.1:4321/devtools/page/123');
       queueMicrotask(() => this.dispatchEvent(new Event('open')));
     }
-    send(data) {
+    send(data: string) {
       const request = JSON.parse(data);
       assert.equal(request.method, 'Runtime.evaluate');
       queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {
@@ -48,7 +49,7 @@ it('connects only to the installed app WebView and releases the adb forward', as
     close() { this.closed = true; }
   }
   let attempts = 0;
-  const fetchImpl = async url => {
+  const fetchImpl = async (url: string) => {
     assert.equal(url, 'http://127.0.0.1:4321/json/list');
     return { ok: true, json: async () => ++attempts === 1 ? [] : [{
       type: 'page', url: 'http://tauri.localhost/', webSocketDebuggerUrl: 'ws://localhost/devtools/page/123',
@@ -66,20 +67,22 @@ it('connects only to the installed app WebView and releases the adb forward', as
 });
 
 it('evaluates matching content across multiple Tauri WebView pages', async () => {
-  const commands = [];
-  const runAdb = async (command, args) => {
+  const commands: string[][] = [];
+  const runAdb = async (command: string, args: string[]) => {
     commands.push([command, ...args]);
     return { stdout: args[0] === 'shell' ? '123\n' : args[1] === 'tcp:0' ? '4321\n' : '' };
   };
-  const opened = [];
+  const opened: Socket[] = [];
   class Socket extends EventTarget {
-    constructor(url) {
+    declare closed: boolean;
+    declare matches: boolean;
+    constructor(url: string) {
       super();
       this.matches = new URL(url).pathname.endsWith('/active');
       opened.push(this);
       queueMicrotask(() => this.dispatchEvent(new Event('open')));
     }
-    send(data) {
+    send(data: string) {
       const request = JSON.parse(data);
       queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {
         data: JSON.stringify({ id: request.id, result: { result: { value: this.matches } } }),
@@ -103,8 +106,8 @@ it('evaluates matching content across multiple Tauri WebView pages', async () =>
 });
 
 it('fails closed and removes the forward for unrelated WebView targets', async () => {
-  const commands = [];
-  const runAdb = async (command, args) => {
+  const commands: string[][] = [];
+  const runAdb = async (command: string, args: string[]) => {
     commands.push(args);
     return { stdout: args[0] === 'shell' ? '123' : '4321' };
   };

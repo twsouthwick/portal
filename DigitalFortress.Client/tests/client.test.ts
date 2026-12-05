@@ -3,7 +3,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
-import { verifyHeaderLayout } from './header-layout.js';
+import { verifyHeaderLayout } from './header-layout.ts';
+import type { ClientAdapter } from './adapters/types.ts';
 
 const clientDir = fileURLToPath(new URL('../', import.meta.url));
 const artifactsDir = path.resolve(
@@ -11,17 +12,17 @@ const artifactsDir = path.resolve(
   process.env.DIGITAL_FORTRESS_CLIENT_ARTIFACTS ?? 'artifacts',
 );
 const adapterModule = await import(new URL(
-  process.env.DIGITAL_FORTRESS_CLIENT_TEST_ADAPTER ?? './adapters/linux-tauri.js',
+  process.env.DIGITAL_FORTRESS_CLIENT_TEST_ADAPTER ?? './adapters/linux-tauri.ts',
   import.meta.url,
-));
-const adapter = await adapterModule.createAdapter();
-let startupError;
+).href);
+const adapter: ClientAdapter = await adapterModule.createAdapter();
+let startupError: unknown;
 let screenshotAttempted = false;
-let screenshotError;
+let screenshotError: unknown;
 let diagnosticsWritten = false;
 let cleanupAttempted = false;
 
-async function writeDiagnostics(error) {
+async function writeDiagnostics(error: any) {
   const diagnostics = await adapter.diagnostics();
   await writeFile(
     path.join(artifactsDir, 'diagnostics.log'),
@@ -85,12 +86,12 @@ describe('Digital Fortress native client', { timeout: 180000 }, () => {
   it('evaluates and validates home-network ranges in the native host', {
     skip: typeof adapter.homeNetworkStatus !== 'function',
   }, async () => {
-    assert.equal(await adapter.homeNetworkStatus(['0.0.0.0/0', '::/0']), true);
+    assert.equal(await adapter.homeNetworkStatus!(['0.0.0.0/0', '::/0']), true);
     if (process.platform === 'linux') {
-      assert.equal(await adapter.homeNetworkStatus(['127.0.0.1/32']), true);
+      assert.equal(await adapter.homeNetworkStatus!(['127.0.0.1/32']), true);
     }
     await assert.rejects(
-      adapter.homeNetworkStatus(['1:2:3:4:5:6:7::8/64']),
+      adapter.homeNetworkStatus!(['1:2:3:4:5:6:7::8/64']),
       /Invalid homeNetworkCidrs/,
     );
   });

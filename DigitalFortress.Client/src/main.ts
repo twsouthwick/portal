@@ -1,16 +1,22 @@
 // @spec CLIENT-001 CLIENT-011 CLIENT-012 CLIENT-013 CLIENT-025 CLIENT-026 CLIENT-028 CLIENT-030 CLIENT-032 CLIENT-033 CLIENT-071 CLIENT-072
+import type { CheckResult, ProbeOutcome, ProbeOutcomeKind } from './types.ts';
+
 const invoke = window.__TAURI__?.core?.invoke;
 
-const form = document.getElementById('digital-fortress-url-form');
-const input = document.getElementById('digital-fortress-url');
-const status = document.getElementById('digital-fortress-status');
-const connect = document.getElementById('digital-fortress-connect');
-const appVersion = document.getElementById('app-version');
-const websiteVersion = document.getElementById('website-version');
+const form = document.getElementById('digital-fortress-url-form') as HTMLFormElement;
+const input = document.getElementById('digital-fortress-url') as HTMLInputElement;
+const status = document.getElementById('digital-fortress-status') as HTMLElement;
+const connect = document.getElementById('digital-fortress-connect') as HTMLButtonElement;
+const appVersion = document.getElementById('app-version') as HTMLElement;
+const websiteVersion = document.getElementById('website-version') as HTMLElement;
 
 let connecting = false;
 
-const outcomeMessages = {
+type OutcomeMessages = {
+  [Kind in ProbeOutcomeKind]: (origin: string, outcome: ProbeOutcome<Kind>) => string;
+};
+
+const outcomeMessages: OutcomeMessages = {
   signInRequired: origin => `Found a Digital Fortress at ${origin}. Opening sign-in…`,
   reachable: origin => `Reached ${origin}. Opening sign-in…`,
   tls: origin => `Could not establish a secure connection to ${origin}. Check that its certificate is valid and trusted by this device.`,
@@ -24,12 +30,17 @@ const outcomeMessages = {
   discoveryResponse: (origin, { status }) => `The discovery document at ${origin} returned HTTP ${status}. Redirects are not followed.`,
 };
 
-function showWebsiteVersion(version) {
+function describeOutcome<Kind extends ProbeOutcomeKind>(origin: string, outcome: ProbeOutcome<Kind>): string {
+  const message: OutcomeMessages[Kind] = outcomeMessages[outcome.kind];
+  return message(origin, outcome);
+}
+
+function showWebsiteVersion(version: string | null | undefined) {
   websiteVersion.hidden = !version;
   websiteVersion.textContent = version ? `Website: ${version}` : '';
 }
 
-function showStatus(message, state) {
+function showStatus(message: string, state?: string) {
   status.textContent = message;
   if (state) {
     status.dataset.state = state;
@@ -54,15 +65,15 @@ form.addEventListener('submit', async event => {
   connect.textContent = 'Connecting…';
   showStatus('Checking…', 'checking');
   try {
-    const { origin, outcome, digitalFortressVersion } = await invoke('check_digital_fortress_url', { input: input.value });
+    const { origin, outcome, digitalFortressVersion } = await invoke<CheckResult>('check_digital_fortress_url', { input: input.value });
     if (generation !== checkGeneration) return;
     const succeeded = outcome.kind === 'signInRequired' || outcome.kind === 'reachable';
     showWebsiteVersion(succeeded ? digitalFortressVersion : null);
-    showStatus(outcomeMessages[outcome.kind](origin, outcome), succeeded ? 'success' : 'error');
+    showStatus(describeOutcome(origin, outcome), succeeded ? 'success' : 'error');
     if (succeeded) {
       input.disabled = true;
       input.value = origin;
-      const savedOrigin = await invoke('save_digital_fortress_url', { origin });
+      const savedOrigin = await invoke<string>('save_digital_fortress_url', { origin });
       await window.digitalFortressApp.showDigitalFortress(savedOrigin, { autoSignIn: true });
     }
   } catch (error) {
@@ -100,11 +111,11 @@ window.digitalFortressOnboarding = {
 };
 
 if (invoke) {
-  invoke('app_version').then(version => {
+  invoke<string>('app_version').then(version => {
     appVersion.textContent = `App: ${version}`;
   }, () => {});
   const startupGeneration = checkGeneration;
-  invoke('saved_digital_fortress_version').then(version => {
+  invoke<string | null>('saved_digital_fortress_version').then(version => {
     if (startupGeneration === checkGeneration) showWebsiteVersion(version);
   }, () => {});
 }

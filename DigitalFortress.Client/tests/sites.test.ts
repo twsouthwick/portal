@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { readFile } from 'node:fs/promises';
+import { readScript } from './source.ts';
 import { runInNewContext } from 'node:vm';
-import { allSites, appsFor, categoriesForSave, badges, categoryTone, composeSites, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from '../src/sites.js';
+import { allSites, appsFor, categoriesForSave, badges, categoryTone, composeSites, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from '../src/sites.ts';
 
 const settle = () => new Promise(resolve => setTimeout(resolve));
-const site = (id, categories = [], extra = {}) => ({ id, name: id, categories, apps: [], ...extra });
-const profileView = (value = false, extra = {}) => ({
+// Captured resolve/reject callbacks of pending fake host promises.
+type Settle = (value?: any) => void;
+const site = (id: string, categories: string[] = [], extra: Record<string, unknown> = {}): any => ({ id, name: id, categories, apps: [], ...extra });
+const profileView = (value = false, extra: Record<string, unknown> = {}): any => ({
   session: 1, scope: 'account-instance-scope', status: 'upToDate', hideOfflineApps: value,
   isSet: true, canWrite: true, error: null, outcome: null, ...extra,
 });
@@ -28,38 +31,52 @@ it('composes source-qualified personal entries without mutating or granting mana
 
 // Most tests exercise category navigation with small catalogs, so they default to a saved Categories choice;
 // pass `browse: null` to start without a saved Browse sites preference.
-async function catalogPage(manifest, {
+interface CatalogPageOptions {
+  windowsLineEndings?: boolean;
+  homeNetwork?: any;
+  waitForStartup?: boolean;
+  commands?: Record<string, (args?: any) => any>;
+  startDigitalFortress?: boolean;
+  nativeHost?: boolean;
+  withOnboarding?: boolean;
+  storage?: Map<string, string>;
+  storageError?: unknown;
+  browse?: string | null;
+  accountProfile?: { value: boolean; isSet: boolean };
+}
+
+async function catalogPage(manifest: any, {
   windowsLineEndings = false, homeNetwork = true, waitForStartup = true,
   commands = {}, startDigitalFortress = true, nativeHost = true, withOnboarding = false,
   storage = new Map(), storageError = null, browse = 'categories', accountProfile = { value: false, isSet: false },
-} = {}) {
+}: CatalogPageOptions = {}) {
   if (browse !== null && !storage.has('browseSites')) storage.set('browseSites', browse);
-  let activeElement;
-  const nodes = [];
-  const listeners = {};
-  const timers = new Map();
-  const networkRequests = [];
-  const hostListeners = {};
+  let activeElement: any;
+  const nodes: any[] = [];
+  const listeners: Record<string, any> = {};
+  const timers = new Map<number, { callback: () => unknown; delay: number }>();
+  const networkRequests: any[] = [];
+  const hostListeners: Record<string, any> = {};
   let nextTimer = 0;
   function element(tag = 'div') {
-    const node = {
+    const node: any = {
       tag, children: [], dataset: {}, hidden: false, attributes: {}, listeners: {},
-      setAttribute(name, value) {
+      setAttribute(name: string, value: string) {
         this.attributes[name] = value;
         if (name === 'disabled') this.disabled = true;
-        if (name.startsWith('data-')) this.dataset[name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = value;
+        if (name.startsWith('data-')) this.dataset[name.slice(5).replace(/-([a-z])/g, (_: string, c: string) => c.toUpperCase())] = value;
       },
-      addEventListener(name, handler) { this.listeners[name] = handler; },
-      append(...children) { this.children.push(...children); },
-      replaceChildren(...children) { this.children = []; this.append(...children); },
+      addEventListener(name: string, handler: unknown) { this.listeners[name] = handler; },
+      append(...children: unknown[]) { this.children.push(...children); },
+      replaceChildren(...children: unknown[]) { this.children = []; this.append(...children); },
       focus() { if (!this.disabled) activeElement = this; },
       click() { if (!this.disabled) return this.listeners.click?.({ currentTarget: this }); },
-      change(checked) { if (this.disabled) return; this.checked = checked; return this.listeners.change?.({ currentTarget: this }); },
-      get textContent() { return this.text ?? this.children.map(child => typeof child === 'string' ? child : child.textContent).join(''); },
-      set textContent(value) { this.text = value; this.children = []; },
-      querySelectorAll(selector) {
-        const result = [];
-        const visit = node => {
+      change(checked: boolean) { if (this.disabled) return; this.checked = checked; return this.listeners.change?.({ currentTarget: this }); },
+      get textContent() { return this.text ?? this.children.map((child: any) => typeof child === 'string' ? child : child.textContent).join(''); },
+      set textContent(value: string) { this.text = value; this.children = []; },
+      querySelectorAll(selector: string) {
+        const result: any[] = [];
+        const visit = (node: any) => {
           for (const child of node.children) {
             if (typeof child === 'string') continue;
             if (selector.startsWith('.') && child.className?.split(' ').includes(selector.slice(1))) result.push(child);
@@ -69,9 +86,9 @@ async function catalogPage(manifest, {
         visit(this);
         return result;
       },
-      querySelector(selector) {
+      querySelector(selector: string) {
         const match = /^\[data-site-id="(.*)"\]$/.exec(selector);
-        return this.querySelectorAll('.site-card').find(card => card.dataset.siteId === match?.[1]);
+        return this.querySelectorAll('.site-card').find((card: any) => card.dataset.siteId === match?.[1]);
       },
     };
     nodes.push(node);
@@ -90,7 +107,7 @@ async function catalogPage(manifest, {
     'personal-name', 'personal-url', 'personal-description', 'personal-icon', 'personal-categories',
     'personal-save', 'personal-cancel', 'personal-delete', 'personal-confirm-delete',
   ];
-  const elements = Object.fromEntries(ids.map(id => [id, element()]));
+  const elements: Record<string, any> = Object.fromEntries(ids.map(id => [id, element()]));
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   for (const id of ids) {
     const tag = html.match(new RegExp(`<[^>]+id="${id}"[^>]*>`))?.[0];
@@ -99,9 +116,9 @@ async function catalogPage(manifest, {
       for (const [, name, value] of tag.matchAll(/([a-z-]+)="([^"]*)"/g)) elements[id].setAttribute(name, value);
     }
   }
-  const calls = [];
+  const calls: any[] = [];
   let nextRevision = 0;
-  const withRevision = result => {
+  const withRevision = (result: any) => {
     if (!result || typeof result !== 'object') return result;
     if (Number.isSafeInteger(result.revision)) {
       nextRevision = Math.max(nextRevision, result.revision);
@@ -110,13 +127,13 @@ async function catalogPage(manifest, {
     return { ...result, revision: ++nextRevision };
   };
   let currentManifest = manifest;
-  const entries = [null];
+  const entries: unknown[] = [null];
   let entryIndex = 0;
   const history = {
     get state() { return entries[entryIndex]; },
-    pushState(state) { entries.splice(entryIndex + 1); entries.push(state); entryIndex++; },
-    replaceState(state) { entries[entryIndex] = state; },
-    go(delta) {
+    pushState(state: unknown) { entries.splice(entryIndex + 1); entries.push(state); entryIndex++; },
+    replaceState(state: unknown) { entries[entryIndex] = state; },
+    go(delta: number) {
       const next = Math.max(0, Math.min(entries.length - 1, entryIndex + delta));
       if (next === entryIndex) return;
       entryIndex = next;
@@ -124,19 +141,19 @@ async function catalogPage(manifest, {
     },
     back() { this.go(-1); },
   };
-  const window = {
+  const window: any = {
     history,
     localStorage: {
-      getItem(key) { if (storageError) throw storageError; return storage.get(key) ?? null; },
-      setItem(key, value) { if (storageError) throw storageError; storage.set(key, value); },
-      removeItem(key) { if (storageError) throw storageError; storage.delete(key); },
+      getItem(key: string) { if (storageError) throw storageError; return storage.get(key) ?? null; },
+      setItem(key: string, value: string) { if (storageError) throw storageError; storage.set(key, value); },
+      removeItem(key: string) { if (storageError) throw storageError; storage.delete(key); },
     },
     crypto: { randomUUID: () => '123e4567-e89b-42d3-a456-426614174000' },
     digitalFortressOnboarding: { leave: () => true },
-    addEventListener(name, handler) { listeners[name] = handler; },
-    setInterval(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, delay }); return id; },
-    clearInterval(id) { timers.delete(id); },
-    __TAURI__: { core: { invoke: async (command, args) => {
+    addEventListener(name: string, handler: unknown) { listeners[name] = handler; },
+    setInterval(callback: () => unknown, delay: number) { const id = ++nextTimer; timers.set(id, { callback, delay }); return id; },
+    clearInterval(id: number) { timers.delete(id); },
+    __TAURI__: { core: { invoke: async (command: string, args?: any) => {
     calls.push({ command, args });
     if (Object.hasOwn(commands, command)) return withRevision(await commands[command](args));
     if (command === 'saved_digital_fortress_url') return null;
@@ -168,28 +185,28 @@ async function catalogPage(manifest, {
       return withRevision({ status: 'upToDate', manifest: currentManifest });
     }
     throw new Error(`Unexpected command: ${command}`);
-  } }, event: { listen: async (name, handler) => { hostListeners[name] = handler; return () => {}; } } } };
+  } }, event: { listen: async (name: string, handler: unknown) => { hostListeners[name] = handler; return () => {}; } } } };
   if (!nativeHost) delete window.__TAURI__;
-  const source = await readFile(new URL('../src/digital-fortress.js', import.meta.url), 'utf8');
+  const source = await readScript('../src/digital-fortress.ts');
   const script = (windowsLineEndings ? source.replace(/\r?\n/g, '\r\n') : source).replace(/^import .*;\r?\n/gm, '');
   const document = {
     hidden: false,
     get activeElement() { return activeElement; },
-    getElementById: id => elements[id] ?? nodes.find(node => node.attributes.id === id),
+    getElementById: (id: string) => elements[id] ?? nodes.find(node => node.attributes.id === id),
     createElement: element,
-    addEventListener(name, handler) { listeners[`document:${name}`] = handler; },
+    addEventListener(name: string, handler: unknown) { listeners[`document:${name}`] = handler; },
   };
   runInNewContext(script, {
     allSites, appsFor, categoriesForSave, badges, categoryTone, composeSites, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories,
-    marked: { parse: markdown => markdown },
-    DOMPurify: { sanitize: html => html },
+    marked: { parse: (markdown: string) => markdown },
+    DOMPurify: { sanitize: (html: string) => html },
     URL,
-    CSS: { escape: value => value },
+    CSS: { escape: (value: string) => value },
     document,
     window,
   });
   if (withOnboarding) {
-    const onboarding = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
+    const onboarding = await readScript('../src/main.ts');
     runInNewContext(onboarding, { document, window });
   }
   await settle();
@@ -198,10 +215,10 @@ async function catalogPage(manifest, {
   return {
     elements, nodes, calls, startup, storage, showDigitalFortress: window.digitalFortressApp.showDigitalFortress,
     get activeElement() { return activeElement; },
-    setManifest(value) { currentManifest = value; },
-    setCommand(name, handler) { commands[name] = handler; },
-    setHomeNetwork(value) { homeNetwork = value; },
-    async emit(name, payload) { hostListeners[name]?.({ payload }); await settle(); },
+    setManifest(value: unknown) { currentManifest = value; },
+    setCommand(name: string, handler: (args?: any) => any) { commands[name] = handler; },
+    setHomeNetwork(value: unknown) { homeNetwork = value; },
+    async emit(name: string, payload?: unknown) { hostListeners[name]?.({ payload }); await settle(); },
     get networkRequests() { return networkRequests; },
     get timers() { return timers; },
     async tickNetwork() { await Promise.all([...timers.values()].map(timer => timer.callback())); },
@@ -222,7 +239,7 @@ async function catalogPage(manifest, {
 it('keeps personal add reachable with no catalog and preserves a failed draft through refresh', async () => {
   const id = '123e4567-e89b-42d3-a456-426614174000';
   const fields = { name: 'My site', url: 'https://personal.test', categories: ['Tools'] };
-  let sites = {};
+  let sites: Record<string, any> = {};
   const loaded = () => profileView(false, { sites });
   const page = await catalogPage(null, { browse: 'all', commands: {
     profile_startup: loaded, refresh_profile: loaded,
@@ -288,7 +305,7 @@ it('shows personal-only stale data read-only and discards a draft on account cha
 // @spec CLIENT-113 CLIENT-114 CLIENT-115
 it('shares successful personal-site saves and edits with the profile and keeps them during catalog failure', async () => {
   const id = '123e4567-e89b-42d3-a456-426614174000';
-  let sites = {};
+  let sites: Record<string, any> = {};
   const loaded = () => profileView(true, { sites });
   const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
     profile_startup: loaded, refresh_profile: loaded,
@@ -384,7 +401,7 @@ it('closes details for a personal site removed by a pushed profile view', async 
   } });
   const { elements } = page;
   await elements['site-groups'].querySelectorAll('.site-details-action')
-    .find(entry => entry.dataset.siteId === `personal:${id}`).click();
+    .find((entry: any) => entry.dataset.siteId === `personal:${id}`).click();
   assert.equal(elements['site-details'].hidden, false);
   await page.emit('profile-view', profileView(false, { revision: 1000, sites: {} }));
   assert.equal(elements['site-details'].hidden, true);
@@ -412,8 +429,8 @@ it('identifies a reconnecting profile connection in Settings', async () => {
 // @spec CLIENT-121
 it('clears confirmed save drafts even when a pushed view supersedes the response', async () => {
   const id = '123e4567-e89b-42d3-a456-426614174000';
-  let finishPreference;
-  let finishSite;
+  let finishPreference!: Settle;
+  let finishSite!: Settle;
   const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
     profile_startup: () => profileView(false, { sites: {} }), refresh_profile: () => profileView(false, { sites: {} }),
     save_hide_offline_apps: () => new Promise(resolve => { finishPreference = resolve; }),
@@ -463,7 +480,7 @@ it('saves an edited personal site against the version it started from and retrie
   } });
   const { elements } = page;
   await elements['site-groups'].querySelectorAll('.site-details-action')
-    .find(entry => entry.dataset.siteId === `personal:${id}`).click();
+    .find((entry: any) => entry.dataset.siteId === `personal:${id}`).click();
   await elements['site-details'].querySelectorAll('.personal-edit-action')[0].click();
   elements['personal-name'].value = 'Renamed';
   await page.emit('profile-view', profileView(false, { revision: 1000, sites: { [id]: pushed } }));
@@ -482,8 +499,8 @@ it('saves an edited personal site against the version it started from and retrie
 
 // @spec CLIENT-108 CLIENT-121
 it('shows a failed save outcome even when a pushed view supersedes the response', async () => {
-  let finishPreference;
-  let finishSite;
+  let finishPreference!: Settle;
+  let finishSite!: Settle;
   const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
     profile_startup: () => profileView(false, { sites: {} }), refresh_profile: () => profileView(false, { sites: {} }),
     save_hide_offline_apps: () => new Promise(resolve => { finishPreference = resolve; }),
@@ -514,7 +531,7 @@ it('shows a failed save outcome even when a pushed view supersedes the response'
 
 // @spec CLIENT-121
 it('keeps an accepted failed save outcome with its draft after later pushed views', async () => {
-  const count = (text, pattern) => text.split(pattern).length - 1;
+  const count = (text: string, pattern: string | RegExp) => text.split(pattern).length - 1;
   const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
     profile_startup: () => profileView(false, { sites: {} }), refresh_profile: () => profileView(false, { sites: {} }),
     save_hide_offline_apps: () => profileView(false, { outcome: 'conflict', error: 'Preference conflict.', sites: {} }),
@@ -539,7 +556,7 @@ it('keeps an accepted failed save outcome with its draft after later pushed view
 
 // @spec CLIENT-108 CLIENT-114
 it('rejects a late personal-site save after sign-out without restoring the old account', async () => {
-  let finishSave;
+  let finishSave!: Settle;
   const page = await catalogPage(null, { commands: {
     save_personal_site: () => new Promise(resolve => { finishSave = resolve; }),
   } });
@@ -750,7 +767,7 @@ it('shows muted offline apps by default, keeps guides, and blocks launches', asy
     assert.ok(Object.hasOwn(button.attributes, 'disabled'));
     await button.click();
   }
-  const openApp = details.querySelectorAll('.chip-button').find(button => button.textContent === 'Open');
+  const openApp = details.querySelectorAll('.chip-button').find((button: any) => button.textContent === 'Open');
   assert.ok(Object.hasOwn(openApp.attributes, 'disabled'));
   await openApp.click();
   assert.equal(page.calls.some(call => call.command === 'open_external' || call.command === 'open_site_in_app'), false);
@@ -845,7 +862,7 @@ it('keeps a failed draft, shows the last saved value, and retries explicitly aft
 it('offers profile reauthentication without losing or automatically saving the draft', async () => {
   const manifest = { name: 'Current Fortress', sites: [] };
   let attempts = 0;
-  let completeSignIn;
+  let completeSignIn!: Settle;
   const page = await catalogPage(manifest, {
     commands: {
       save_hide_offline_apps: ({ value }) => ++attempts === 1
@@ -930,7 +947,7 @@ it('retains a legacy value if a completed migration belongs to another scope or 
 // @spec CLIENT-111 CLIENT-108 CLIENT-109
 it('does not remove a changed legacy value after a migration response', async () => {
   const storage = new Map([['hideOfflineApps', 'true']]);
-  let resolveMigration;
+  let resolveMigration!: Settle;
   const page = await catalogPage({ sites: [] }, {
     storage,
     waitForStartup: false,
@@ -953,7 +970,7 @@ it('does not remove a changed legacy value after a migration response', async ()
 // @spec CLIENT-111 CLIENT-119
 it('still migrates a legacy value when a pushed profile view supersedes the refresh response', async () => {
   const storage = new Map([['hideOfflineApps', 'true']]);
-  let resolveRefresh;
+  let resolveRefresh!: Settle;
   const page = await catalogPage({ sites: [] }, {
     storage,
     waitForStartup: false,
@@ -976,7 +993,7 @@ it('still migrates a legacy value when a pushed profile view supersedes the refr
 // @spec CLIENT-111 CLIENT-121
 it('completes a confirmed legacy migration when a pushed profile view supersedes its response', async () => {
   const storage = new Map([['hideOfflineApps', 'true']]);
-  let resolveMigration;
+  let resolveMigration!: Settle;
   const page = await catalogPage({ sites: [] }, {
     storage,
     waitForStartup: false,
@@ -991,7 +1008,7 @@ it('completes a confirmed legacy migration when a pushed profile view supersedes
   resolveMigration(profileView(true, { outcome: 'imported' }));
   await page.startup;
   assert.equal(storage.has('hideOfflineApps'), false);
-  assert.equal(JSON.parse(storage.get('hideOfflineApps.accountMigration.v1')).status, 'complete');
+  assert.equal(JSON.parse(storage.get('hideOfflineApps.accountMigration.v1')!).status, 'complete');
   assert.doesNotMatch(page.elements['offline-filter-status'].textContent, /migration/i);
 });
 
@@ -1005,7 +1022,7 @@ it('keeps an abandoned migration visible and never sends it to a new scope', asy
     })],
   ]);
   const page = await catalogPage({ sites: [] }, { storage });
-  assert.equal(JSON.parse(storage.get('hideOfflineApps.accountMigration.v1')).status, 'abandoned');
+  assert.equal(JSON.parse(storage.get('hideOfflineApps.accountMigration.v1')!).status, 'abandoned');
   assert.match(page.elements['offline-filter-status'].textContent, /retained/i);
   await page.elements['refresh-button'].click();
   assert.equal(storage.get('hideOfflineApps'), 'true');
@@ -1030,7 +1047,7 @@ it('explains why an unsaved draft is discarded when the profile scope changes', 
 
 // @spec CLIENT-107 CLIENT-108
 it('ignores a delayed save response after sign-out', async () => {
-  let resolveSave;
+  let resolveSave!: Settle;
   const page = await catalogPage({ sites: [] }, {
     commands: {
       save_hide_offline_apps: () => new Promise(resolve => { resolveSave = resolve; }),
@@ -1047,7 +1064,7 @@ it('ignores a delayed save response after sign-out', async () => {
 
 // @spec CLIENT-107 CLIENT-109
 it('refreshes the profile after a manual refresh requested during a pending save', async () => {
-  let resolveSave;
+  let resolveSave!: Settle;
   let reads = 0;
   const page = await catalogPage({ sites: [] }, {
     commands: {
@@ -1068,10 +1085,10 @@ it('refreshes the profile after a manual refresh requested during a pending save
 
 // @spec CLIENT-067 CLIENT-068
 it('shows only bootstrap until the saved origin and session resolve, then displays cached sites without a network wait', async () => {
-  let resolveOrigin;
-  let resolveSession;
-  let resolveNetwork;
-  let resolveRefresh;
+  let resolveOrigin!: Settle;
+  let resolveSession!: Settle;
+  let resolveNetwork!: Settle;
+  let resolveRefresh!: Settle;
   const origin = new Promise(resolve => { resolveOrigin = resolve; });
   const session = new Promise(resolve => { resolveSession = resolve; });
   const network = new Promise(resolve => { resolveNetwork = resolve; });
@@ -1135,7 +1152,7 @@ it('dismisses bootstrap for a missing origin, a signed-out session, or a non-nat
 
 // @spec CLIENT-015 CLIENT-036 CLIENT-071
 it('automatically starts browser sign-in only for an explicit Connect handoff and preserves cancellation and retry', async () => {
-  let rejectSignIn;
+  let rejectSignIn!: Settle;
   const page = await catalogPage(null, {
     startDigitalFortress: false,
     commands: {
@@ -1218,7 +1235,7 @@ it('applies the saved offline filter after connecting and signing in', async () 
 
 // @spec CLIENT-071 CLIENT-072 CLIENT-085
 it('connects through both frontend modules and leaves the address usable while the post-login catalog refresh is pending', async () => {
-  let resolveRefresh;
+  let resolveRefresh!: Settle;
   const refresh = new Promise(resolve => { resolveRefresh = resolve; });
   const page = await catalogPage(null, {
     startDigitalFortress: false,
@@ -1250,9 +1267,9 @@ it('connects through both frontend modules and leaves the address usable while t
 
 // @spec CLIENT-028 CLIENT-049 CLIENT-071
 it('invalidates a pending check when platform Back leaves Change address', async () => {
-  let resolveCheck;
+  let resolveCheck!: Settle;
   const check = new Promise(resolve => { resolveCheck = resolve; });
-  let resolveSignIn;
+  let resolveSignIn!: Settle;
   const signIn = new Promise(resolve => { resolveSignIn = resolve; });
   const page = await catalogPage(null, {
     startDigitalFortress: false,
@@ -1285,9 +1302,9 @@ it('invalidates a pending check when platform Back leaves Change address', async
 
 // @spec CLIENT-049 CLIENT-071 CLIENT-072
 it('keeps platform Back in Change address while saving and handing off to sign-in', async () => {
-  let resolveSave;
-  let resolveStartup;
-  let resolveSignIn;
+  let resolveSave!: Settle;
+  let resolveStartup!: Settle;
+  let resolveSignIn!: Settle;
   const save = new Promise(resolve => { resolveSave = resolve; });
   const startup = new Promise(resolve => { resolveStartup = resolve; });
   const signIn = new Promise(resolve => { resolveSignIn = resolve; });
@@ -1329,7 +1346,7 @@ it('keeps platform Back in Change address while saving and handing off to sign-i
 
 // @spec CLIENT-049 CLIENT-071 CLIENT-072
 it('allows platform Back after a save failure without starting sign-in', async () => {
-  let rejectSave;
+  let rejectSave!: Settle;
   const save = new Promise((resolve, reject) => { rejectSave = reject; });
   const page = await catalogPage(null, {
     startDigitalFortress: false,
@@ -1382,7 +1399,7 @@ it('offers Open in app only for HTTPS sites and sends the site ID to the host', 
   ] });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  groups.querySelectorAll('.site-details-action').find(card => card.dataset.siteId === 'managed:media').click();
+  groups.querySelectorAll('.site-details-action').find((card: any) => card.dataset.siteId === 'managed:media').click();
 
   const details = page.elements['site-details'];
   const embeddedAction = details.querySelectorAll('.details-open-in-app')[0];
@@ -1395,15 +1412,15 @@ it('offers Open in app only for HTTPS sites and sends the site ID to the host', 
 
   for (const siteId of ['legacy', 'malformed', 'credentialed']) {
     page.nodes.find(node => node.attributes.id === 'details-back').click();
-    groups.querySelectorAll('.site-details-action').find(card => card.dataset.siteId === `managed:${siteId}`).click();
+    groups.querySelectorAll('.site-details-action').find((card: any) => card.dataset.siteId === `managed:${siteId}`).click();
     assert.equal(page.elements['site-details'].querySelectorAll('.details-open-in-app').length, 0);
   }
 });
 
 // @spec CLIENT-061 CLIENT-062
 it('keeps internal sites hidden until the initial interface check succeeds', async () => {
-  let resolveCheck;
-  let notifyCheckStarted;
+  let resolveCheck!: Settle;
+  let notifyCheckStarted!: Settle;
   const checkStarted = new Promise(resolve => { notifyCheckStarted = resolve; });
   let calls = 0;
   const page = await catalogPage({ name: 'Digital Fortress', sites: [
@@ -1433,22 +1450,22 @@ it('hides internal sites and category counts off network, then updates on networ
     site('internal-only', ['private-network'], { isInternal: true }),
   ] }, { homeNetwork: false });
   const groups = page.elements['site-groups'];
-  assert.deepEqual(groups.querySelectorAll('.category-card').map(card => card.dataset.category), ['shared']);
+  assert.deepEqual(groups.querySelectorAll('.category-card').map((card: any) => card.dataset.category), ['shared']);
   assert.match(groups.querySelectorAll('.category-card')[0].textContent, /2 sites/);
   groups.querySelectorAll('.category-card')[0].click();
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['managed:public', 'managed:private']);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map((card: any) => card.dataset.siteId), ['managed:public', 'managed:private']);
 
   assert.equal([...page.timers.values()][0].delay, 10_000);
   page.setHomeNetwork(true);
   await page.tickNetwork();
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['managed:public', 'managed:private', 'managed:internal']);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map((card: any) => card.dataset.siteId), ['managed:public', 'managed:private', 'managed:internal']);
   groups.querySelectorAll('.site-details-action')[2].click();
   assert.equal(page.elements['site-details'].hidden, false);
 
   page.setHomeNetwork(false);
   await page.focus();
   assert.equal(page.elements['site-details'].hidden, true);
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['managed:public', 'managed:private']);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map((card: any) => card.dataset.siteId), ['managed:public', 'managed:private']);
   await page.elements['signout-button'].click();
   assert.equal(page.timers.size, 0);
 });
@@ -1487,7 +1504,7 @@ it('returns from a hidden internal-only category when the app returns to the for
   await page.foreground();
 
   assert.equal(page.elements['site-details'].hidden, true);
-  assert.deepEqual(groups.querySelectorAll('.category-card').map(card => card.dataset.category), ['shared']);
+  assert.deepEqual(groups.querySelectorAll('.category-card').map((card: any) => card.dataset.category), ['shared']);
   assert.equal(page.activeElement.dataset.category, 'shared');
   assert.equal(await page.platformBack(), false);
 });
@@ -1536,7 +1553,7 @@ it('drops obsolete checks after a refreshed manifest changes the ranges', async 
     name: 'Digital Fortress', homeNetworkCidrs: ['10.0.0.0/8'],
     sites: [site('internal', ['local'], { isInternal: true })],
   }, { homeNetwork: false });
-  let resolveOld;
+  let resolveOld!: Settle;
   page.setHomeNetwork(() => new Promise(resolve => { resolveOld = resolve; }));
   const oldCheck = page.tickNetwork();
 
@@ -1558,7 +1575,7 @@ it('does not let an older interface check override a newer result', async () => 
   const page = await catalogPage({ name: 'Digital Fortress', sites: [
     site('internal', ['local'], { isInternal: true }),
   ] }, { homeNetwork: false });
-  const resolvers = [];
+  const resolvers: Settle[] = [];
   page.setHomeNetwork(() => new Promise(resolve => resolvers.push(resolve)));
   const older = page.tickNetwork();
   const newer = page.focus();
@@ -1584,11 +1601,11 @@ it('colors category tiles and their site cards and previews up to three site ico
   ] });
   const groups = page.elements['site-groups'];
   const categories = groups.querySelectorAll('.category-card');
-  assert.deepEqual(categories.map(card => card.dataset.tone), ['1', '2']);
+  assert.deepEqual(categories.map((card: any) => card.dataset.tone), ['1', '2']);
   const preview = categories[0].querySelectorAll('.category-preview')[0];
-  assert.deepEqual(preview.children.map(child => child.className), ['bi bi-film', 'bi bi-music-note', 'bi bi-camera']);
+  assert.deepEqual(preview.children.map((child: any) => child.className), ['bi bi-film', 'bi bi-music-note', 'bi bi-camera']);
   categories[1].click();
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.tone), ['2']);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map((card: any) => card.dataset.tone), ['2']);
 });
 
 // @spec CLIENT-058
@@ -1613,9 +1630,9 @@ it('keeps visible category colors and previews consistent as the network changes
   ] }, { homeNetwork: false });
   const groups = page.elements['site-groups'];
   const categories = groups.querySelectorAll('.category-card');
-  assert.deepEqual(categories.map(card => [card.dataset.category, card.dataset.tone]), [['shared', '1']]);
+  assert.deepEqual(categories.map((card: any) => [card.dataset.category, card.dataset.tone]), [['shared', '1']]);
   const preview = categories[0].querySelectorAll('.category-preview')[0];
-  assert.deepEqual(preview.children.map(child => child.className), ['bi bi-star']);
+  assert.deepEqual(preview.children.map((child: any) => child.className), ['bi bi-star']);
   categories[0].click();
   const card = groups.querySelectorAll('.site-card')[0];
   assert.equal(card.dataset.tone, '1');
@@ -1649,11 +1666,11 @@ it('starts with categories and drills into one list, returning with keyboard foc
   ] });
   const groups = page.elements['site-groups'];
   const categories = groups.querySelectorAll('.category-card');
-  assert.deepEqual(categories.map(card => card.dataset.category), ['media', 'family', 'Other']);
+  assert.deepEqual(categories.map((card: any) => card.dataset.category), ['media', 'family', 'Other']);
   assert.match(categories[0].textContent, /2 sites/);
   assert.equal(groups.querySelectorAll('.site-card').length, 0);
   categories[1].click();
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['managed:photos']);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map((card: any) => card.dataset.siteId), ['managed:photos']);
   assert.equal(page.activeElement.attributes.id, 'categories-back');
   groups.querySelectorAll('.site-details-action')[0].click();
   assert.equal(groups.hidden, true);
@@ -1677,7 +1694,7 @@ it('refresh preserves valid selections and returns to a valid parent when member
   page.setManifest({ name: 'Digital Fortress', sites: [site('photos', ['family']), site('films', ['media'])] });
   await page.elements['refresh-button'].click();
   assert.equal(page.elements['site-details'].hidden, true);
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['managed:films']);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map((card: any) => card.dataset.siteId), ['managed:films']);
   page.setManifest({ name: 'Digital Fortress', sites: [site('photos', ['family'])] });
   await page.elements['refresh-button'].click();
   assert.equal(groups.querySelectorAll('.site-card').length, 0);
@@ -1756,7 +1773,7 @@ it('groups sites by category in order of first appearance with Other last', () =
 
 // @spec CLIENT-093
 it('uses categories automatically only for more than eight distinct sites unless a layout is forced', () => {
-  const sites = count => Array.from({ length: count }, (_, i) => site(`s${i}`, ['media']));
+  const sites = (count: number) => Array.from({ length: count }, (_, i) => site(`s${i}`, ['media']));
   assert.equal(usesCategories(sites(8), 'automatic'), false);
   assert.equal(usesCategories(sites(9), 'automatic'), true);
   assert.equal(usesCategories([...sites(8), site('s0', ['family'])], 'automatic'), false, 'duplicate IDs count once');
@@ -1772,7 +1789,7 @@ it('lists each site once alphabetically with the tone of its first category', ()
 
 // @spec CLIENT-061 CLIENT-077 CLIENT-093 CLIENT-094
 it('shows small visible catalogs as one Sites list and larger ones as categories without a saved choice', async () => {
-  const many = count => Array.from({ length: count }, (_, i) => site(`site-${i + 1}`, [i % 2 ? 'odd' : 'even']));
+  const many = (count: number) => Array.from({ length: count }, (_, i) => site(`site-${i + 1}`, [i % 2 ? 'odd' : 'even']));
   const page = await catalogPage({ sites: [site('wiki'), site('photos', ['media', 'family']), site('films', ['media'])] }, { browse: null });
   const { elements } = page;
   const groups = elements['site-groups'];
@@ -1780,12 +1797,12 @@ it('shows small visible catalogs as one Sites list and larger ones as categories
   assert.equal(elements['browse-sites-status'].hidden, true);
   assert.equal(groups.querySelectorAll('.category-card').length, 0);
   assert.match(groups.textContent, /^Sites/);
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => [card.dataset.siteId, card.dataset.tone]),
+  assert.deepEqual(groups.querySelectorAll('.site-card').map((card: any) => [card.dataset.siteId, card.dataset.tone]),
     [['managed:films', '1'], ['managed:photos', '1'], ['managed:wiki', '3']]);
 
   page.setManifest({ sites: many(9) });
   await elements['refresh-button'].click();
-  assert.deepEqual(groups.querySelectorAll('.category-card').map(card => card.dataset.category), ['even', 'odd']);
+  assert.deepEqual(groups.querySelectorAll('.category-card').map((card: any) => card.dataset.category), ['even', 'odd']);
 
   page.setManifest({ sites: [...many(8), site('offline', ['odd'], { isAvailable: false })] });
   await elements['refresh-button'].click();
@@ -1815,7 +1832,7 @@ it('remembers the Browse sites choice and reports invalid or unavailable storage
 
   await page.elements['browse-sites-all'].change(true);
   assert.equal(page.storage.get('browseSites'), 'all');
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['managed:films', 'managed:photos']);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map((card: any) => card.dataset.siteId), ['managed:films', 'managed:photos']);
 
   const invalid = await catalogPage(manifest, { storage: new Map([['browseSites', 'Frequency']]) });
   assert.equal(invalid.elements['browse-sites-automatic'].checked, true);
@@ -1845,7 +1862,7 @@ it('keeps open details across layout changes and returns to the all-sites list w
   assert.match(elements['site-details'].textContent, /films/);
   assert.equal(await page.platformBack(), true);
   assert.equal(elements['site-details'].hidden, true);
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['managed:films', 'managed:photos']);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map((card: any) => card.dataset.siteId), ['managed:films', 'managed:photos']);
   assert.equal(page.activeElement.dataset.siteId, 'managed:films');
   assert.equal(await page.platformBack(), false, 'the discarded category step is not revisited');
 
@@ -1907,7 +1924,7 @@ it('keeps details and focuses the Back control when Automatic switches to all si
   assert.equal(page.activeElement.attributes.id, 'details-back');
   assert.equal(groups.querySelectorAll('.category-card').length, 0);
   assert.equal(await page.platformBack(), true);
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), sites.slice(0, 8).map(item => `managed:${item.id}`));
+  assert.deepEqual(groups.querySelectorAll('.site-card').map((card: any) => card.dataset.siteId), sites.slice(0, 8).map((item: any) => `managed:${item.id}`));
 });
 
 // @spec CLIENT-094
@@ -1990,8 +2007,8 @@ it('launches registered apps and routes sites without matching apps by URL schem
   ] });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  const card = siteId => groups.querySelectorAll('.site-card').find(item => item.dataset.siteId === `managed:${siteId}`);
-  const details = siteId => groups.querySelectorAll('.site-details-action').find(item => item.dataset.siteId === `managed:${siteId}`);
+  const card = (siteId: string) => groups.querySelectorAll('.site-card').find((item: any) => item.dataset.siteId === `managed:${siteId}`);
+  const details = (siteId: string) => groups.querySelectorAll('.site-details-action').find((item: any) => item.dataset.siteId === `managed:${siteId}`);
 
   await card('single').click();
   const args = page.calls.find(call => call.command === 'launch_site_app').args;
@@ -2032,7 +2049,7 @@ it('provides an accessible app chooser with enabled-choice focus and launch focu
   ] });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  const card = siteId => groups.querySelectorAll('.site-card').find(item => item.dataset.siteId === `managed:${siteId}`);
+  const card = (siteId: string) => groups.querySelectorAll('.site-card').find((item: any) => item.dataset.siteId === `managed:${siteId}`);
   const chooser = page.elements['app-chooser'];
 
   await card('multiple').click();
@@ -2053,7 +2070,7 @@ it('provides an accessible app chooser with enabled-choice focus and launch focu
   assert.equal(page.activeElement, card('multiple'));
 
   await card('no-destination').click();
-  assert.equal(chooser.querySelectorAll('.app-choice').every(choice => choice.disabled), true);
+  assert.equal(chooser.querySelectorAll('.app-choice').every((choice: any) => choice.disabled), true);
   assert.equal(page.activeElement, chooser.querySelectorAll('.app-chooser-cancel')[0]);
   await chooser.querySelectorAll('.app-chooser-cancel')[0].click();
   assert.equal(page.activeElement, card('no-destination'));
@@ -2084,18 +2101,18 @@ it('keeps offline details available, blocks launch, and reports host launch fail
   });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  const offlineCard = groups.querySelectorAll('.site-card').find(card => card.dataset.siteId === 'managed:offline');
+  const offlineCard = groups.querySelectorAll('.site-card').find((card: any) => card.dataset.siteId === 'managed:offline');
   assert.equal(offlineCard.disabled, true);
   await offlineCard.click();
   assert.equal(page.calls.some(call => call.command === 'launch_site_app'), false);
 
-  const offlineDetails = groups.querySelectorAll('.site-details-action').find(action => action.dataset.siteId === 'managed:offline');
+  const offlineDetails = groups.querySelectorAll('.site-details-action').find((action: any) => action.dataset.siteId === 'managed:offline');
   await offlineDetails.click();
   assert.match(page.elements['site-details'].querySelectorAll('.instructions')[0].innerHTML, /Offline guide/);
   assert.equal(page.elements['site-details'].hidden, false);
   await page.nodes.find(node => node.attributes.id === 'details-back').click();
 
-  const brokenCard = groups.querySelectorAll('.site-card').find(card => card.dataset.siteId === 'managed:broken');
+  const brokenCard = groups.querySelectorAll('.site-card').find((card: any) => card.dataset.siteId === 'managed:broken');
   await brokenCard.click();
   assert.match(page.elements['digital-fortress-banner-text'].textContent, /No app handler is available/);
   assert.equal(page.elements['digital-fortress-banner'].hidden, false);
@@ -2162,8 +2179,8 @@ it('describes stale catalogs in the connectivity banner', () => {
     state: 'warn', action: null,
     text: "Can't reach your Digital Fortress. Sites may be out of date (updated just now). Reconnecting…",
   });
-  assert.equal(connectivityBanner({ status: 'refreshing', manifest, refreshedAt: now }, now, 'reconnecting').action, null);
-  for (const status of ['upToDate', 'refreshing', 'unavailable', 'signedOut']) {
+  assert.equal(connectivityBanner({ status: 'refreshing', manifest, refreshedAt: now }, now, 'reconnecting')!.action, null);
+  for (const status of ['upToDate', 'refreshing', 'unavailable', 'signedOut'] as const) {
     assert.equal(connectivityBanner({ status, manifest, refreshedAt: now }, now, 'connected'), null, status);
   }
   assert.equal(connectivityBanner({ status: 'signInRequired', manifest: null }, now), null);
@@ -2226,8 +2243,8 @@ it('shows a connectivity banner on the catalog and Settings until the catalog re
 it('adds off-home-network context only after a completed negative check and updates live', async () => {
   const internal = site('internal', ['local'], { isInternal: true });
   const manifest = { name: 'Cached Fortress', sites: [internal] };
-  let resolveInitialCheck;
-  let notifyCheckStarted;
+  let resolveInitialCheck!: Settle;
+  let notifyCheckStarted!: Settle;
   let firstCheck = true;
   const checkStarted = new Promise(resolve => { notifyCheckStarted = resolve; });
   const page = await catalogPage(manifest, {
@@ -2257,7 +2274,7 @@ it('adds off-home-network context only after a completed negative check and upda
   await page.tickNetwork();
   assert.equal(text.textContent, offNetworkText, 'a failed check does not change the last completed result');
 
-  let resolveUpdatedCheck;
+  let resolveUpdatedCheck!: Settle;
   page.setHomeNetwork(() => new Promise(resolve => { resolveUpdatedCheck = resolve; }));
   await page.emit('session-view', {
     revision: 100,
@@ -2280,7 +2297,7 @@ it('applies newer live catalog views, hides unavailable catalogs, and keeps only
   const page = await catalogPage({ name: 'Home', sites: [media, books] });
   const groups = page.elements['site-groups'];
   groups.querySelectorAll('.category-card')[0].click();
-  groups.querySelectorAll('.site-details-action').find(card => card.dataset.siteId === 'managed:media').click();
+  groups.querySelectorAll('.site-details-action').find((card: any) => card.dataset.siteId === 'managed:media').click();
   assert.equal(page.elements['site-details'].hidden, false);
 
   await page.emit('session-connection', 'reconnecting');
@@ -2293,7 +2310,7 @@ it('applies newer live catalog views, hides unavailable catalogs, and keeps only
 
   await page.emit('session-view', { revision: 101, status: 'upToDate', manifest: { name: 'Home', sites: [books] } });
   assert.equal(page.elements['site-details'].hidden, true, 'details close when the site is removed');
-  assert.deepEqual(groups.querySelectorAll('.site-card').map(card => card.dataset.siteId), ['managed:books']);
+  assert.deepEqual(groups.querySelectorAll('.site-card').map((card: any) => card.dataset.siteId), ['managed:books']);
 
   await page.emit('session-view', { revision: 102, status: 'unavailable', manifest: null });
   assert.equal(page.elements['refresh-status'].textContent, 'Server unavailable');
@@ -2303,7 +2320,7 @@ it('applies newer live catalog views, hides unavailable catalogs, and keeps only
   assert.equal(page.elements['refresh-button'].disabled, false, 'manual refresh stays available');
 
   await page.emit('session-view', { revision: 103, status: 'upToDate', manifest: { name: 'Home', sites: [media] } });
-  assert.deepEqual(groups.querySelectorAll('.category-card').map(card => card.dataset.category), ['Entertainment']);
+  assert.deepEqual(groups.querySelectorAll('.category-card').map((card: any) => card.dataset.category), ['Entertainment']);
 });
 
 // @spec CLIENT-081
@@ -2319,7 +2336,7 @@ it('ignores live views after sign-out', async () => {
 // @spec CLIENT-084
 it('ignores a delayed refresh response older than a pushed unavailable view', async () => {
   const page = await catalogPage({ name: 'Home', sites: [site('media', ['Entertainment'])] });
-  let resolveRefresh;
+  let resolveRefresh!: Settle;
   page.setCommand('refresh_manifest', () => new Promise(resolve => { resolveRefresh = resolve; }));
   const refresh = page.elements['refresh-button'].click();
   await settle();

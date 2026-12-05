@@ -1,3 +1,7 @@
+// Runs in the WebView via executeScript; the Node tsconfig has no DOM lib.
+declare const document: any;
+declare const window: any;
+
 // @spec CLIENT-077 CLIENT-085 CLIENT-086 CLIENT-094
 export function verifyHeaderLayout() {
   const shell = document.querySelector('.app-shell');
@@ -29,7 +33,7 @@ export function verifyHeaderLayout() {
     scrollTop: header.scrollTop,
     contentScrollTop: content.scrollTop,
   };
-  const check = (condition, message) => {
+  const check = (condition: unknown, message: string) => {
     if (!condition) throw new Error(message);
   };
 

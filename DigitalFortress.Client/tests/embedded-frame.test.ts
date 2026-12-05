@@ -1,42 +1,49 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readScript } from './source.ts';
 import { it } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
-async function framePage({ failure = null, listenFailure = false, loadState = { loading: true, loaded: false } } = {}) {
-  const calls = [];
-  const nodes = Object.fromEntries(['site-name', 'frame-divider', 'page-title', 'frame-back', 'frame-error', 'frame-header', 'frame-loading', 'frame-progress']
+interface FramePageOptions {
+  failure?: string | null;
+  listenFailure?: boolean;
+  loadState?: { loading: boolean; loaded: boolean };
+}
+
+async function framePage({ failure = null, listenFailure = false, loadState = { loading: true, loaded: false } }: FramePageOptions = {}) {
+  const calls: { command: string; args: any }[] = [];
+  const nodes: Record<string, any> = Object.fromEntries(['site-name', 'frame-divider', 'page-title', 'frame-back', 'frame-error', 'frame-header', 'frame-loading', 'frame-progress']
     .map(id => [id, {
-      textContent: '', hidden: true, disabled: false, listeners: {}, children: [],
-      addEventListener(event, handler) { this.listeners[event] = handler; },
+      textContent: '', hidden: true, disabled: false, listeners: {} as Record<string, any>, children: [] as unknown[],
+      addEventListener(event: string, handler: unknown) { this.listeners[event] = handler; },
       getBoundingClientRect() { return { bottom: 80 }; },
       async click() { await this.listeners.click(); },
-      replaceChildren(...children) { this.children = children; },
+      replaceChildren(...children: unknown[]) { this.children = children; },
     }]));
-  const observers = [];
-  const events = [];
-  const handlers = {};
-  const timers = [];
-  const unload = [];
-  let info = { siteName: '<Remote site>', pageTitle: '<b>Library</b>', ...loadState };
-  const source = await readFile(new URL('../src/embedded-frame.js', import.meta.url), 'utf8');
+  const observers: any[] = [];
+  const events: any[] = [];
+  const handlers: Record<string, any> = {};
+  const timers: any[] = [];
+  const unload: any[] = [];
+  let info: unknown = { siteName: '<Remote site>', pageTitle: '<b>Library</b>', ...loadState };
+  const source = await readScript('../src/embedded-frame.ts');
   runInNewContext(source, {
     document: {
-      getElementById: id => nodes[id],
-      createElement: tagName => ({
-        tagName, textContent: '', className: '', listeners: {}, attributes: {},
-        setAttribute(name, value) { this.attributes[name] = value; },
+      getElementById: (id: string) => nodes[id],
+      createElement: (tagName: string) => ({
+        tagName, textContent: '', className: '', listeners: {}, attributes: {} as Record<string, string>,
+        setAttribute(name: string, value: string) { this.attributes[name] = value; },
       }),
       documentElement: {},
     },
     window: {
       __TAURI__: {
-        core: { invoke: async (command, args) => {
+        core: { invoke: async (command: string, args?: unknown) => {
           calls.push({ command, args });
           if (command === failure) throw new Error('Navigation unavailable');
           if (command === 'embedded_frame_info') return info;
         } },
-        event: { listen: async (name, callback) => {
+        event: { listen: async (name: string, callback: unknown) => {
           assert.ok(['embedded-title', 'embedded-loading'].includes(name));
           if (listenFailure) throw new Error('Subscription unavailable');
           if (name === 'embedded-title') events.push(callback);
@@ -44,22 +51,22 @@ async function framePage({ failure = null, listenFailure = false, loadState = { 
           return () => {};
         } },
       },
-      addEventListener(event, callback) { if (event === 'beforeunload') unload.push(callback); },
-      setInterval(callback) { timers.push(callback); return timers.length; },
-      clearInterval(id) { timers[id - 1] = null; },
+      addEventListener(event: string, callback: unknown) { if (event === 'beforeunload') unload.push(callback); },
+      setInterval(callback: unknown) { timers.push(callback); return timers.length; },
+      clearInterval(id: number) { timers[id - 1] = null; },
     },
     ResizeObserver: class {
-      constructor(callback) { observers.push(callback); }
+      constructor(callback: unknown) { observers.push(callback); }
       observe() {}
     },
   });
   await new Promise(resolve => setTimeout(resolve));
-  return { calls, nodes, observers, events, handlers, timers, unload, setInfo(value) { info = value; } };
+  return { calls, nodes, observers, events, handlers, timers, unload, setInfo(value: unknown) { info = value; } };
 }
 
 // @spec CLIENT-051 CLIENT-063
 it('allows event subscriptions only for the trusted frame', async () => {
-  const capability = JSON.parse(await readFile(new URL('../src-tauri/capabilities/embedded-frame.json', import.meta.url)));
+  const capability = JSON.parse(await readFile(new URL('../src-tauri/capabilities/embedded-frame.json', import.meta.url)) as unknown as string);
   assert.deepEqual(capability.webviews, ['embedded-frame']);
   assert.deepEqual(capability.permissions, ['core:event:allow-listen', 'core:event:allow-unlisten']);
   assert.equal(capability.remote, undefined);
@@ -74,7 +81,7 @@ it('initializes the frame and layout when event subscription fails', async () =>
   assert.match(page.nodes['frame-error'].textContent, /Subscription unavailable/);
 });
 
-function shownTitle(page) {
+function shownTitle(page: Awaited<ReturnType<typeof framePage>>) {
   return page.nodes['page-title'].hidden ? null : page.nodes['page-title'].textContent;
 }
 
@@ -143,7 +150,7 @@ it('renders a compact header with a borderless icon-only Back, the site name, an
   assert.doesNotMatch(html, /<button id="frame-back"[^>]*>\s*Back\s*</);
   assert.match(html, /id="frame-divider"[^>]*aria-hidden="true"[^>]*>·</);
   assert.doesNotMatch(html, /breadcrumbs/);
-  const rule = selector => css.match(new RegExp(`${selector}\\s*\\{([^}]*)\\}`))[1];
+  const rule = (selector: string) => css.match(new RegExp(`${selector}\\s*\\{([^}]*)\\}`))![1];
   assert.match(rule('#frame-back'), /border:\s*1px solid transparent/);
   assert.match(rule('#frame-back'), /background:\s*transparent/);
   assert.match(rule('#frame-location'), /display:\s*flex/);
