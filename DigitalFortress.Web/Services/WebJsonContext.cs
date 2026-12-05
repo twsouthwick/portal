@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using DigitalFortress.Web.Browser;
@@ -15,6 +16,8 @@ namespace DigitalFortress.Web.Services;
 [JsonSerializable(typeof(NativeOidcMetadata))]
 [JsonSerializable(typeof(BrowserInfo))]
 [JsonSerializable(typeof(LocalStorageSiteClickTracker.SiteClickData))]
+[JsonSerializable(typeof(JsonElement))]
+[JsonSerializable(typeof(JsonObject))]
 [JsonSerializable(typeof(bool))]
 [JsonSerializable(typeof(string[]))]
 internal sealed partial class WebJsonContext : JsonSerializerContext
