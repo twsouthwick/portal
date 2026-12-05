@@ -172,8 +172,9 @@ and must discard responses and subscriptions when its account or instance
 changes. Profile ETags are opaque equality validators, not ordered revisions:
 conditional writes use the latest accepted ETag and stale writes refetch and
 require an explicit retry. The in-process subscription is disposed on circuit
-disposal, sign-out, or account change. Browser and native presentation using
-these subscriptions belongs to #131 and #130 respectively.
+disposal, sign-out, or account change. Browser presentation is specified in
+the Digital Fortress Experience design; native presentation is separate work
+in #130.
 
 JSON Merge Patch applies only to allowed client-editable profile fields:
 omitted keys are unchanged, `null` removes an optional setting or site,

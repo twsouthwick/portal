@@ -96,6 +96,7 @@ public sealed class DigitalFortressExperienceTests
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         services.AddSingleton<IMarkdownConverter, TestMarkdownConverter>();
         services.AddSingleton<IDigitalFortressProvider>(new LiveProvider());
+        services.AddSingleton<BrowserProfileSnapshots>();
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>());
 
@@ -136,6 +137,7 @@ public sealed class DigitalFortressExperienceTests
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         services.AddSingleton<IMarkdownConverter, TestMarkdownConverter>();
         services.AddSingleton<IDigitalFortressProvider>(liveProvider);
+        services.AddSingleton<BrowserProfileSnapshots>();
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>());
 
@@ -158,6 +160,95 @@ public sealed class DigitalFortressExperienceTests
         Assert.DoesNotContain("Stale guide", updatedHtml);
         Assert.DoesNotContain("Open Player", updatedHtml);
         Assert.True(RenderableUsageModal.Closed);
+    }
+
+    // @spec UX-021 UX-034
+    [Fact]
+    public async Task UsageModal_ClosesWhenTheAccountProfileChanges()
+    {
+        var snapshots = new BrowserProfileSnapshots();
+        var user = BrowserOfflinePreferenceTests.Alice;
+        var profile = System.Text.Json.JsonSerializer.SerializeToElement(new { instanceId = "instance-a" });
+        snapshots.Publish(new object(), user, new UserProfileSnapshot(profile, "\"first\""));
+        RenderableUsageModal.ResetClosed();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddFluentUIComponents();
+        services.AddClientBrowserSession();
+        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
+        services.AddSingleton<NavigationManager, TestNavigationManager>();
+        services.AddSingleton<IMarkdownConverter, TestMarkdownConverter>();
+        services.AddSingleton<IDigitalFortressProvider>(new LiveProvider());
+        services.AddSingleton(snapshots);
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>());
+        var root = await renderer.Dispatcher.InvokeAsync(() => renderer.RenderComponentAsync<RenderableUsageModal>(
+            ParameterView.FromDictionary(new Dictionary<string, object?>
+            {
+                [nameof(UsageModal.Content)] = new SiteInfo { Id = "app", Name = "App", UsageInstructions = "Guide" }
+            })));
+
+        await renderer.Dispatcher.InvokeAsync(() =>
+            snapshots.Publish(new object(), user, new UserProfileSnapshot(profile, "\"second\"")));
+        Assert.DoesNotContain("Guide", await renderer.Dispatcher.InvokeAsync(root.ToHtmlString));
+        Assert.True(RenderableUsageModal.Closed);
+    }
+
+    // @spec UX-034
+    [Fact]
+    public async Task UsageModal_ClosesWhenTheFirstProfileArrivesWhileItIsOpen()
+    {
+        var snapshots = new BrowserProfileSnapshots();
+        RenderableUsageModal.ResetClosed();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddFluentUIComponents();
+        services.AddClientBrowserSession();
+        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
+        services.AddSingleton<NavigationManager, TestNavigationManager>();
+        services.AddSingleton<IMarkdownConverter, TestMarkdownConverter>();
+        services.AddSingleton<IDigitalFortressProvider>(new LiveProvider());
+        services.AddSingleton(snapshots);
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>());
+        var root = await renderer.Dispatcher.InvokeAsync(() => renderer.RenderComponentAsync<RenderableUsageModal>(
+            ParameterView.FromDictionary(new Dictionary<string, object?>
+            {
+                [nameof(UsageModal.Content)] = new SiteInfo { Id = "app", Name = "App", UsageInstructions = "Guide" }
+            })));
+
+        var profile = System.Text.Json.JsonSerializer.SerializeToElement(new { instanceId = "instance-a" });
+        await renderer.Dispatcher.InvokeAsync(() =>
+            snapshots.Publish(new object(), BrowserOfflinePreferenceTests.Alice, new UserProfileSnapshot(profile, "\"first\"")));
+        Assert.DoesNotContain("Guide", await renderer.Dispatcher.InvokeAsync(root.ToHtmlString));
+        Assert.True(RenderableUsageModal.Closed);
+    }
+
+    // @spec UX-032 UX-034
+    [Fact]
+    public async Task UsageModal_ClosesOnAccountSwitchBeforeAnyProfileReadSucceeds()
+    {
+        await using var provider = HomeServices(new LiveProvider());
+        var store = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
+        store.Unavailable = true;
+        await using var siteRenderer = new SiteProviderRenderer(provider);
+        await siteRenderer.Dispatcher.InvokeAsync(siteRenderer.ShowHome);
+        await siteRenderer.WaitFor(() => siteRenderer.Text().Contains("Personal sites unavailable"));
+
+        RenderableUsageModal.ResetClosed();
+        await using var modalRenderer = new HtmlRenderer(provider, provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>());
+        var root = await modalRenderer.Dispatcher.InvokeAsync(() => modalRenderer.RenderComponentAsync<RenderableUsageModal>(
+            ParameterView.FromDictionary(new Dictionary<string, object?>
+            {
+                [nameof(UsageModal.Content)] = new SiteInfo { Id = "app", Name = "App", UsageInstructions = "Guide" }
+            })));
+
+        var authentication = (PreferenceAuthenticationStateProvider)provider.GetRequiredService<AuthenticationStateProvider>();
+        await siteRenderer.Dispatcher.InvokeAsync(() => authentication.SwitchTo("bob"));
+        await siteRenderer.WaitFor(() => RenderableUsageModal.Closed);
+        Assert.DoesNotContain("Guide", await modalRenderer.Dispatcher.InvokeAsync(root.ToHtmlString));
     }
 
     // @spec UX-016 UX-028
@@ -411,8 +502,9 @@ public sealed class DigitalFortressExperienceTests
         services.AddSingleton<IUserProfileProvider, BrowserOfflinePreferenceTests.MemoryProfiles>();
         services.AddSingleton(new UserProfileStoreOptions { InstanceId = "instance-a" });
         services.AddScoped<UserProfileService>();
-        services.AddTransient<BrowserOfflinePreference>();
+        services.AddScoped<BrowserOfflinePreference>();
         services.AddScoped<BrowserProfileSnapshots>();
+        services.AddScoped<BrowserProfileObserver>();
         services.AddScoped<BrowserPersonalSites>();
         services.AddSingleton<IPreferenceMigrationStorage, BrowserOfflinePreferenceTests.MigrationStorage>();
         services.AddSingleton<AuthenticationStateProvider, PreferenceAuthenticationStateProvider>();
@@ -753,16 +845,357 @@ public sealed class DigitalFortressExperienceTests
         await renderer.WaitFor(() => renderer.SiteNames().Contains("Notes"));
     }
 
-    private static ServiceProvider HomeServices(LiveProvider digitalFortress)
+    // @spec UX-031 UX-034 AUTH-040
+    [Fact]
+    public async Task BrowserProfileChangesUpdateSearchAndOfflineFilteringWithoutChangingTheCatalog()
+    {
+        var catalog = new LiveProvider();
+        catalog.Update(
+            new SiteInfo { Id = "photos", Name = "Photos", Categories = ["Media"] },
+            new SiteInfo { Id = "offline", Name = "Offline app", IsAvailable = false, Categories = ["Tools"] });
+        await using var provider = HomeServices(catalog);
+        var store = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
+        var service = provider.GetRequiredService<UserProfileService>();
+        var user = BrowserOfflinePreferenceTests.Alice;
+        await using var renderer = new SiteProviderRenderer(provider);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.WaitFor(() => renderer.SiteNames().Contains("Offline app"));
+        await renderer.Dispatcher.InvokeAsync(() => renderer.Search("notes"));
+
+        var current = await service.GetAsync(user);
+        var created = await service.CreateSiteAsync(user, current.ETag,
+            System.Text.Json.JsonSerializer.SerializeToElement(new
+            {
+                name = "Notes", url = "https://notes.example/", categories = new[] { "Work" }
+            }));
+        await service.PatchAsync(user, created.Snapshot.ETag, BrowserOfflinePreferenceTests.Patch(true));
+        store.Notify(new("https://identity.test", "alice"));
+        await renderer.WaitFor(() => renderer.SiteNames().SequenceEqual(["Notes"]));
+        await renderer.Dispatcher.InvokeAsync(() => renderer.Search(string.Empty));
+        await renderer.WaitFor(() => renderer.SiteNames().Contains("Photos") && !renderer.SiteNames().Contains("Offline app"));
+        Assert.Contains("Notes", await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
+        Assert.DoesNotContain((await catalog.GetSiteDetailsAsync()).Sites, site => site.Source == SiteSource.Personal);
+    }
+
+    // @spec UX-019 UX-034
+    [Fact]
+    public async Task BrowserLiveSiteChangesReconcileCategorySelectionAndMostUsed()
+    {
+        var catalog = new LiveProvider();
+        catalog.Update(new SiteInfo { Id = "photos", Name = "Photos", Categories = ["Media"] });
+        await using var provider = HomeServices(catalog, new FixedClickTracker(new Dictionary<string, int> { ["photos"] = 5 }));
+        var store = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
+        var service = provider.GetRequiredService<UserProfileService>();
+        var user = BrowserOfflinePreferenceTests.Alice;
+        var initial = await service.GetAsync(user);
+        var created = await service.CreateSiteAsync(user, initial.ETag,
+            System.Text.Json.JsonSerializer.SerializeToElement(new
+            {
+                name = "Notes", url = "https://notes.example/", categories = new[] { "Work" }
+            }));
+        var id = created.Site.GetProperty("id").GetString()!;
+        await using var categories = new SiteProviderRenderer(provider);
+        await categories.Dispatcher.InvokeAsync(() => categories.ShowHome(SiteViewMode.Categories));
+        await categories.WaitFor(() => categories.Text().Contains("Work"));
+        await categories.Dispatcher.InvokeAsync(() => categories.ClickCategory("Work"));
+        Assert.Equal(["Notes"], await categories.Dispatcher.InvokeAsync(categories.SiteNames));
+
+        await service.PatchAsync(user, created.Snapshot.ETag,
+            System.Text.Json.JsonSerializer.SerializeToElement(new
+            {
+                sites = new Dictionary<string, object> { [id] = new { name = "Renamed", categories = new[] { "Media" } } }
+            }));
+        store.Notify(new("https://identity.test", "alice"));
+        await categories.WaitFor(() => categories.Text().Contains("Media") && !categories.Text().Contains("Back to categories"));
+        await categories.Dispatcher.InvokeAsync(() => categories.ClickCategory("Media"));
+        Assert.Equal(["Photos", "Renamed"], (await categories.Dispatcher.InvokeAsync(categories.SiteNames)).OrderBy(name => name));
+
+        await using var frequency = new SiteProviderRenderer(provider);
+        await frequency.Dispatcher.InvokeAsync(() => frequency.ShowHome(SiteViewMode.Frequency));
+        await frequency.WaitFor(() => frequency.SiteNames().Contains("Renamed"));
+        Assert.Equal(["Photos", "Renamed"], await frequency.Dispatcher.InvokeAsync(frequency.SiteNames));
+        var latest = await service.GetAsync(user);
+        await service.PatchAsync(user, latest.ETag,
+            System.Text.Json.JsonSerializer.SerializeToElement(new
+            {
+                sites = new Dictionary<string, object> { [id] = new { name = "Live rename" } }
+            }));
+        store.Notify(new("https://identity.test", "alice"));
+        await frequency.WaitFor(() => frequency.SiteNames().Contains("Live rename"));
+        Assert.Equal(["Photos", "Live rename"], await frequency.Dispatcher.InvokeAsync(frequency.SiteNames));
+    }
+
+    // @spec UX-031 UX-032 AUTH-040
+    [Fact]
+    public async Task BrowserSubscribesBeforeInitialReadAndRechecksAWriteDuringThatRead()
+    {
+        var catalog = new LiveProvider();
+        await using var provider = HomeServices(catalog);
+        var store = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
+        var service = provider.GetRequiredService<UserProfileService>();
+        var user = BrowserOfflinePreferenceTests.Alice;
+        await using var renderer = new SiteProviderRenderer(provider);
+        store.PauseNextRead();
+        var loading = renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await store.ReadCaptured.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            Assert.True(store.Subscriptions > 0, "The browser must subscribe before reading the profile.");
+            var current = await service.GetAsync(user);
+            await service.CreateSiteAsync(user, current.ETag,
+                System.Text.Json.JsonSerializer.SerializeToElement(new { name = "Racing site", url = "https://race.example/" }));
+            store.Notify(new("https://identity.test", "alice"));
+        }
+        finally
+        {
+            store.ReleaseRead();
+        }
+        await loading;
+        await renderer.WaitFor(() => renderer.SiteNames().Contains("Racing site"));
+    }
+
+    // @spec UX-031 UX-032
+    [Fact]
+    public async Task BrowserDiscardsLateReadsAndNotificationsAfterAccountSwitchAndDisposal()
+    {
+        var catalog = new LiveProvider();
+        await using var provider = HomeServices(catalog);
+        var store = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
+        var service = provider.GetRequiredService<UserProfileService>();
+        var alice = BrowserOfflinePreferenceTests.Alice;
+        var bob = UserProfileEndpointTests.Principal("bob");
+        var a = await service.GetAsync(alice);
+        await service.CreateSiteAsync(alice, a.ETag,
+            System.Text.Json.JsonSerializer.SerializeToElement(new { name = "Alice site", url = "https://alice.example/" }));
+        var b = await service.GetAsync(bob);
+        await service.CreateSiteAsync(bob, b.ETag,
+            System.Text.Json.JsonSerializer.SerializeToElement(new { name = "Bob site", url = "https://bob.example/" }));
+        var renderer = new SiteProviderRenderer(provider);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.WaitFor(() => renderer.SiteNames().Contains("Alice site"));
+
+        store.PauseNextRead();
+        store.Notify(new("https://identity.test", "alice"));
+        await store.ReadCaptured.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var authentication = (PreferenceAuthenticationStateProvider)provider.GetRequiredService<AuthenticationStateProvider>();
+        await renderer.Dispatcher.InvokeAsync(() => authentication.SwitchTo("bob"));
+        await renderer.WaitFor(() => renderer.SiteNames().Contains("Bob site"));
+        store.ReleaseRead();
+        store.Notify(new("https://identity.test", "alice"));
+        await Task.Delay(350);
+        Assert.DoesNotContain("Alice site", await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
+        Assert.Contains("Bob site", await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
+
+        await ((IAsyncDisposable)renderer).DisposeAsync();
+        var reads = store.Reads;
+        store.Notify(new("https://identity.test", "bob"));
+        await Task.Delay(350);
+        Assert.Equal(reads, store.Reads);
+    }
+
+    // @spec UX-031 UX-034
+    [Fact]
+    public async Task BrowserDoesNotReplaceALocalWriteWithAnOlderInFlightRead()
+    {
+        await using var provider = HomeServices(new LiveProvider());
+        var store = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
+        var personal = provider.GetRequiredService<BrowserPersonalSites>();
+        await using var renderer = new SiteProviderRenderer(provider);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.WaitFor(() => renderer.Text().Contains("Add personal site"));
+
+        store.PauseNextRead();
+        store.Notify(new("https://identity.test", "alice"));
+        await store.ReadCaptured.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            personal.BeginAdd();
+            personal.Draft!.Name = "Local write";
+            personal.Draft.Url = "https://local.example/";
+            Assert.True(await personal.SaveAsync());
+        });
+        store.ReleaseRead();
+        await renderer.WaitFor(() => renderer.SiteNames().Contains("Local write"));
+        await Task.Delay(350);
+        Assert.Contains("Local write", await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
+    }
+
+    // @spec UX-033 UX-035
+    [Fact]
+    public async Task BrowserPreservesAnUnsavedPreferenceThroughIndependentSourceFailures()
+    {
+        var catalog = new LiveProvider();
+        await using var provider = HomeServices(catalog);
+        var store = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
+        var service = provider.GetRequiredService<UserProfileService>();
+        var preference = provider.GetRequiredService<BrowserOfflinePreference>();
+        var user = BrowserOfflinePreferenceTests.Alice;
+        await using var renderer = new SiteProviderRenderer(provider);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.WaitFor(() => renderer.Text().Contains("Hide offline apps") && preference.IsLoaded);
+
+        store.FailBeforeCommit = true;
+        await renderer.Dispatcher.InvokeAsync(() => renderer.HideOffline(true));
+        Assert.True(preference.IsUnsaved);
+        store.FailBeforeCommit = false;
+        var old = await service.GetAsync(user);
+        await service.CreateSiteAsync(user, old.ETag,
+            System.Text.Json.JsonSerializer.SerializeToElement(new { name = "Remote", url = "https://remote.example/" }));
+        catalog.Fail();
+        store.Unavailable = true;
+        store.Notify(new("https://identity.test", "alice"));
+        await renderer.WaitFor(() => renderer.State() == "unavailable" && !personalLoaded());
+        Assert.True(preference.IsUnsaved);
+        Assert.True(preference.Value);
+
+        store.Unavailable = false;
+        store.SetMonitoring(false);
+        store.SetMonitoring(true);
+        await renderer.WaitFor(() => renderer.SiteNames().Contains("Remote") && preference.IsLoaded);
+        Assert.True(preference.IsUnsaved);
+        Assert.True(preference.Value);
+        await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Retry save"));
+        Assert.True(preference.IsUnsaved);
+        Assert.Contains("changed", preference.Error);
+        await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Retry save"));
+        Assert.False(preference.IsUnsaved);
+
+        bool personalLoaded() => provider.GetRequiredService<BrowserPersonalSites>().IsLoaded;
+    }
+
+    // @spec UX-031 UX-035
+    [Fact]
+    public async Task BrowserReportsNotificationAndProfileFailuresIndependentlyOfTheManagedCatalog()
+    {
+        var catalog = new LiveProvider();
+        await using var provider = HomeServices(catalog);
+        var store = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
+        var service = provider.GetRequiredService<UserProfileService>();
+        var user = BrowserOfflinePreferenceTests.Alice;
+        await using var renderer = new SiteProviderRenderer(provider);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.WaitFor(() => renderer.SiteNames().Contains("Photos"));
+
+        store.SetMonitoring(false);
+        await renderer.WaitFor(() => renderer.Text().Contains("Live profile updates are unavailable"));
+        var current = await service.GetAsync(user);
+        await service.CreateSiteAsync(user, current.ETag,
+            System.Text.Json.JsonSerializer.SerializeToElement(new { name = "Recovered site", url = "https://recover.example/" }));
+        store.SetMonitoring(true);
+        await renderer.WaitFor(() => renderer.SiteNames().Contains("Recovered site"));
+
+        store.Unavailable = true;
+        store.Notify(new("https://identity.test", "alice"));
+        await renderer.WaitFor(() => renderer.Text().Contains("Personal sites unavailable"));
+        Assert.Contains("Photos", await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
+
+        catalog.Fail();
+        store.Unavailable = false;
+        store.SetMonitoring(false);
+        store.SetMonitoring(true);
+        await renderer.WaitFor(() => renderer.State() == "unavailable" && renderer.SiteNames().Contains("Recovered site"));
+        Assert.DoesNotContain("Photos", await renderer.Dispatcher.InvokeAsync(renderer.SiteNames));
+    }
+
+    // @spec UX-031 UX-035
+    [Fact]
+    public async Task BrowserReportsMonitorFailureWhileAProfileReadIsStillPending()
+    {
+        await using var provider = HomeServices(new LiveProvider());
+        var store = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
+        await using var renderer = new SiteProviderRenderer(provider);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.WaitFor(() => renderer.Text().Contains("Add personal site"));
+        store.PauseNextRead();
+        store.Notify(new("https://identity.test", "alice"));
+        await store.ReadCaptured.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            store.SetMonitoring(false);
+            await renderer.WaitFor(() => renderer.Text().Contains("Live profile updates are unavailable"));
+            store.Unavailable = false;
+            await renderer.Dispatcher.InvokeAsync(() => renderer.Click("Refresh personal sites"));
+            await renderer.WaitFor(() => provider.GetRequiredService<BrowserPersonalSites>().IsLoaded &&
+                renderer.Text().Contains("Live profile updates are unavailable"));
+        }
+        finally
+        {
+            store.ReleaseRead();
+        }
+    }
+
+    // @spec UX-035
+    [Fact]
+    public async Task BrowserClearsInitialPreferenceFailureAfterNotificationRecovery()
+    {
+        await using var provider = HomeServices(new LiveProvider());
+        var store = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
+        var preference = provider.GetRequiredService<BrowserOfflinePreference>();
+        store.Unavailable = true;
+        store.SetMonitoring(false);
+        await using var renderer = new SiteProviderRenderer(provider);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.WaitFor(() => preference.Error is not null &&
+            renderer.Text().Contains("Live profile updates are unavailable"));
+
+        store.Unavailable = false;
+        store.SetMonitoring(true);
+        await renderer.WaitFor(() => preference.IsLoaded);
+        Assert.Null(preference.Error);
+    }
+
+    // @spec UX-035
+    [Fact]
+    public async Task BrowserReportsMonitorFailureWhenBothProfileAndCatalogAreUnavailable()
+    {
+        var catalog = new LiveProvider();
+        await using var provider = HomeServices(catalog);
+        var store = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
+        await using var renderer = new SiteProviderRenderer(provider);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.WaitFor(() => renderer.Text().Contains("Add personal site"));
+
+        catalog.Fail();
+        store.Unavailable = true;
+        store.Notify(new("https://identity.test", "alice"));
+        await renderer.WaitFor(() => renderer.State() == "unavailable" &&
+            !provider.GetRequiredService<BrowserPersonalSites>().IsLoaded);
+        store.SetMonitoring(false);
+        await renderer.WaitFor(() => renderer.Text().Contains("Live profile updates are unavailable"));
+    }
+
+    // @spec UX-031
+    [Fact]
+    public async Task BrowserCoalescesABurstOfInvalidationsIntoBoundedReads()
+    {
+        await using var provider = HomeServices(new LiveProvider());
+        var store = (BrowserOfflinePreferenceTests.MemoryProfiles)provider.GetRequiredService<IUserProfileProvider>();
+        await using var renderer = new SiteProviderRenderer(provider);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.WaitFor(() => renderer.Text().Contains("Add personal site"));
+        await Task.Delay(350);
+        var before = store.Reads;
+        for (var index = 0; index < 10_000; index++)
+            store.Notify(new("https://identity.test", "alice"));
+        await renderer.WaitFor(() => store.Reads > before);
+        await Task.Delay(600);
+        Assert.InRange(store.Reads - before, 1, 3);
+    }
+
+    private static ServiceProvider HomeServices(LiveProvider digitalFortress, ISiteClickTracker? clickTracker = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddFluentUIComponents();
         services.AddClientBrowserSession();
         services.AddSingleton<IClientBrowserSession, TestBrowserSession>();
-        services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        if (clickTracker is null)
+            services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
+        else
+            services.AddSingleton(clickTracker);
         services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
         services.AddSingleton<NavigationManager, TestNavigationManager>();
+        services.AddSingleton<IMarkdownConverter, TestMarkdownConverter>();
         services.AddSingleton<ILocalStorageProvider>(new PreferenceStorage());
         services.AddSingleton<IDigitalFortressProvider>(digitalFortress);
         AddAccountPreference(services);
@@ -1094,12 +1527,21 @@ public sealed class DigitalFortressExperienceTests
                 new Dictionary<string, object?> { [nameof(SiteProvider.ChildContent)] = content }));
         }
 
-        public Task ShowHome()
+        public Task ShowHome() => ShowHome(SiteViewMode.Automatic);
+
+        public Task ShowHome(SiteViewMode mode)
         {
             rootId = AssignRootComponentId(InstantiateComponent(typeof(SiteProvider)));
             RenderFragment<DigitalFortressDetails> content = _ => builder =>
             {
-                builder.OpenComponent<Home>(0);
+                builder.OpenComponent<CascadingValue<SiteViewMode>>(0);
+                builder.AddAttribute(1, nameof(CascadingValue<SiteViewMode>.Name), "CurrentViewMode");
+                builder.AddAttribute(2, nameof(CascadingValue<SiteViewMode>.Value), mode);
+                builder.AddAttribute(3, nameof(CascadingValue<SiteViewMode>.ChildContent), (RenderFragment)(child =>
+                {
+                    child.OpenComponent<Home>(0);
+                    child.CloseComponent();
+                }));
                 builder.CloseComponent();
             };
             return RenderRootComponentAsync(rootId.Value, ParameterView.FromDictionary(
@@ -1134,6 +1576,37 @@ public sealed class DigitalFortressExperienceTests
             .Select(frame => frame.Component)
             .OfType<FluentTextInput>()
             .Single(input => input.Label == label).Disabled == true;
+
+        public Task Search(string value)
+        {
+            var control = Frames(rootId!.Value).Single(frame =>
+                frame.FrameType == RenderTreeFrameType.Component &&
+                frame.Component is FluentTextInput input && input.Placeholder?.StartsWith("Search sites") == true);
+            return ((FluentTextInput)control.Component).ValueChanged.InvokeAsync(value);
+        }
+
+        public Task HideOffline(bool value)
+        {
+            var control = Frames(rootId!.Value).Single(frame =>
+                frame.FrameType == RenderTreeFrameType.Component && frame.ComponentType == typeof(FluentSwitch));
+            return ((FluentSwitch)control.Component).ValueChanged.InvokeAsync(value);
+        }
+
+        public Task ClickCategory(string category)
+        {
+            var frames = Frames(rootId!.Value).ToArray();
+            for (var index = 0; index < frames.Length; index++)
+            {
+                if (frames[index].FrameType != RenderTreeFrameType.Element || frames[index].ElementName != "button")
+                    continue;
+                var attributes = frames.Skip(index + 1).TakeWhile(frame => frame.FrameType == RenderTreeFrameType.Attribute).ToArray();
+                if (!attributes.Any(frame => frame.AttributeName == "data-category" && Equals(frame.AttributeValue, category)))
+                    continue;
+                return DispatchEventAsync(attributes.Single(frame => frame.AttributeName == "onclick").AttributeEventHandlerId,
+                    null, new MouseEventArgs());
+            }
+            throw new InvalidOperationException($"Category button not found: {category}");
+        }
 
         public async Task WaitFor(Func<bool> condition)
         {

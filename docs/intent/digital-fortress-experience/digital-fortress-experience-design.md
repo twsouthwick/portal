@@ -195,16 +195,15 @@ draft, refreshes the list and validator, and asks the user to review and save
 again, so nothing is silently overwritten. Successful profile writes from the
 personal-site model and the Hide offline apps preference publish the new
 snapshot within the circuit so the other model adopts its ETag when it has no
-pending edit, avoiding self-inflicted conflicts. Automatic updates from other
-sessions remain #131; native personal sites remain #95; whole-profile reset
-(UX-026) is separate.
+pending edit, avoiding self-inflicted conflicts. Native personal sites are
+specified separately; whole-profile reset (UX-026) is separate.
 
 ### Browser account preference (approved under owner delegation; issue #94)
 
 The browser uses `UserProfileService` in process with the circuit's authenticated
 principal. Initial interactive loading and an explicit Refresh preference action
-read the server; automatic notifications in already-open sessions are separate
-work in #131. Saving uses the last read ETag and patches only this setting.
+read the server, and account-scoped notifications refresh already-open sessions
+as described below. Saving uses the last read ETag and patches only this setting.
 A stale save refetches the validator but preserves the visibly unsaved draft;
 the user must retry explicitly rather than overwriting another session silently.
 Loading and unavailable states disable edits. Refresh discards an unsaved draft.
@@ -254,6 +253,45 @@ ordering stays alphabetical; uncategorized personal sites use `Other`.
 Personal and managed sites whose category labels match exactly, including
 case, share a group; case variants remain distinct to preserve current
 behavior.
+
+### Live browser profile updates (approved under owner delegation; issue #131)
+
+Each interactive circuit subscribes through `UserProfileService` with its
+authenticated principal before any initial profile read. The existing
+account-scoped in-process subscription carries invalidations only; no browser
+bearer token, polling, or second notification infrastructure is introduced.
+The initial read and each changed or recovered notification read the complete
+profile. The bounded subscription coalesces bursts, and a notification during
+a read causes a later read. Reads overtaken by a newer accepted read or local
+write are discarded and retried. A successful write response overtaken by an
+accepted snapshot is also followed by a fresh read; if that read fails, the
+confirmed write is reported separately from the unavailable current profile.
+Opaque ETags are never treated as ordered versions. Account changes, sign-out,
+instance changes, and circuit disposal retire the subscription and make its
+delayed reads and notifications inert.
+
+Accepted snapshots update the circuit's existing personal-site and preference
+models on the Blazor renderer. Personal entries are recomposed with the current
+filtered managed catalog, never stored in its shared snapshot. Search, category
+membership and selection, Most Used, and Hide offline apps are recalculated
+without losing navigation that remains valid. A usage dialog whose actions
+could become stale closes when profile state changes, as it does for managed
+catalog changes.
+
+An automatic refresh keeps personal-site drafts and failed preference edits.
+Each pending edit or delete retains the ETag from when it began, even if a
+newer profile is displayed. A stale conditional save reports the conflict,
+refreshes the profile and validator, and requires another explicit save; it
+never silently reapplies the draft. If a remotely deleted site is being
+edited, its input is retained and the user is told before it can be added
+again. A delete confirmation for a site already removed elsewhere is closed.
+Manual preference refresh retains its existing discard-draft behavior.
+
+Monitoring unavailability is visible and does not itself imply that profile
+storage or the managed catalog failed. Profile-read failures and recovery are
+shown separately from managed-catalog failures and recovery: a valid profile
+remains usable when managed synchronization fails, while profile failure never
+hides an available managed catalog.
 
 ## Live Catalog Presentation (owner-approved design, 2026-11-30)
 

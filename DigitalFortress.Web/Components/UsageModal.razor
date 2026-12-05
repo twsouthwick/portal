@@ -3,6 +3,7 @@
 @using Microsoft.Extensions.Primitives
 @inject IMarkdownConverter MarkdownConverter
 @inject IDigitalFortressProvider DigitalFortressProvider
+@inject BrowserProfileSnapshots ProfileSnapshots
 
 @if (!_catalogChanged)
 {
@@ -34,18 +35,21 @@
     private bool _catalogChanged;
     private bool _disposed;
 
-    // @spec UX-021
+    // @spec UX-021 UX-034
     protected override void OnInitialized()
     {
         _subscription = ChangeToken.OnChange(
             DigitalFortressProvider.GetChangeToken,
-            () => _ = InvokeAsync(CloseAfterCatalogChangeAsync));
+            () => _ = InvokeAsync(CloseAfterChangeAsync));
+        ProfileSnapshots.ProfileChanged += OnProfileChanged;
     }
+
+    private void OnProfileChanged() => _ = InvokeAsync(CloseAfterChangeAsync);
 
     protected override Task OnActionClickedAsync(bool primary) =>
         primary ? DialogInstance.CloseAsync() : DialogInstance.CancelAsync();
 
-    private async Task CloseAfterCatalogChangeAsync()
+    private async Task CloseAfterChangeAsync()
     {
         if (_disposed || _catalogChanged)
         {
@@ -63,6 +67,7 @@
     {
         _disposed = true;
         _subscription?.Dispose();
+        ProfileSnapshots.ProfileChanged -= OnProfileChanged;
     }
 
     private MarkupString GetMarkup()

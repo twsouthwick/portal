@@ -240,8 +240,9 @@ builder.AddDigitalFortressProvider(digitalFortress => digitalFortress.AddFile().
 // @spec K8S-025 K8S-029
 builder.Services.AddKubernetesUserProfiles(builder.Configuration);
 builder.Services.AddScoped<UserProfileService>();
-builder.Services.AddTransient<BrowserOfflinePreference>();
+builder.Services.AddScoped<BrowserOfflinePreference>();
 builder.Services.AddScoped<BrowserProfileSnapshots>();
+builder.Services.AddScoped<BrowserProfileObserver>();
 builder.Services.AddScoped<BrowserPersonalSites>();
 
 var app = builder.Build();

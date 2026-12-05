@@ -200,6 +200,10 @@ circuits, without a new SignalR hub. A namespaced Kubernetes profile watch
 notifies all connected server instances; clients re-read the profile and use
 its existing conditional-write validators rather than receiving profile data
 in events. Watch failure and recovery are independent of catalog availability.
+For an open browser circuit, the subscription is established before profile
+reads and drives renderer-dispatched refreshes of both personal sites and the
+shared preference. Unsaved edits retain their original conditional validator
+until a conflict is reported and the user explicitly retries.
 
 The affected component designs keep the boundaries separate: Identity and
 Access owns validated account scope and endpoint authentication; Site Catalog

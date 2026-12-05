@@ -181,6 +181,348 @@ public sealed class BrowserPersonalSitesTests
         Assert.Equal(2, sites.Sites.Count);
     }
 
+    // @spec UX-033
+    [Fact]
+    public async Task RemoteSnapshotKeepsDraftAndOriginalValidatorUntilConflictIsReported()
+    {
+        var store = new MemoryProfiles();
+        var snapshots = new BrowserProfileSnapshots();
+        var model = Sites(store, snapshots);
+        var service = Service(store);
+        await model.RefreshAsync(Alice);
+        await Add(model, "Notes", "https://notes.example/");
+        var id = model.Sites.Single().Id;
+        model.BeginEdit(id);
+        model.Draft!.Name = "My draft";
+
+        var before = await service.GetAsync(Alice);
+        var changed = await service.PatchAsync(Alice, before.ETag,
+            System.Text.Json.JsonSerializer.SerializeToElement(new
+            {
+                sites = new Dictionary<string, object> { [id] = new { name = "Remote edit" } }
+            }));
+        snapshots.Publish(new object(), Alice, changed);
+        Assert.Equal("Remote edit", model.Sites.Single().Name);
+        Assert.Equal("My draft", model.Draft.Name);
+
+        Assert.False(await model.SaveAsync());
+        Assert.Contains("changed", model.Error);
+        Assert.Equal("My draft", model.Draft.Name);
+        Assert.Equal("Remote edit", (await service.GetAsync(Alice)).Profile
+            .GetProperty("sites").GetProperty(id).GetProperty("name").GetString());
+        Assert.True(await model.SaveAsync());
+        Assert.Equal("My draft", model.Sites.Single().Name);
+    }
+
+    // @spec UX-033 UX-035
+    [Fact]
+    public async Task NotificationRecoveryClearsAConflictRefreshFailureButKeepsTheDraft()
+    {
+        var store = new MemoryProfiles();
+        var snapshots = new BrowserProfileSnapshots();
+        var service = Service(store);
+        using var model = Sites(store, snapshots);
+        await model.RefreshAsync(Alice);
+        await Add(model, "Notes", "https://notes.example/");
+        var id = model.Sites.Single().Id;
+        model.BeginEdit(id);
+        model.Draft!.Name = "My draft";
+        var before = await service.GetAsync(Alice);
+        await service.PatchAsync(Alice, before.ETag,
+            System.Text.Json.JsonSerializer.SerializeToElement(new
+            {
+                sites = new Dictionary<string, object> { [id] = new { name = "Remote edit" } }
+            }));
+
+        store.AfterNextRead = () => store.Unavailable = true;
+        Assert.False(await model.SaveAsync());
+        Assert.Contains("unavailable", model.Error);
+        store.Unavailable = false;
+        snapshots.Publish(new object(), Alice, await service.GetAsync(Alice));
+        Assert.Null(model.Error);
+        Assert.Equal("My draft", model.Draft!.Name);
+        Assert.Equal("Remote edit", model.Sites.Single().Name);
+    }
+
+    // @spec UX-031 UX-034
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADelayedSuccessfulWriteDoesNotReplaceANewerAcceptedProfile(bool savePreference)
+    {
+        var store = new MemoryProfiles();
+        var snapshots = new BrowserProfileSnapshots();
+        var service = Service(store);
+        using var preference = new BrowserOfflinePreference(service, new MigrationStorage(),
+            NullLogger<BrowserOfflinePreference>.Instance, snapshots);
+        using var sites = new BrowserPersonalSites(service, snapshots, NullLogger<BrowserPersonalSites>.Instance);
+        await preference.RefreshAsync(Alice);
+        await sites.RefreshAsync(Alice);
+        if (!savePreference)
+        {
+            sites.BeginAdd();
+            sites.Draft!.Name = "Local site";
+            sites.Draft.Url = "https://local.example/";
+        }
+
+        store.PauseNextWriteAfterCommit();
+        var saving = savePreference ? preference.SaveAsync(true) : sites.SaveAsync();
+        await store.WriteCaptured.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            var current = await service.GetAsync(Alice);
+            var newer = savePreference
+                ? (await service.CreateSiteAsync(Alice, current.ETag,
+                    System.Text.Json.JsonSerializer.SerializeToElement(new
+                    {
+                        name = "Remote site", url = "https://remote.example/"
+                    }))).Snapshot
+                : await service.PatchAsync(Alice, current.ETag, Patch(true));
+            snapshots.Publish(new object(), Alice, newer);
+        }
+        finally
+        {
+            store.ReleaseWrite();
+        }
+        await saving;
+
+        Assert.True(preference.Value);
+        Assert.Equal([savePreference ? "Remote site" : "Local site"], sites.Sites.Select(site => site.Name));
+        await preference.SaveAsync(false);
+        Assert.False(preference.IsUnsaved);
+    }
+
+    // @spec UX-033 UX-034
+    [Fact]
+    public async Task ADelayedDeleteReconcilesAnotherSiteRemovedDuringAnEdit()
+    {
+        var store = new MemoryProfiles();
+        var snapshots = new BrowserProfileSnapshots();
+        var service = Service(store);
+        using var sites = Sites(store, snapshots);
+        await sites.RefreshAsync(Alice);
+        await Add(sites, "First", "https://first.example/");
+        await Add(sites, "Second", "https://second.example/");
+        var first = sites.Sites.Single(site => site.Name == "First").Id;
+        var second = sites.Sites.Single(site => site.Name == "Second").Id;
+        sites.BeginEdit(second);
+        sites.Draft!.Name = "My draft";
+        sites.RequestDelete(first);
+
+        store.PauseNextWriteAfterCommit();
+        var deleting = sites.DeleteAsync();
+        await store.WriteCaptured.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            var current = await service.GetAsync(Alice);
+            var newer = await service.PatchAsync(Alice, current.ETag,
+                System.Text.Json.JsonSerializer.SerializeToElement(new
+                {
+                    sites = new Dictionary<string, object?> { [second] = null }
+                }));
+            snapshots.Publish(new object(), Alice, newer);
+        }
+        finally
+        {
+            store.ReleaseWrite();
+        }
+        Assert.True(await deleting);
+
+        Assert.Empty(sites.Sites);
+        Assert.Null(sites.EditingId);
+        Assert.Equal("My draft", sites.Draft!.Name);
+        Assert.Contains("removed", sites.Error);
+    }
+
+    // @spec UX-024 UX-031 UX-034
+    [Fact]
+    public async Task ADelayedMigrationDoesNotReplaceANewerAcceptedProfile()
+    {
+        var store = new MemoryProfiles();
+        var snapshots = new BrowserProfileSnapshots();
+        var service = Service(store);
+        using var preference = new BrowserOfflinePreference(service, new MigrationStorage { Legacy = true },
+            NullLogger<BrowserOfflinePreference>.Instance, snapshots);
+        using var sites = new BrowserPersonalSites(service, snapshots, NullLogger<BrowserPersonalSites>.Instance);
+        await sites.RefreshAsync(Alice);
+
+        store.PauseNextWriteAfterCommit();
+        var migration = preference.RefreshAsync(Alice);
+        await store.WriteCaptured.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            var current = await service.GetAsync(Alice);
+            var newer = await service.CreateSiteAsync(Alice, current.ETag,
+                System.Text.Json.JsonSerializer.SerializeToElement(new
+                {
+                    name = "Remote site", url = "https://remote.example/"
+                }));
+            snapshots.Publish(new object(), Alice, newer.Snapshot);
+        }
+        finally
+        {
+            store.ReleaseWrite();
+        }
+        await migration;
+
+        Assert.True(preference.Value);
+        Assert.Equal(["Remote site"], sites.Sites.Select(site => site.Name));
+    }
+
+    // @spec UX-031 UX-035
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACommittedWriteReportsAnUnsuccessfulRevalidationWithoutRetainingAnUnsavedDraft(bool savePreference)
+    {
+        var store = new MemoryProfiles();
+        var snapshots = new BrowserProfileSnapshots();
+        var service = Service(store);
+        using var preference = new BrowserOfflinePreference(service, new MigrationStorage(),
+            NullLogger<BrowserOfflinePreference>.Instance, snapshots);
+        using var sites = new BrowserPersonalSites(service, snapshots, NullLogger<BrowserPersonalSites>.Instance);
+        await preference.RefreshAsync(Alice);
+        await sites.RefreshAsync(Alice);
+        if (!savePreference)
+        {
+            sites.BeginAdd();
+            sites.Draft!.Name = "Saved site";
+            sites.Draft.Url = "https://saved.example/";
+        }
+
+        store.PauseNextWriteAfterCommit();
+        var saving = savePreference ? preference.SaveAsync(true) : sites.SaveAsync();
+        await store.WriteCaptured.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            snapshots.Publish(new object(), Alice, await service.GetAsync(Alice));
+            store.Unavailable = true;
+        }
+        finally
+        {
+            store.ReleaseWrite();
+        }
+        await saving;
+
+        Assert.False(preference.IsLoaded);
+        Assert.False(sites.IsLoaded);
+        Assert.False(preference.IsUnsaved);
+        Assert.Null(sites.Draft);
+        Assert.Contains("saved, but", savePreference ? preference.Error : sites.Error);
+        store.Unavailable = false;
+        await sites.RefreshAsync(Alice);
+        await preference.RefreshAsync(Alice);
+        Assert.Equal(savePreference, preference.Value);
+        Assert.Equal(savePreference ? [] : ["Saved site"], sites.Sites.Select(site => site.Name));
+    }
+
+    // @spec UX-024 UX-031 UX-035
+    [Fact]
+    public async Task ACommittedMigrationRetainsItsJournalWhenRevalidationFails()
+    {
+        var store = new MemoryProfiles();
+        var snapshots = new BrowserProfileSnapshots();
+        var service = Service(store);
+        var storage = new MigrationStorage { Legacy = true };
+        using var preference = new BrowserOfflinePreference(service, storage,
+            NullLogger<BrowserOfflinePreference>.Instance, snapshots);
+        using var sites = new BrowserPersonalSites(service, snapshots, NullLogger<BrowserPersonalSites>.Instance);
+        await sites.RefreshAsync(Alice);
+
+        store.PauseNextWriteAfterCommit();
+        var migration = preference.RefreshAsync(Alice);
+        await store.WriteCaptured.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            snapshots.Publish(new object(), Alice, await service.GetAsync(Alice));
+            store.Unavailable = true;
+        }
+        finally
+        {
+            store.ReleaseWrite();
+        }
+        await migration;
+
+        Assert.False(preference.IsLoaded);
+        Assert.False(sites.IsLoaded);
+        Assert.NotNull(preference.MigrationError);
+        Assert.False(storage.Completed);
+        Assert.True(storage.Legacy);
+        store.Unavailable = false;
+        await preference.RefreshAsync(Alice);
+        Assert.True(preference.IsLoaded);
+        Assert.True(preference.Value);
+        Assert.True(storage.Completed);
+        Assert.Equal(1, store.Writes);
+    }
+
+    // @spec UX-033
+    [Fact]
+    public async Task RemoteRemovalKeepsEditButClosesDeleteConfirmation()
+    {
+        var store = new MemoryProfiles();
+        var snapshots = new BrowserProfileSnapshots();
+        var model = Sites(store, snapshots);
+        var service = Service(store);
+        await model.RefreshAsync(Alice);
+        await Add(model, "Notes", "https://notes.example/");
+        var id = model.Sites.Single().Id;
+        model.BeginEdit(id);
+        model.Draft!.Name = "My draft";
+        model.RequestDelete(id);
+
+        var before = await service.GetAsync(Alice);
+        var removed = await service.PatchAsync(Alice, before.ETag,
+            System.Text.Json.JsonSerializer.SerializeToElement(new
+            {
+                sites = new Dictionary<string, object?> { [id] = null }
+            }));
+        snapshots.Publish(new object(), Alice, removed);
+        Assert.Empty(model.Sites);
+        Assert.Null(model.PendingDeleteId);
+        Assert.Equal("My draft", model.Draft.Name);
+        Assert.Contains("removed", model.Error);
+        Assert.False(await model.SaveAsync());
+        Assert.True(await model.SaveAsync());
+        Assert.Equal("My draft", model.Sites.Single().Name);
+    }
+
+    // @spec UX-032
+    [Fact]
+    public async Task AnotherInstanceAndAReadFromARetiredScopeCannotReplaceTheActiveProfile()
+    {
+        var firstStore = new MemoryProfiles("instance-a");
+        var secondStore = new MemoryProfiles("instance-b");
+        var snapshots = new BrowserProfileSnapshots();
+        using var first = new BrowserPersonalSites(Service(firstStore, "instance-a"), snapshots,
+            NullLogger<BrowserPersonalSites>.Instance);
+        using var second = new BrowserPersonalSites(Service(secondStore, "instance-b"), snapshots,
+            NullLogger<BrowserPersonalSites>.Instance);
+        await first.RefreshAsync(Alice);
+        await Add(first, "First instance", "https://first.example/");
+        await second.RefreshAsync(Alice);
+        await Add(second, "Second instance", "https://second.example/");
+
+        firstStore.PauseNextRead();
+        var late = first.RefreshAsync(Alice);
+        await firstStore.ReadCaptured.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        first.Clear();
+        var old = await Service(firstStore, "instance-a").GetAsync(Alice);
+        snapshots.Publish(new object(), Alice, old);
+        firstStore.ReleaseRead();
+        await late;
+        Assert.False(first.IsLoaded);
+        Assert.Equal(["Second instance"], second.Sites.Select(site => site.Name));
+
+        second.Clear();
+        secondStore.Unavailable = true;
+        await second.RefreshAsync(Alice);
+        Assert.False(second.IsLoaded);
+        snapshots.Publish(new object(), Alice, old);
+        Assert.False(second.IsLoaded);
+        Assert.Empty(second.Sites);
+    }
+
     // @spec UX-029
     [Fact]
     public async Task ClearingDiscardsSitesDraftsErrorsAndLateResults()

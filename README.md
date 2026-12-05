@@ -103,8 +103,10 @@ launch actions are disabled, but usage guides and authorized static content
 stay available. The **Hide offline apps** switch starts off and saves your
 choice to your account on this instance in both the browser and native client.
 **Refresh preference** in the browser or **Refresh** in the native client reads
-the latest server setting; already-open sessions do not yet update automatically.
-Failed saves remain unsaved and require an explicit retry. The native client
+the latest server setting. Open browser sessions also update automatically when
+the account changes elsewhere; the native client still requires a refresh.
+The browser reports when live profile updates are unavailable. Failed saves
+remain unsaved and require an explicit retry. The native client
 shows its encrypted cached preference as stale and read-only when disconnected.
 Legacy browser and native values are automatically imported only when the
 account has never set or reset the preference. Those old values are not
@@ -117,7 +119,8 @@ instance, shown with a Personal label alongside the managed catalog, and stay
 visible when the managed catalog is unavailable. Personal sites have no roles,
 usage guides, app links, availability checks, or click tracking. A save that
 fails or conflicts with another session keeps your entry and asks you to save
-again; **Refresh personal sites** reloads the server copy.
+again; automatic updates retain an in-progress edit, and **Refresh personal
+sites** reloads the server copy.
 Native users can use **Add site** above the catalog and the personal site's
 Details actions to edit or confirm deletion. The same account-backed sites
 remain usable when the managed catalog is unavailable. **Refresh** reloads

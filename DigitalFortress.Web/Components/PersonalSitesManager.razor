@@ -2,9 +2,10 @@
 @implements IDisposable
 @inject BrowserPersonalSites PersonalSites
 @inject AuthenticationStateProvider AuthStateProvider
+@inject BrowserProfileSnapshots ProfileSnapshots
 
 @* @spec UX-025 UX-029 UX-030 *@
-@if (PersonalSites.IsLoaded || PersonalSites.Error is not null || PersonalSites.IsBusy)
+@if (PersonalSites.IsLoaded || PersonalSites.Error is not null || PersonalSites.IsBusy || ProfileSnapshots.MonitoringUnavailable)
 {
     <section class="personal-sites" aria-labelledby="personal-sites-heading">
         <div class="personal-sites-header">
@@ -21,6 +22,11 @@
                 <span>Saving or loading personal sites…</span>
             }
         </div>
+
+        @if (ProfileSnapshots.MonitoringUnavailable)
+        {
+            <div role="alert" class="personal-sites-error">Live profile updates are unavailable. Use refresh to check for changes.</div>
+        }
 
         @if (PersonalSites.Error is { } error)
         {
@@ -42,7 +48,7 @@
                 <FluentTextInput Label="Categories" Disabled="@PersonalSites.IsBusy" Placeholder="Work, Home" @bind-Value="draft.Categories"
                                  Message="@ErrorFor(nameof(PersonalSiteDraft.Categories))" MessageState="@StateFor(nameof(PersonalSiteDraft.Categories))" />
                 <div class="personal-sites-actions">
-                    <FluentButton Appearance="ButtonAppearance.Primary" OnClick="@Save" Disabled="@PersonalSites.IsBusy">Save personal site</FluentButton>
+                    <FluentButton Appearance="ButtonAppearance.Primary" OnClick="@Save" Disabled="@(!PersonalSites.IsLoaded || PersonalSites.IsBusy)">Save personal site</FluentButton>
                     <FluentButton OnClick="@PersonalSites.CancelEdit" Disabled="@PersonalSites.IsBusy">Cancel</FluentButton>
                 </div>
             </form>
@@ -85,6 +91,7 @@
     protected override void OnInitialized()
     {
         PersonalSites.Changed += OnChanged;
+        ProfileSnapshots.MonitoringChanged += OnChanged;
         AuthStateProvider.AuthenticationStateChanged += OnAuthenticationChanged;
     }
 
@@ -109,6 +116,7 @@
     public void Dispose()
     {
         PersonalSites.Changed -= OnChanged;
+        ProfileSnapshots.MonitoringChanged -= OnChanged;
         AuthStateProvider.AuthenticationStateChanged -= OnAuthenticationChanged;
     }
 }

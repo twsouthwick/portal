@@ -9,15 +9,18 @@
     </div>
 }
 
-@if (SiteDetails is { Sites: { } sites } && sites.Any())
+@if (SiteDetails is { Sites: { } sites })
 {
-    <SiteSearchBar Sites="@SiteDetails.Sites">
-        <SiteBrowsingView Sites="@context" Mode="@ViewMode" />
+    @if (!sites.Any() && !ManagedCatalogUnavailable)
+    {
+        <EmptySubsiteNotification />
+    }
+    <SiteSearchBar Sites="@sites">
+        @if (sites.Any())
+        {
+            <SiteBrowsingView Sites="@context" Mode="@ViewMode" />
+        }
     </SiteSearchBar>
-}
-else if (!ManagedCatalogUnavailable)
-{
-    <EmptySubsiteNotification />
 }
 
 <PersonalSitesManager />

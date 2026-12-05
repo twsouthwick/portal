@@ -1,4 +1,8 @@
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using DigitalFortress.Web.Browser;
 using DigitalFortress.Web.Services;
@@ -311,21 +315,89 @@ public sealed class BrowserOfflinePreferenceTests
 
     internal sealed class MemoryProfiles : IUserProfileProvider
     {
-        public UserProfileChangeSubscription Subscribe(UserProfileIdentity identity) =>
-            throw new UserProfileUnavailableException("Profile notifications are not configured in this test.");
+        private readonly string instance;
+        private readonly UserProfileChangeHub notifications = new();
+        private TaskCompletionSource? nextReadGate;
+        private TaskCompletionSource? nextWriteGate;
 
-        public Dictionary<UserProfileIdentity, UserProfileRecord> Records { get; } = [];
+        public MemoryProfiles(string instance = "instance-a")
+        {
+            this.instance = instance;
+            notifications.SetAvailable(true);
+        }
+
+        public UserProfileChangeSubscription Subscribe(UserProfileIdentity identity)
+        {
+            Interlocked.Increment(ref subscriptions);
+            return new KubernetesUserProfileProvider(
+                new UserProfileStoreOptions { InstanceId = instance, Namespace = "profiles" },
+                null!, notifications).Subscribe(identity);
+        }
+
+        public ConcurrentDictionary<UserProfileIdentity, UserProfileRecord> Records { get; } = [];
         public int Writes { get; private set; }
         public bool Unavailable { get; set; }
         public bool FailAfterCommit { get; set; }
         public bool FailBeforeCommit { get; set; }
         public Task? ReadGate { get; set; }
         public Task? WriteGate { get; set; }
+        public Action? AfterNextRead { get; set; }
+        public TaskCompletionSource ReadCaptured { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource WriteCaptured { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int reads;
+        private int subscriptions;
+        public int Reads => Volatile.Read(ref reads);
+        public int Subscriptions => Volatile.Read(ref subscriptions);
+
+        public void PauseNextRead()
+        {
+            ReadCaptured = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            nextReadGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        public void ReleaseRead() => nextReadGate!.TrySetResult();
+
+        public void PauseNextWriteAfterCommit()
+        {
+            WriteCaptured = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            nextWriteGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        public void ReleaseWrite() => nextWriteGate!.TrySetResult();
+
+        public void SetMonitoring(bool available) => notifications.SetAvailable(available);
+
+        public void Notify(UserProfileIdentity identity)
+        {
+            using var bytes = new MemoryStream();
+            Span<byte> length = stackalloc byte[sizeof(int)];
+            foreach (var value in new[] { instance, identity.Issuer, identity.Subject })
+            {
+                var part = Encoding.UTF8.GetBytes(value);
+                BinaryPrimitives.WriteInt32BigEndian(length, part.Length);
+                bytes.Write(length);
+                bytes.Write(part);
+            }
+            notifications.Notify("profile-" + Convert.ToHexString(SHA256.HashData(bytes.ToArray())).ToLowerInvariant());
+        }
+
         public async Task<UserProfileRecord?> GetAsync(UserProfileIdentity identity, CancellationToken cancellationToken = default)
         {
+            Interlocked.Increment(ref reads);
+            var captured = Records.GetValueOrDefault(identity);
+            if (nextReadGate is { } held && !ReadCaptured.Task.IsCompleted)
+            {
+                ReadCaptured.TrySetResult();
+                await held.Task;
+                return captured;
+            }
             if (ReadGate is { } gate) await gate;
             if (Unavailable) throw new UserProfileUnavailableException("Storage unavailable.");
-            return Records.GetValueOrDefault(identity);
+            var result = Records.GetValueOrDefault(identity);
+            var afterRead = AfterNextRead;
+            AfterNextRead = null;
+            afterRead?.Invoke();
+            return result;
         }
         public Task<UserProfileRecord> CreateAsync(UserProfileIdentity identity, JsonElement profile,
             JsonElement? migrationState = null, CancellationToken cancellationToken = default) =>
@@ -339,10 +411,15 @@ public sealed class BrowserOfflinePreferenceTests
             if (Unavailable || FailBeforeCommit) throw new UserProfileUnavailableException("Storage unavailable.");
             if (Records.GetValueOrDefault(identity)?.Generation != generation)
                 throw new UserProfileConflictException("Concurrent write.");
-            var record = new UserProfileRecord("instance-a", Guid.NewGuid().ToString("D"), profile.Clone(), migration?.Clone());
+            var record = new UserProfileRecord(instance, Guid.NewGuid().ToString("D"), profile.Clone(), migration?.Clone());
             Records[identity] = record;
             Writes++;
             if (FailAfterCommit) { FailAfterCommit = false; throw new UserProfileUnavailableException("Response lost."); }
+            if (nextWriteGate is { } held && !WriteCaptured.Task.IsCompleted)
+            {
+                WriteCaptured.TrySetResult();
+                await held.Task;
+            }
             return record;
         }
     }

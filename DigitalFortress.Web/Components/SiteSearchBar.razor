@@ -61,14 +61,23 @@
     private int identityRevision;
     private bool disposed;
 
-    protected override void OnInitialized() => Authentication.AuthenticationStateChanged += OnAuthenticationChanged;
+    protected override void OnInitialized()
+    {
+        Authentication.AuthenticationStateChanged += OnAuthenticationChanged;
+        Preference.Changed += OnPreferenceChanged;
+    }
+
+    private void OnPreferenceChanged() => _ = InvokeAsync(StateHasChanged);
 
     // @spec UX-024 UX-028
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
-            await RefreshPreference();
+            var current = ++identityRevision;
+            var state = await Authentication.GetAuthenticationStateAsync();
+            if (disposed || current != identityRevision || Preference.IsFor(state.User)) return;
+            await Preference.RefreshAsync(state.User);
         }
     }
 
@@ -97,6 +106,7 @@
     private void OnAuthenticationChanged(Task<AuthenticationState> state)
     {
         var current = Interlocked.Increment(ref identityRevision);
+        Preference.InvalidatePending();
         _ = InvokeAsync(async () =>
         {
             if (disposed || current != identityRevision) return;
@@ -113,8 +123,8 @@
     {
         disposed = true;
         identityRevision++;
-        Preference.Clear();
         Authentication.AuthenticationStateChanged -= OnAuthenticationChanged;
+        Preference.Changed -= OnPreferenceChanged;
     }
 
     [Parameter]
