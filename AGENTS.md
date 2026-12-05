@@ -27,7 +27,7 @@
 - `DigitalFortress.Kubernetes` owns the Kubernetes integration: the `DigitalFortressSite` catalog provider, pod-backed site status, and Secret-backed Data Protection keys. Its tests live in `DigitalFortress.Kubernetes.Tests`.
 - `DigitalFortress.Web/Services` owns Digital Fortress/site loading, Markdown conversion, and click tracking. Providers combine an optional `SITE_PATH` directory or ZIP with Kubernetes `DigitalFortressSite` resources; file entries win duplicate IDs. Bundled sites are the fallback when no provider is configured. File manifests load at startup, while Kubernetes resources are read on subsequent Digital Fortress loads.
 - `DigitalFortress.Web/Browser` owns browser and JavaScript interop. Razor components should use `IClientBrowserSession` instead of invoking the bundled JavaScript directly.
-- `DigitalFortress.Web/ts` and `DigitalFortress.Web/css` are frontend sources. Webpack emits the ES module and CSS into generated, gitignored `DigitalFortress.Web/wwwroot/dist`; do not edit or commit that output.
+- `DigitalFortress.Web/ts` and `DigitalFortress.Web/css` are frontend sources. Vite emits the ES module, CSS, and fonts into generated, gitignored `DigitalFortress.Web/wwwroot/dist`; do not edit or commit that output. Both frontends use Vite and strict TypeScript checking.
 - `DigitalFortress.Client` is a standalone Tauri shell with shared UI tests and platform-specific adapters; it can check and save a manually entered Digital Fortress URL (`src-tauri/onboarding`), sign in with OIDC, and show an encrypted-cached site list (`src-tauri/session`).
 
 ## Conventions and Pitfalls

@@ -23,9 +23,9 @@ test('frontend generation refreshes Content before the SDK discovers static asse
   assert.match(target, /<Content Remove="wwwroot\/dist\/\*\*" \/>/);
   assert.match(target, /<Content Include="wwwroot\/dist\/\*\*" \/>/);
   assert.ok(target.indexOf('<Content Remove=') < target.indexOf('<Exec '),
-    'remove evaluation-time items before Webpack deletes stale files');
+    'remove evaluation-time items before the bundler deletes stale files');
   assert.ok(target.indexOf('<Content Include=') > target.lastIndexOf('<Exec '),
-    'include only current files after Webpack has cleaned and rebuilt its output');
+    'include only current files after the bundler has cleaned and rebuilt its output');
 });
 
 // @spec DELIVERY-032

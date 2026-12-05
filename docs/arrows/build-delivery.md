@@ -18,13 +18,14 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/build-delivery/build-delivery-design.md`
 
 ### EARS
-- `docs/intent/build-delivery/build-delivery-specs.md` — 36 specs
+- `docs/intent/build-delivery/build-delivery-specs.md` — 38 specs
 
 ### Tests
 - Server tests invoked by `.github/workflows/build.yaml`
 - `DigitalFortress.Web.Tests/DigitalFortressExperienceTests.cs` — reflection-free
   circuit serialization of Fluent UI keyboard arrays (DELIVERY-036)
 - Client tests: `DigitalFortress.Client/tests/`
+- Frontend build contract: `DigitalFortress.Web/frontend-build.test.mjs`
 - Release workflow tests: `.github/scripts/*.test.mjs`
 - CI selection and aggregate gate tests: `.github/scripts/ci-scope.test.mjs`
 - Native AOT warning-gate tests: `.github/scripts/aot-warnings.test.mjs`
@@ -50,7 +51,9 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Web/Services/WebJsonContext.cs`
 - `DigitalFortress.Kubernetes/KubernetesJsonContext.cs`
 - `DigitalFortress.Web/package.json`
+- `DigitalFortress.Web/vite.config.mts`
 - `DigitalFortress.Client/package.json`
+- `DigitalFortress.Client/vite.config.ts`
 - `.devcontainer/`
 - `README.md`
 
@@ -77,6 +80,7 @@ prereleases and stable releases; devcontainer toolchain.
 | Android emulator resilience | DELIVERY-029, DELIVERY-030 |
 | Native artifact discovery | DELIVERY-031 |
 | Native AOT server images | DELIVERY-032, DELIVERY-033, DELIVERY-034, DELIVERY-035, DELIVERY-036 |
+| Shared frontend toolchain | DELIVERY-037, DELIVERY-038 |
 
 ## Key Findings
 

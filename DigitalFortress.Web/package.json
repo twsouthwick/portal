@@ -7,10 +7,10 @@
     "./ts/blazor-reconnect.ts"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && webpack --mode production",
-    "watch": "concurrently --kill-others-on-fail --names typecheck,webpack \"tsc --noEmit --watch --preserveWatchOutput\" \"webpack --mode development --watch\"",
-    "dev": "npm run typecheck && webpack --mode development",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
+    "build": "npm run typecheck && vite build --mode production",
+    "watch": "concurrently --kill-others-on-fail --names browser-types,node-types,vite \"tsc -p tsconfig.json --watch --preserveWatchOutput\" \"tsc -p tsconfig.node.json --watch --preserveWatchOutput\" \"vite build --mode development --watch\"",
+    "dev": "npm run typecheck && vite build --mode development",
     "clean": "rimraf wwwroot/dist"
   },
   "dependencies": {
@@ -19,18 +19,11 @@
     "ua-parser-js": "2.0.10"
   },
   "devDependencies": {
-    "@types/node": "26.6.11",
+    "@types/node": "24.19.4",
     "@types/ua-parser-js": "0.7.39",
     "concurrently": "10.0.7",
-    "css-loader": "7.1.5",
-    "css-minimizer-webpack-plugin": "8.0.0",
-    "esbuild": "0.28.2",
-    "esbuild-loader": "4.5.0",
-    "mini-css-extract-plugin": "2.10.2",
     "rimraf": "6.1.4",
-    "terser-webpack-plugin": "5.6.1",
     "typescript": "7.0.2",
-    "webpack": "5.113.0",
-    "webpack-cli": "7.3.1"
+    "vite": "8.4.0"
   }
 }

@@ -65,7 +65,7 @@ The service abstracts the JavaScript interop and provides a clean, testable inte
 
 ## Building
 
-TypeScript 7 performs type checking, while webpack and esbuild transpile and bundle the browser assets.
+TypeScript performs type checking, while Vite transpiles and bundles the browser assets.
 
 ```bash
 # Install dependencies (first time)
@@ -94,12 +94,12 @@ css/
 ? app.css                     # Main stylesheet (imports bootstrap-icons)
 ```
 
-## Webpack Output
+## Vite Output
 
 All files are compiled to `wwwroot/dist/`:
 - `app.js` - Bundled JavaScript module (ES module format)
 - `app.css` - Bundled CSS including bootstrap-icons
-- `*.woff`, `*.woff2` - Bootstrap icon fonts
+- `fonts/*.woff`, `fonts/*.woff2` - Bootstrap icon fonts
 
 ## Service Implementation
 
