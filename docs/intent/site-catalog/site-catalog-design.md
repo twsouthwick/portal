@@ -111,7 +111,9 @@ existing sites rather than create IDs. Same-URL entries remain independent.
 Combined catalog identity is `(source, id)` so a personal UUID cannot override or
 inherit a managed site's authorization, content, apps, or usage counts.
 
-Version 1 limits are 100 sites, 256 KiB serialized UTF-8 profile size, 120
+Version 1 limits are 100 sites, 256 KiB serialized UTF-8 profile size
+(measured on the complete representation including `instanceId`; a stored
+profile that exceeds it on read is treated as invalid stored data), 120
 characters for a name, 2048 UTF-8 bytes for a URL, 2000 bytes for a
 description, 64 ASCII characters for an icon, and 20 categories of 64 bytes
 each. Names and descriptions are trimmed; names must remain nonempty. URLs
