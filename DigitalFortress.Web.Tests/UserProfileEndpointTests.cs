@@ -461,6 +461,11 @@ public sealed class UserProfileEndpointTests
         var tooMany = await Assert.ThrowsAsync<UserProfileRequestException>(() =>
             service.CreateSiteAsync(Principal("bob"), full.ETag, site.RootElement));
         Assert.Equal(400, tooMany.StatusCode);
+        // A stored profile at the limit without the server-owned instanceId would exceed it on read.
+        var stored = JsonNode.Parse("""{"schemaVersion":1,"settings":{},"sites":{},"extension":""}""")!.AsObject();
+        stored["extension"] = new string('x', 256 * 1024 - JsonSerializer.SerializeToUtf8Bytes(stored).Length);
+        await provider.CreateAsync(new("https://identity.test", "carol"), JsonSerializer.SerializeToElement(stored));
+        await Assert.ThrowsAsync<UserProfileDataException>(() => service.GetAsync(Principal("carol")));
         Assert.Equal(100, (await service.GetAsync(Principal("bob"))).Profile.GetProperty("sites").EnumerateObject().Count());
     }
 

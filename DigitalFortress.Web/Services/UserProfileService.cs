@@ -195,6 +195,7 @@ public sealed class UserProfileService(IUserProfileProvider provider, UserProfil
         var profile = EditableProfile(record);
         profile["instanceId"] = record?.InstanceId ?? options.InstanceId!.Trim();
         var representation = ToElement(profile);
+        UserProfileValidation.ValidateProfile(representation);
         var validator = JsonSerializer.SerializeToUtf8Bytes(new JsonObject
         {
             ["Issuer"] = identity.Issuer,
