@@ -1,7 +1,7 @@
 @inject NavigationManager Navigation
 @inject IClientBrowserSession BrowserSession
 @inject IDialogService DialogService
-@inject ISiteClickTracker ClickTracker
+@inject BrowserSiteUsage Usage
 
 @* @spec UX-009 UX-011 UX-015 UX-025 *@
 <div class="subsite-card-wrapper @(!Site.IsAvailable ? "offline" : null)" data-available="@Site.IsAvailable.ToString().ToLowerInvariant()">
@@ -72,10 +72,8 @@
             return;
         }
 
-        if (Site.Source == SiteSource.Managed)
-        {
-            await ClickTracker.RecordClickAsync(Site.Id);
-        }
+        // @spec UX-036
+        Usage.RecordLaunch(Site);
 
         // Try to launch each app in order
         foreach (var app in Site.Apps)

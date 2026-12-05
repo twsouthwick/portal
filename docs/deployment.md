@@ -289,10 +289,12 @@ specific ConfigMap names with `resourceNames`.
   deleted with the CRD.
 
 The chart also installs and retains the namespaced
-`DigitalFortressUserProfile` CRD. Deleting this CRD deletes every stored
-profile; back up the resources and schema before any deliberate CRD removal.
-Both CRDs follow `crds.install`, so set it to `false` only when both are
-installed and upgraded externally.
+`DigitalFortressUserProfile` CRD and the namespaced `DigitalFortressUserUsage`
+CRD that stores Most Used counts. Deleting the profile CRD deletes every stored
+profile, and deleting the usage CRD deletes every stored Most Used count; back
+up the resources and schemas before any deliberate CRD removal. All three CRDs
+follow `crds.install`, so set it to `false` only when all are installed and
+upgraded externally.
 
 ### User profile storage
 
@@ -322,7 +324,9 @@ return `503` while catalog and sign-in behavior remain independent.
 
 With `rbac.create=true`, the chart creates a separate namespaced Role and
 RoleBinding limited to `get`, `create`, `update`, `list`, and `watch` on
-`digitalfortressuserprofiles`. It does not grant profile access through the
+`digitalfortressuserprofiles`, plus only `get`, `create`, and `update` on
+`digitalfortressuserusages` for per-account Most Used counts. Usage resources
+are never listed or watched. It does not grant profile access through the
 cluster-wide catalog role. With `rbac.create=false`, supply equivalent
 permissions in the selected profile namespace, independently of the
 `rbac.namespaces` used for managed-catalog dependencies. For example, replace
@@ -338,6 +342,9 @@ rules:
   - apiGroups: ["digitalfortress.swick.app"]
     resources: ["digitalfortressuserprofiles"]
     verbs: ["get", "create", "update", "list", "watch"]
+  - apiGroups: ["digitalfortress.swick.app"]
+    resources: ["digitalfortressuserusages"]
+    verbs: ["get", "create", "update"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -357,12 +364,19 @@ subjects:
 List/watch permission allows the application to read every profile in that
 namespace. Monitor permission or connectivity failures make profile change
 notifications unavailable; the managed catalog remains independent.
-`crds.install=false` also requires the profile CRD to be managed externally.
+`crds.install=false` also requires the profile and usage CRDs to be managed
+externally.
+
+Each signed-in account's Most Used counts are stored in a
+`DigitalFortressUserUsage` resource named `usage-<identity hash>` in the
+profile namespace. Without that CRD or permission, launches still work but
+Most Used counts are reported as unavailable.
 
 Profiles contain personal URLs and preferences. Before using profile storage
 in production, configure and verify Kubernetes API-server encryption at rest
-for the `digitalfortressuserprofiles` resource on Kubernetes 1.26 or later.
-Encrypting only Secrets does not protect custom resources, and Digital
+for the `digitalfortressuserprofiles` and `digitalfortressuserusages`
+resources on Kubernetes 1.26 or later. Usage records reveal which sites an
+account launches. Encrypting only Secrets does not protect custom resources, and Digital
 Fortress does not apply application-managed encryption to these records.
 Follow the [Kubernetes encryption-at-rest guidance](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/)
 and verify that the API-server encryption configuration covers this resource.

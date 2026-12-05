@@ -152,7 +152,7 @@ test('Helm renders cross-namespace reads and chart runtime settings', () => {
   assert.doesNotMatch(render('first', ['--set', 'forwardedHeaders.enabled=false']), /ASPNETCORE_FORWARDEDHEADERS_ENABLED/);
 });
 
-// @spec K8S-012 K8S-013 K8S-014 K8S-015 K8S-016 K8S-017 K8S-018 K8S-019 K8S-021 K8S-024 K8S-025 K8S-026 K8S-027 K8S-032
+// @spec K8S-012 K8S-013 K8S-014 K8S-015 K8S-016 K8S-017 K8S-018 K8S-019 K8S-021 K8S-024 K8S-025 K8S-026 K8S-027 K8S-032 K8S-033 K8S-034
 test('Helm exposes operator configuration without changing default workloads', async () => {
   const { writeFile, mkdtemp } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
@@ -170,6 +170,8 @@ test('Helm exposes operator configuration without changing default workloads', a
   const defaultClusterRole = defaults.split('---').find((doc) => /kind: ClusterRole\n/.test(doc));
   assert.doesNotMatch(defaultClusterRole, /digitalfortressuserprofiles/);
   assert.doesNotMatch(defaults, /resources: \["digitalfortressuserprofiles"\]/);
+  assert.match(defaults, /kind: CustomResourceDefinition\nmetadata:\n  name: digitalfortressuserusages\.digitalfortress\.swick\.app\n  annotations:\n    helm\.sh\/resource-policy: keep/);
+  assert.doesNotMatch(defaults, /resources: \["digitalfortressuserusages"\]/);
   assert.doesNotMatch(defaults, /name: UserProfile__InstanceId/);
   const configured = render(null, [
     '--set', 'userProfile.instanceId=stable-instance',
@@ -182,8 +184,10 @@ test('Helm exposes operator configuration without changing default workloads', a
     /kind: Role\n/.test(doc) && /resources: \["digitalfortressuserprofiles"\]/.test(doc));
   assert.match(profileRole, /namespace: profiles/);
   assert.match(profileRole, /verbs: \["get", "create", "update", "list", "watch"\]/);
+  assert.match(profileRole, /resources: \["digitalfortressuserusages"\]\n    verbs: \["get", "create", "update"\]\n/);
   const configuredClusterRole = configured.split('---').find((doc) => /kind: ClusterRole\n/.test(doc));
   assert.doesNotMatch(configuredClusterRole, /digitalfortressuserprofiles/);
+  assert.doesNotMatch(configuredClusterRole, /digitalfortressuserusages/);
   for (const namespace of ['first', 'second']) {
     const output = execFileSync('helm', [
       'template', 'digital-fortress', './chart', '--namespace', namespace,

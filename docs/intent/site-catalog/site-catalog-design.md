@@ -221,6 +221,45 @@ and never sends that value to the new account. A missing local key is a
 terminal safe skip for that local store and does not create a server profile
 or prevent another device from migrating its value.
 
+## Account Site Usage Contract (approved under owner delegation; issue #126)
+
+Most Used counts are stored separately from the profile so frequent launches do
+not change profile ETags, cause profile write conflicts, or publish #129 profile
+invalidations. The backend-independent `IUserSiteUsageStore` resolves the same
+instance-and-identity scope as the profile provider and holds one usage state
+per account:
+
+- `counts`: an object from a source-qualified key to a positive 32-bit count.
+  Keys are `managed:<id>` or `personal:<id>`, where the ID is nonempty, at most
+  256 characters, and has no control characters. At most 500 keys are stored;
+  when an update exceeds that, the lowest counts (ties by ordinal key) are
+  removed. Counts saturate at the 32-bit maximum instead of overflowing.
+- `operations`: the UUIDs of the 128 most recently applied launch batches.
+
+No URLs, names, timestamps, or browser identifiers are stored.
+
+`UserSiteUsageService` exposes the operations used by the browser circuit and
+is shaped for a later authenticated native endpoint:
+
+- **Read** returns the account's counts, or no counts when no state exists.
+- **Record** applies a batch identified by a client UUID. A batch has 1 to 100
+  keys with increments from 1 to 10,000. A batch whose UUID is in `operations`
+  is a replay: it returns the current counts without adding again.
+- **Clear** removes all counts and keeps `operations`, so replaying an
+  earlier batch cannot restore cleared counts.
+
+Counts from the earlier browser-local click tracker are not imported; account
+counts start empty (owner decision).
+
+Every mutation is a pure function applied by read-modify-write with the
+store's optimistic concurrency: create-if-absent or a resource-version
+conditional replace. A concurrent create or update is retried from a fresh read
+up to five times before reporting a conflict, so concurrent tabs and server
+replicas neither lose nor duplicate increments. Invalid requests are rejected
+before storage. Storage that is unconfigured or unavailable reports unavailable
+rather than falling back to memory. Stored data with the wrong scope or invalid
+shape is reported as invalid data and is not overwritten.
+
 ## Live Kubernetes Snapshots (owner-approved design, 2026-11-30)
 
 **Confirmed direction:** the owner selected a `BackgroundService`, in-memory

@@ -1,6 +1,6 @@
 @inject IClientBrowserSession BrowserSession
 @inject IDialogService DialogService
-@inject ISiteClickTracker ClickTracker
+@inject BrowserSiteUsage Usage
 
 <FluentButton Disabled="@IsDisabled"
               Appearance="ButtonAppearance.Outline"
@@ -23,7 +23,7 @@
     public SiteApp? SiteApp { get; set; }
 
     [Parameter]
-    public string? SiteId { get; set; }
+    public SiteInfo? Site { get; set; }
 
     private bool IsAppProtocol => Url.Contains("://") && !Url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
 
@@ -36,10 +36,10 @@
             return;
         }
 
-        // Track the click if SiteId is provided
-        if (!string.IsNullOrWhiteSpace(SiteId))
+        // @spec UX-036
+        if (Site is not null)
         {
-            await ClickTracker.RecordClickAsync(SiteId);
+            Usage.RecordLaunch(Site);
         }
 
         // For HTTP/HTTPS URLs, open in new tab

@@ -169,7 +169,7 @@ public sealed class KubernetesUserProfileProvider(
         return (instanceId, @namespace, $"profile-{hash}", hash);
     }
 
-    private static void ValidateIdentity(UserProfileIdentity identity)
+    internal static void ValidateIdentity(UserProfileIdentity identity)
     {
         if (string.IsNullOrWhiteSpace(identity.Issuer) ||
             !Uri.TryCreate(identity.Issuer, UriKind.Absolute, out var issuer) ||
@@ -182,7 +182,7 @@ public sealed class KubernetesUserProfileProvider(
         }
     }
 
-    private static string IdentityHash(string instanceId, UserProfileIdentity identity)
+    internal static string IdentityHash(string instanceId, UserProfileIdentity identity)
     {
         using var buffer = new MemoryStream();
         Span<byte> length = stackalloc byte[sizeof(int)];
@@ -315,7 +315,8 @@ public sealed class KubernetesUserProfileProvider(
     }
 }
 
-public sealed class KubernetesUserProfileResourceClient(Func<IKubernetes> kubernetesFactory)
+public sealed class KubernetesUserProfileResourceClient(
+    Func<IKubernetes> kubernetesFactory, string plural = KubernetesUserProfileProvider.Plural)
     : IUserProfileResourceClient
 {
     private readonly object _lock = new();
@@ -330,7 +331,7 @@ public sealed class KubernetesUserProfileResourceClient(Func<IKubernetes> kubern
                 KubernetesUserProfileProvider.Group,
                 KubernetesUserProfileProvider.Version,
                 @namespace,
-                KubernetesUserProfileProvider.Plural,
+                plural,
                 name,
                 cancellationToken);
             return resource.Clone();
@@ -365,7 +366,7 @@ public sealed class KubernetesUserProfileResourceClient(Func<IKubernetes> kubern
                 KubernetesUserProfileProvider.Group,
                 KubernetesUserProfileProvider.Version,
                 @namespace,
-                KubernetesUserProfileProvider.Plural,
+                plural,
                 cancellationToken: cancellationToken);
             return created.Clone();
         }
@@ -397,7 +398,7 @@ public sealed class KubernetesUserProfileResourceClient(Func<IKubernetes> kubern
                 KubernetesUserProfileProvider.Group,
                 KubernetesUserProfileProvider.Version,
                 @namespace,
-                KubernetesUserProfileProvider.Plural,
+                plural,
                 name,
                 cancellationToken: cancellationToken);
             return replaced.Clone();
@@ -432,7 +433,7 @@ public sealed class KubernetesUserProfileResourceClient(Func<IKubernetes> kubern
         }
     }
 
-    private static bool IsMissingProfile(HttpOperationException exception, string name)
+    private bool IsMissingProfile(HttpOperationException exception, string name)
     {
         if (exception.Response?.StatusCode != HttpStatusCode.NotFound)
             return false;
@@ -470,7 +471,7 @@ public sealed class KubernetesUserProfileResourceClient(Func<IKubernetes> kubern
 
         return reason == "NotFound" &&
             message is not null &&
-            message.Contains(KubernetesUserProfileProvider.Plural, StringComparison.Ordinal) &&
+            message.Contains(plural, StringComparison.Ordinal) &&
             message.Contains(name, StringComparison.Ordinal) &&
             message.Contains("not found", StringComparison.OrdinalIgnoreCase);
     }
@@ -491,12 +492,17 @@ public static class UserProfileProviderExtensions
             !HasKubernetesConfiguration())
         {
             services.TryAddSingleton<IUserProfileProvider, UnavailableUserProfileProvider>();
+            services.TryAddSingleton<IUserSiteUsageStore, UnavailableUserSiteUsageStore>();
             return services;
         }
 
         services.TryAddSingleton<IUserProfileResourceClient>(_ =>
             new KubernetesUserProfileResourceClient(CreateKubernetesClient));
         services.TryAddSingleton<IUserProfileProvider, KubernetesUserProfileProvider>();
+        // @spec K8S-033
+        services.TryAddSingleton<IUserSiteUsageStore>(provider => new KubernetesUserSiteUsageStore(
+            provider.GetRequiredService<UserProfileStoreOptions>(),
+            new KubernetesUserProfileResourceClient(CreateKubernetesClient, KubernetesUserSiteUsageStore.Plural)));
         services.TryAddSingleton<IKubernetesResourceClient>(_ => new KubernetesResourceClient(CreateKubernetesClient));
         services.TryAddSingleton<KubernetesUserProfileWatcherOptions>();
         services.TryAddSingleton<KubernetesUserProfileWatcher>();

@@ -103,21 +103,25 @@ unconfigured; the provider does not use in-memory or other ephemeral storage.
 
 With `rbac.create=true`, the chart creates a separate Role and RoleBinding in
 the profile namespace, granting only `get`, `create`, `update`, `list`, and
-`watch` on `digitalfortressuserprofiles`. It does not add profile access to the
-cluster-wide catalog role. If `rbac.create=false`, provide equivalent
+`watch` on `digitalfortressuserprofiles`, and only `get`, `create`, and
+`update` on `digitalfortressuserusages` for Most Used counts. It does not add
+profile access to the cluster-wide catalog role. If `rbac.create=false`, provide equivalent
 namespaced permissions yourself before upgrading. The profile namespace is
 independent of `rbac.namespaces`, which controls managed-catalog dependencies.
 List/watch access permits reading all profiles in that namespace.
 
 Profiles contain private site URLs and preferences. Before storing production
 profiles, configure and verify Kubernetes API-server encryption at rest for
-the `digitalfortressuserprofiles` resource on Kubernetes 1.26 or later.
+the `digitalfortressuserprofiles` and `digitalfortressuserusages` resources on
+Kubernetes 1.26 or later.
 Encrypting only Secrets does not protect this custom resource. The application
 does not encrypt profile CRs itself. Existing objects must be rewritten after
 encryption is enabled and their ciphertext verified in the underlying datastore.
 Authorized Kubernetes API readers still receive plaintext, so restrict RBAC.
-Back up the custom resources and CRD schema through the cluster's normal backup
-process. See the [deployment guide](../docs/deployment.md) for details.
+Back up the custom resources and CRD schemas through the cluster's normal backup
+process. With `crds.install=false`, install the `DigitalFortressUserUsage` CRD
+from `files/` alongside the profile CRD; deleting it deletes every stored Most
+Used count. See the [deployment guide](../docs/deployment.md) for details.
 
 ### Pod selectors
 

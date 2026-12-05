@@ -176,8 +176,10 @@ retained until import is confirmed or safely skipped. The migration is
 attempted at most once per local store; a completed import or safe skip is
 not repeated after an account or instance switch. The legacy key is not
 account-scoped, so the first import
-can reflect a different person who used that browser or app. Most Used click
-history is separate and remains consent-based work in #126. A persisted
+can reflect a different person who used that browser or app. Most Used counts
+are separate: they are stored per account and start fresh; counts left in a
+browser by the earlier local tracker are not imported, because they may include
+another person's launches. A persisted
 client-generated migration ID makes retries safe after uncertain responses;
 reset preserves existing outcomes and prevents later imports.
 

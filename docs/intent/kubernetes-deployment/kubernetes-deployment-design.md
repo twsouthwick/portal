@@ -111,6 +111,29 @@ If profile storage is unconfigured or unavailable, the profile provider
 reports unavailable and the API returns `503`; it does not switch to memory
 or other ephemeral storage and claim a write succeeded.
 
+## User Usage Resource (approved under owner delegation; issue #126)
+
+Most Used counts are stored in a separate namespaced
+`DigitalFortressUserUsage` custom resource (plural
+`digitalfortressuserusages`) in the `digitalfortress.swick.app/v1alpha1` API
+group and the configured profile namespace. Its name is `usage-` followed by
+the same opaque instance-and-identity hash as the profile resource, and its
+spec stores that instance ID and identity hash with the bounded counts
+and operation IDs. The chart installs its CRD alongside the
+profile CRD under the same `crds.install` lifecycle.
+
+The usage store uses only `get`, `create`, and `update`; the namespaced profile
+Role grants those verbs on `digitalfortressuserusages` and no `list`, `watch`,
+or `delete`. No watcher observes usage resources, so launch batches never
+produce profile invalidations. `rbac.create=false` and `crds.install=false`
+require operators to supply the equivalent CRD and permissions. Usage storage
+is configured exactly when profile storage is configured.
+
+Usage counts reveal which sites an account uses. Operators who require
+encryption at rest for profiles must also include `digitalfortressuserusages`
+in the API server encryption configuration. Deleting the usage CRD deletes all
+stored counts.
+
 ## Pod Selectors (Owner-approved 2026-11-30)
 
 Optional `spec.podSelector` contains required `matchLabels`, a nonempty map of

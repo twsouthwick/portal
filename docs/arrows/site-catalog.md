@@ -32,6 +32,7 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Web.Tests/KubernetesUserProfileProviderTests.cs`
 - `DigitalFortress.Web.Tests/UserProfileEndpointTests.cs`
 - `DigitalFortress.Web.Tests/UserProfileChangeTests.cs`
+- `DigitalFortress.Web.Tests/SiteUsageTests.cs`
 
 ### Code
 - `DigitalFortress.Web/Services/`
@@ -39,6 +40,8 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Web/Services/UserProfileChangeNotifications.cs`
 - `DigitalFortress.Web/Services/UserProfileService.cs`
 - `DigitalFortress.Web/Services/UserProfileValidation.cs`
+- `DigitalFortress.Web/Services/UserSiteUsageStore.cs`
+- `DigitalFortress.Web/Services/UserSiteUsageService.cs`
 - `DigitalFortress.Web/Program.cs`
 - `DigitalFortress.Web/sites/`
 - `chart/files/digitalfortresssites.digitalfortress.swick.app.yaml`
@@ -67,6 +70,7 @@ Running, Ready=True, and a missing deletion timestamp.
 | Live snapshots and change tokens | SITE-030, SITE-031, SITE-032, SITE-033, SITE-034, SITE-035, SITE-036 |
 | Retained offline sites and additive availability | SITE-037 |
 | User profile contract and provider | SITE-038–SITE-048 |
+| Account Most Used counts | SITE-049–SITE-053 |
 
 ## Key Findings
 

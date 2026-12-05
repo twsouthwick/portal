@@ -1,6 +1,8 @@
-{{/* @spec K8S-012 K8S-027 The CRDs stay plain YAML so they can also be applied without Helm. */}}
+{{/* @spec K8S-012 K8S-027 K8S-033 The CRDs stay plain YAML so they can also be applied without Helm. */}}
 {{- if .Values.crds.install }}
 {{ .Files.Get "files/digitalfortresssites.digitalfortress.swick.app.yaml" }}
 ---
 {{ .Files.Get "files/digitalfortressuserprofiles.digitalfortress.swick.app.yaml" }}
+---
+{{ .Files.Get "files/digitalfortressuserusages.digitalfortress.swick.app.yaml" }}
 {{- end }}

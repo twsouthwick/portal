@@ -2,13 +2,13 @@
     @* Show web link button if URL exists *@
     @if (!string.IsNullOrEmpty(Site.Url))
     {
-        <SiteLauncher Url="@Site.Url" IsDisabled="@IsDisabled" SiteId="@TrackedId" />
+        <SiteLauncher Url="@Site.Url" IsDisabled="@IsDisabled" Site="@Site" />
     }
 
     @* Show app launcher buttons for each app *@
     @foreach (var app in Site.Apps)
     {
-        <SiteLauncher Url="@app.Scheme" IsDisabled="@IsDisabled" AppName="@app.Name" SiteApp="@app" SiteId="@TrackedId" />
+        <SiteLauncher Url="@app.Scheme" IsDisabled="@IsDisabled" AppName="@app.Name" SiteApp="@app" Site="@Site" />
     }
 </div>
 
@@ -18,7 +18,4 @@
 
     [Parameter]
     public bool IsDisabled { get; set; }
-
-    // @spec UX-025
-    private string? TrackedId => Site.Source == SiteSource.Managed ? Site.Id : null;
 }

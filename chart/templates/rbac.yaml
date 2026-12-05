@@ -66,6 +66,10 @@ rules:
   - apiGroups: ["digitalfortress.swick.app"]
     resources: ["digitalfortressuserprofiles"]
     verbs: ["get", "create", "update", "list", "watch"]
+  {{- /* @spec K8S-034 Most Used counts are read and written per account, never watched. */}}
+  - apiGroups: ["digitalfortress.swick.app"]
+    resources: ["digitalfortressuserusages"]
+    verbs: ["get", "create", "update"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

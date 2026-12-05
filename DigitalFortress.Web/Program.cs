@@ -212,9 +212,6 @@ builder.Services.AddSingleton(DigitalFortressVersion.FromAssembly(typeof(Program
 // Add client browser session service (JavaScript interop abstraction)
 builder.Services.AddClientBrowserSession();
 
-// Add site click tracking service (uses localStorage)
-builder.Services.AddScoped<ISiteClickTracker, LocalStorageSiteClickTracker>();
-
 // @spec RUNTIME-006 RUNTIME-007
 var dataProtection = builder.Services.AddDataProtection()
     .SetApplicationName("Swick.DigitalFortress.Web");
@@ -244,6 +241,9 @@ builder.Services.AddScoped<BrowserOfflinePreference>();
 builder.Services.AddScoped<BrowserProfileSnapshots>();
 builder.Services.AddScoped<BrowserProfileObserver>();
 builder.Services.AddScoped<BrowserPersonalSites>();
+// @spec UX-036 UX-037 SITE-049
+builder.Services.AddScoped<UserSiteUsageService>();
+builder.Services.AddScoped<BrowserSiteUsage>();
 
 var app = builder.Build();
 
