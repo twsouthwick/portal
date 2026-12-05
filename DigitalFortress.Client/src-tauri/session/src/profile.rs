@@ -178,6 +178,8 @@ pub enum ProfileOutcome {
 #[serde(rename_all = "camelCase")]
 pub struct ProfileView {
     pub revision: u64,
+    /// Host session generation the view belongs to; pushed views from a replaced session are rejected.
+    pub session: Option<u64>,
     pub scope: Option<String>,
     pub status: ProfileStatus,
     pub hide_offline_apps: bool,

@@ -130,6 +130,13 @@ function renderPersonalSites() {
   $('personal-status').hidden = !messages.length;
 }
 
+/** A failed or conflicting save explanation stays with its draft so later profile views cannot clear it.
+ * @spec CLIENT-121 */
+function keepOutcomeOnDraft(draft, result, accepted) {
+  draft.error = result.error ?? null;
+  if (accepted && draft.error && preferenceView?.error === draft.error) preferenceView = { ...preferenceView, error: null };
+}
+
 /** @spec CLIENT-113 CLIENT-114 CLIENT-108 */
 async function savePersonalSite() {
   const draft = personalDraft;
@@ -150,7 +157,7 @@ async function savePersonalSite() {
       if (result.outcome === 'saved') clearPersonalDraft();
       else {
         if (result.outcome === 'conflict' && draft.id) draft.basis = preferenceView?.sites?.[draft.id] ?? null;
-        if (!accepted) draft.error = result.error ?? null;
+        keepOutcomeOnDraft(draft, result, accepted);
       }
     }
   } catch (error) {
@@ -410,7 +417,7 @@ async function savePreference() {
     // A newer pushed view may supersede the response; its outcome still applies to this draft.
     if (epoch === preferenceEpoch && preferenceDraft === draft && result?.scope === draft.scope) {
       if (result.outcome === 'saved') preferenceDraft = null;
-      else if (!accepted) draft.error = result.error ?? null;
+      else keepOutcomeOnDraft(draft, result, accepted);
     }
   } catch (error) {
     if (epoch === preferenceEpoch) {
@@ -1182,6 +1189,8 @@ function applyLiveConnection(state) {
  * @spec CLIENT-119 */
 function applyLiveProfile(next) {
   if (view === null || view.status === 'signedOut' || !next) return;
+  // An event queued before sign-in replaced the account must not survive the epoch reset.
+  if (next.session == null || next.session !== preferenceView?.session) return;
   if (!setPreference(next, preferenceEpoch)) return;
   if (digitalFortressView.hidden) return;
   render();

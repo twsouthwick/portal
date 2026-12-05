@@ -73,6 +73,8 @@ struct Active {
     profile_cache_error: Option<String>,
     /// Set after confirmed server unavailability so the on-disk cache is never reused.
     invalidated: bool,
+    /// `State::generation` when this session became active.
+    generation: u64,
 }
 
 impl Active {
@@ -299,6 +301,7 @@ impl SessionManager {
                 profile_persisted,
                 profile_cache_error,
                 invalidated: false,
+                generation: state.generation,
             });
         }
     }
@@ -386,6 +389,7 @@ impl SessionManager {
     fn empty_profile_view(&self, status: ProfileStatus, error: Option<String>, outcome: Option<ProfileOutcome>) -> ProfileView {
         ProfileView {
             revision: self.next_view_revision(),
+            session: None,
             scope: None,
             status,
             hide_offline_apps: false,
@@ -405,6 +409,7 @@ impl SessionManager {
         let value = cached.and_then(|cached| cached.profile.hide_offline_apps());
         ProfileView {
             revision: self.next_view_revision(),
+            session: Some(active.generation),
             scope: cached.map(|cached| profile_scope(&cached.account, &cached.instance_id)),
             status,
             hide_offline_apps: value.unwrap_or(false),
@@ -1003,6 +1008,7 @@ impl SessionManager {
                 cleanup_warning = Some(format!("Could not remove the previous account's profile cache: {error}"));
             }
         }
+        let generation = state.generation.wrapping_add(1);
         state.active = Some(Active {
             stored,
             access_token: Some(tokens.access_token),
@@ -1015,8 +1021,9 @@ impl SessionManager {
             profile_persisted: persisted && profile_persisted,
             profile_cache_error,
             invalidated,
+            generation,
         });
-        state.generation = state.generation.wrapping_add(1);
+        state.generation = generation;
         let active = state.active.as_ref().expect("active session");
         let mut view = self.view(active, SessionStatus::Refreshing, self.read(active));
         if cleanup_warning.is_some() {
@@ -1916,6 +1923,26 @@ mod tests {
         assert_eq!(view.status, SessionStatus::UpToDate);
         assert_eq!(view.warning.as_deref(), Some(NOT_PERSISTED_WARNING));
         assert_eq!(store.load().unwrap().unwrap().refresh_token, None);
+    }
+
+    // @spec CLIENT-121
+    #[tokio::test]
+    async fn profile_views_identify_the_session_they_belong_to() {
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = fortress.server.origin();
+
+        assert_eq!(manager.profile_startup(&origin).await.session, None);
+        sign_in(&manager, &origin).await;
+        let first = manager.refresh_profile(&origin).await.session;
+        assert_eq!(first, manager.live_generation(&origin).await);
+        sign_in(&manager, &origin).await;
+        let second = manager.refresh_profile(&origin).await.session;
+
+        assert!(first.is_some() && second.is_some() && first != second);
+        assert_eq!(second, manager.live_generation(&origin).await);
     }
 
     // @spec CLIENT-084

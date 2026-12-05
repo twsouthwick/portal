@@ -7,7 +7,7 @@ import { allSites, appsFor, categoriesForSave, badges, categoryTone, composeSite
 const settle = () => new Promise(resolve => setTimeout(resolve));
 const site = (id, categories = [], extra = {}) => ({ id, name: id, categories, apps: [], ...extra });
 const profileView = (value = false, extra = {}) => ({
-  scope: 'account-instance-scope', status: 'upToDate', hideOfflineApps: value,
+  session: 1, scope: 'account-instance-scope', status: 'upToDate', hideOfflineApps: value,
   isSet: true, canWrite: true, error: null, outcome: null, ...extra,
 });
 
@@ -350,6 +350,12 @@ it('applies pushed profile views in place while keeping same-scope drafts and ig
   await page.emit('profile-view', profileView(false, { revision: 999, sites: {} }));
   assert.equal(elements['hide-offline-apps'].checked, true);
   assert.match(elements['site-groups'].textContent, /From another device/);
+
+  // A view queued by a replaced session is rejected even with a newer revision.
+  await page.emit('profile-view', profileView(false, { revision: 2000, session: 2, sites: {} }));
+  await page.emit('profile-view', profileView(false, { revision: 2001, session: undefined, sites: {} }));
+  assert.equal(elements['hide-offline-apps'].checked, true);
+  assert.match(elements['site-groups'].textContent, /From another device/);
 });
 
 // @spec CLIENT-119
@@ -487,6 +493,31 @@ it('shows a failed save outcome even when a pushed view supersedes the response'
   await settle();
   assert.equal(elements['personal-editor'].hidden, false);
   assert.match(elements['personal-status'].textContent, /server rejected the profile fields/);
+});
+
+// @spec CLIENT-119
+it('keeps an accepted failed save outcome with its draft after later pushed views', async () => {
+  const count = (text, pattern) => text.split(pattern).length - 1;
+  const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
+    profile_startup: () => profileView(false, { sites: {} }), refresh_profile: () => profileView(false, { sites: {} }),
+    save_hide_offline_apps: () => profileView(false, { outcome: 'conflict', error: 'Preference conflict.', sites: {} }),
+    save_personal_site: () => profileView(false, { outcome: 'failed', error: 'Fields rejected.', sites: {} }),
+  } });
+  const { elements } = page;
+  await elements['hide-offline-apps'].change(true);
+  await elements['personal-add'].click();
+  elements['personal-name'].value = 'Mine';
+  elements['personal-url'].value = 'https://mine.test';
+  await elements['personal-save'].click();
+  await settle();
+  assert.equal(count(elements['offline-filter-status'].textContent, 'Preference conflict.'), 1);
+  assert.equal(count(elements['personal-status'].textContent, 'Fields rejected.'), 1);
+
+  await page.emit('profile-view', profileView(false, { revision: 1000, sites: {} }));
+  assert.match(elements['offline-filter-status'].textContent, /Unsaved/);
+  assert.equal(count(elements['offline-filter-status'].textContent, 'Preference conflict.'), 1);
+  assert.equal(elements['personal-editor'].hidden, false);
+  assert.equal(count(elements['personal-status'].textContent, 'Fields rejected.'), 1);
 });
 
 // @spec CLIENT-108 CLIENT-114

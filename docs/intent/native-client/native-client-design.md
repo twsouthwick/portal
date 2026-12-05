@@ -181,8 +181,11 @@ independently. Sign-out, origin change, account replacement, and shutdown
 stop both subscriptions, and the generation guard rejects late events and
 reads.
 
-The frontend applies a pushed profile view only for the current account epoch
-and when its revision is newer. It updates the preference and the composed
+Every profile view carries the host session generation it was built from. The
+frontend applies a pushed profile view only for the current account epoch,
+when its revision is newer, and when its session generation matches the view
+already loaded by a command in that epoch, so an event queued before sign-in
+replaced the account is discarded. It updates the preference and the composed
 personal sites in place, keeps same-scope unsaved preference and personal-site
 input, and lets the existing navigation reconciliation return to the nearest
 still-visible parent when a removed site was selected. An edited site deleted
@@ -194,7 +197,8 @@ cached site differs, and the draft then adopts the current version so a
 second explicit save can proceed. A save or legacy-migration response that a
 newer pushed view supersedes still applies its outcome: a confirmed save
 clears its draft, a confirmed migration completes its journal, and a failure
-or conflict is shown with the draft it belongs to. Embedded and external personal-site
+or conflict stays with the draft it belongs to until that draft is saved or
+discarded, so later pushed views cannot clear the explanation. Embedded and external personal-site
 launches continue to resolve only against the Rust host's current profile.
 While the profile connection is reconnecting, Settings states that personal
 customizations may not update automatically.
