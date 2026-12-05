@@ -29,9 +29,14 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Web.Tests/DigitalFortressProviderRegistrationTests.cs`
 - `DigitalFortress.Kubernetes.Tests/KubernetesProviderRegistrationTests.cs`
 - `DigitalFortress.Web.Tests/SiteContentTests.cs`
+- `DigitalFortress.Web.Tests/KubernetesUserProfileProviderTests.cs`
+- `DigitalFortress.Web.Tests/UserProfileEndpointTests.cs`
 
 ### Code
 - `DigitalFortress.Web/Services/`
+- `DigitalFortress.Web/Services/UserProfileProvider.cs`
+- `DigitalFortress.Web/Services/UserProfileService.cs`
+- `DigitalFortress.Web/Services/UserProfileValidation.cs`
 - `DigitalFortress.Web/Program.cs`
 - `DigitalFortress.Web/sites/`
 - `chart/files/digitalfortresssites.digitalfortress.swick.app.yaml`

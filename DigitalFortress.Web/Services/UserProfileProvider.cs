@@ -5,7 +5,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using k8s;
 using k8s.Autorest;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -79,11 +78,10 @@ public sealed class KubernetesUserProfileProvider(
     internal const string Group = "digitalfortress.swick.app";
     internal const string Version = "v1alpha1";
     internal const string Plural = "digitalfortressuserprofiles";
-    internal const int MaxProfileBytes = 256 * 1024;
-    internal const int MaxMigrationStateBytes = 64 * 1024;
+    internal const int MaxProfileBytes = UserProfileValidation.MaxProfileBytes;
+    internal const int MaxMigrationStateBytes = UserProfileValidation.MaxMigrationStateBytes;
     internal const int MaxResourceBytes = 1024 * 1024;
-    internal const int SupportedSchemaVersion = 1;
-    private const int MaxSites = 100;
+    internal const int SupportedSchemaVersion = UserProfileValidation.SupportedSchemaVersion;
 
     public async Task<UserProfileRecord?> GetAsync(
         UserProfileIdentity identity, CancellationToken cancellationToken = default)
@@ -262,108 +260,7 @@ public sealed class KubernetesUserProfileProvider(
         return new UserProfileRecord(instanceId, generation, profile.Clone(), migrationState);
     }
 
-    private static void ValidateProfile(JsonElement profile)
-    {
-        if (profile.ValueKind != JsonValueKind.Object ||
-            !profile.TryGetProperty("schemaVersion", out var schemaVersion) ||
-            schemaVersion.ValueKind != JsonValueKind.Number ||
-            !schemaVersion.TryGetInt32(out var version) ||
-            version != SupportedSchemaVersion ||
-            !profile.TryGetProperty("settings", out var settings) ||
-            settings.ValueKind != JsonValueKind.Object ||
-            !profile.TryGetProperty("sites", out var sites) ||
-            sites.ValueKind != JsonValueKind.Object)
-        {
-            throw new UserProfileDataException("A profile must use the supported schema version and contain settings and sites objects.");
-        }
-
-        if (JsonSerializer.SerializeToUtf8Bytes(profile, WebJsonContext.Default.JsonElement).Length > MaxProfileBytes)
-        {
-            throw new UserProfileDataException($"A profile cannot exceed {MaxProfileBytes} UTF-8 bytes.");
-        }
-
-        var siteProperties = sites.EnumerateObject().Take(MaxSites + 1).ToArray();
-        if (siteProperties.Length > MaxSites)
-        {
-            throw new UserProfileDataException($"A profile cannot contain more than {MaxSites} personal sites.");
-        }
-
-        foreach (var site in siteProperties)
-        {
-            ValidateSite(site.Name, site.Value);
-        }
-
-        foreach (var setting in settings.EnumerateObject())
-        {
-            if (setting.Name != "hideOfflineApps" || setting.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-            {
-                throw new UserProfileDataException($"Profile setting '{setting.Name}' is not supported.");
-            }
-        }
-    }
-
-    private static void ValidateSite(string id, JsonElement site)
-    {
-        if (!Guid.TryParseExact(id, "D", out _) ||
-            id[14] is < '1' or > '8' ||
-            id[19] is not ('8' or '9' or 'a' or 'A' or 'b' or 'B') ||
-            site.ValueKind != JsonValueKind.Object ||
-            !site.TryGetProperty("name", out var name) ||
-            name.ValueKind != JsonValueKind.String ||
-            string.IsNullOrWhiteSpace(name.GetString()) ||
-            CountRunes(name.GetString()!) > 120 ||
-            !site.TryGetProperty("url", out var url) ||
-            url.ValueKind != JsonValueKind.String ||
-            Encoding.UTF8.GetByteCount(url.GetString()!) > 2048 ||
-            !Uri.TryCreate(url.GetString(), UriKind.Absolute, out var uri) ||
-            uri.Scheme is not ("http" or "https") ||
-            !string.IsNullOrEmpty(uri.UserInfo))
-        {
-            throw new UserProfileDataException($"Personal site '{id}' has an invalid ID, name, or URL.");
-        }
-
-        if (site.TryGetProperty("description", out var description) &&
-            (description.ValueKind != JsonValueKind.String ||
-             Encoding.UTF8.GetByteCount(description.GetString()!) > 2000))
-        {
-            throw new UserProfileDataException($"Personal site '{id}' has an invalid description.");
-        }
-
-        if (site.TryGetProperty("icon", out var icon) &&
-            (icon.ValueKind != JsonValueKind.String ||
-             Encoding.UTF8.GetByteCount(icon.GetString()!) > 64 ||
-             !Regex.IsMatch(icon.GetString()!, @"\Abi bi-[a-z0-9-]+\z", RegexOptions.CultureInvariant)))
-        {
-            throw new UserProfileDataException($"Personal site '{id}' has an invalid icon.");
-        }
-
-        if (site.TryGetProperty("categories", out var categories))
-        {
-            if (categories.ValueKind != JsonValueKind.Array || categories.GetArrayLength() > 20)
-            {
-                throw new UserProfileDataException($"Personal site '{id}' has invalid categories.");
-            }
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var category in categories.EnumerateArray())
-            {
-                if (category.ValueKind != JsonValueKind.String ||
-                    string.IsNullOrWhiteSpace(category.GetString()) ||
-                    Encoding.UTF8.GetByteCount(category.GetString()!) > 64 ||
-                    !names.Add(category.GetString()!))
-                {
-                    throw new UserProfileDataException($"Personal site '{id}' has invalid or duplicate categories.");
-                }
-            }
-        }
-
-        foreach (var property in site.EnumerateObject())
-        {
-            if (property.Name is not ("name" or "url" or "description" or "icon" or "categories"))
-            {
-                throw new UserProfileDataException($"Personal site '{id}' contains unsupported field '{property.Name}'.");
-            }
-        }
-    }
+    private static void ValidateProfile(JsonElement profile) => UserProfileValidation.ValidateProfile(profile);
 
     private static string ReadResourceVersion(JsonElement resource)
     {
@@ -376,14 +273,6 @@ public sealed class KubernetesUserProfileProvider(
     }
 
     private static string NewGeneration() => Guid.NewGuid().ToString("N");
-
-    private static int CountRunes(string value)
-    {
-        var count = 0;
-        foreach (var _ in value.EnumerateRunes())
-            count++;
-        return count;
-    }
 
     private static void ValidateMigrationState(JsonElement? migrationState)
     {

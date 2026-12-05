@@ -20,6 +20,11 @@ namespace DigitalFortress.Web.Services;
 [JsonSerializable(typeof(JsonObject))]
 [JsonSerializable(typeof(bool))]
 [JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(UserProfileDocument))]
+[JsonSerializable(typeof(UserProfileSiteInput))]
+[JsonSerializable(typeof(UserProfileCreatedSite))]
+[JsonSerializable(typeof(UserProfileMigrationInput))]
+[JsonSerializable(typeof(UserProfileMigrationResponse))]
 internal sealed partial class WebJsonContext : JsonSerializerContext
 {
 }
