@@ -212,13 +212,15 @@ and `personal:<uuid>` identities. The encrypted manifest remains exactly the
 server-returned managed catalog. Personal sites carry a Personal badge and no
 availability selector, roles, app links or usage instructions.
 
-A Personal sites section above the catalog keeps Add site reachable even with
-no managed manifest or personal entries. A labeled inline editor supports name,
-absolute HTTP(S) URL, optional description, Bootstrap icon and comma-separated
-categories. Edit and Delete appear only on personal entries; deletion requires
-explicit confirmation. Errors retain the same-scope draft, including across
-manual refresh, while account/instance changes and sign-out discard it. Offline
-saved entries remain launchable, but mutation controls are read-only.
+Personal sites appear only in the existing catalog category and site views;
+the catalog has no separate Personal sites section or editing controls. The
+Settings page contains a Personal sites manager, including Add site, a list of
+personal sites with Edit and Delete actions, a labeled editor for name,
+absolute HTTP(S) URL, optional description, Bootstrap icon and
+comma-separated categories, and explicit deletion confirmation. Errors retain
+the same-scope draft, including across manual refresh, while account/instance
+changes and sign-out discard it. Offline saved entries remain launchable, but
+mutation controls are read-only.
 
 Rust validates editable fields before submitting POST creation or a site-scoped
 merge PATCH for editing/deletion. It chooses the active bearer token and current
