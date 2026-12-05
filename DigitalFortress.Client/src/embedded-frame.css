@@ -1,33 +1,42 @@
 @import "./theme.css";
 
-/* @spec CLIENT-063 */
+/* @spec CLIENT-063 CLIENT-097 */
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; color: var(--text); background: var(--bg); }
+body { display: flex; flex-direction: column; }
 #frame-header {
-  padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+  position: relative;
+  padding: max(4px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left));
   border-bottom: 1px solid var(--border);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 0 12px;
+  align-items: center;
+  gap: 0 8px;
 }
-#frame-location { min-width: 0; overflow: hidden; }
-#frame-back { flex: 0 0 auto; }
+#frame-location {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr);
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
 #site-name {
-  display: block;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
   font-weight: 600;
 }
+.divider { color: var(--muted); }
+#frame-location nav { min-width: 0; overflow: hidden; }
 #breadcrumbs {
   display: flex;
-  gap: 0;
   list-style: none;
-  margin: 4px 0 0;
+  margin: 0;
   padding: 0;
   overflow: hidden;
-  white-space: nowrap;
+  color: var(--muted);
 }
 #breadcrumbs li {
   min-width: 0;
@@ -35,20 +44,67 @@ html, body { margin: 0; height: 100%; overflow: hidden; color: var(--text); back
   text-overflow: ellipsis;
 }
 #breadcrumbs span {
-  padding: 0 8px;
+  padding: 0 6px;
   color: var(--border-strong);
 }
-button {
+#frame-back {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
   min-height: 44px;
-  padding: 6px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 4px;
-  background: var(--surface-2);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
   color: inherit;
-  font: inherit;
   cursor: pointer;
 }
-button:hover { background: var(--surface); }
-button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-button:disabled { cursor: wait; opacity: .6; }
-#frame-error { grid-column: 1 / -1; margin: 8px 0 0; color: var(--error); }
+#frame-back:hover { background: var(--surface); border-color: var(--border); }
+#frame-back:focus-visible { outline: 3px solid var(--focus); outline-offset: 0; }
+#frame-back:disabled { cursor: wait; opacity: .6; }
+#frame-error { grid-column: 1 / -1; margin: 4px 0; color: var(--error); }
+
+/* @spec CLIENT-096 */
+#frame-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  overflow: hidden;
+}
+#frame-progress::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 40%;
+  background: var(--accent-text);
+  animation: frame-progress 1.2s ease-in-out infinite;
+}
+@keyframes frame-progress {
+  from { left: -40%; }
+  to { left: 100%; }
+}
+
+/* @spec CLIENT-095 */
+#frame-loading {
+  flex: 1 1 auto;
+  display: grid;
+  place-items: center;
+}
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid var(--border);
+  border-top-color: var(--accent-text);
+  border-radius: 50%;
+  animation: frame-spin .8s linear infinite;
+}
+@keyframes frame-spin { to { transform: rotate(360deg); } }
+[hidden] { display: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation-duration: 2.4s; }
+  #frame-progress::before { animation-duration: 3s; }
+}

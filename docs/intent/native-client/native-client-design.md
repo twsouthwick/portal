@@ -761,6 +761,22 @@ the remote document, so site navigation cannot remove it or impersonate its
 controls. Its controls remain visible without overlapping site content and
 respect mobile safe areas and the client's system light/dark theme.
 
+**[owner-approved 2026-12-04; issue #147]** The frame header is a single
+compact row: an icon-only ← Back button (accessible name “Back”, 44px touch
+target), the manifest site name, a subtle “·” divider, and the current page as
+breadcrumbs joined with “›”. If width is constrained, the site name truncates
+before the current breadcrumb path is hidden. At the site root, the page shows
+“/”. Errors appear below that row.
+
+**[owner-approved 2026-12-04; issue #147]** Loading is indicated in trusted
+app chrome. When an embedded site opens, a centered indeterminate spinner
+fills the content area below the header and the remote view stays hidden
+until its first main-frame load ends, whether it succeeds or fails. During
+later main-frame loads, a thin indeterminate linear progress bar runs along
+the bottom edge of the header without covering site content. Indicators hide
+when the load ends; there is no timeout. Both are announced accessibly as
+busy/progress and follow the client theme.
+
 Back traverses the embedded site's actual webview history. When no previous
 page remains, Back closes the remote view and restores the Digital Fortress
 view that launched it. Android's back button and gesture use the same

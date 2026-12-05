@@ -1053,6 +1053,7 @@ dependencies = [
  "android-native-keyring-store",
  "digital-fortress-onboarding",
  "digital-fortress-session",
+ "gtk",
  "keyring-core",
  "serde",
  "serde_json",

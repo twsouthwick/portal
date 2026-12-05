@@ -47,8 +47,8 @@ class EmbeddedSiteActivityTest {
                 embedded.onBackPressedDispatcher.onBackPressed()
             } else {
                 val matches = ArrayList<android.view.View>()
-                embedded.window.decorView.findViewsWithText(matches, "Back", android.view.View.FIND_VIEWS_WITH_TEXT)
-                matches.filterIsInstance<android.widget.Button>().single { it.text == "Back" }.performClick()
+                embedded.window.decorView.findViewsWithText(matches, "Back", android.view.View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                matches.filterIsInstance<android.widget.ImageButton>().single { it.contentDescription == "Back" }.performClick()
             }
             assertTrue(embedded.isFinishing)
             assertFalse(portal.isFinishing)
@@ -104,7 +104,7 @@ class EmbeddedSiteActivityTest {
         }
     }
 
-    // @spec CLIENT-087
+    // @spec CLIENT-087 CLIENT-097
     @Test
     fun visitedHistoryUpdatesBreadcrumbsForSameDocumentNavigationAndBack() {
         val embedded = open(portal())
@@ -119,7 +119,7 @@ class EmbeddedSiteActivityTest {
             "https://media.example.com/first/second?token=secret#fragment" to "first › second",
             "https://media.example.com/first" to "first",
             "https://identity.example.com/authorize?code=secret" to "Sign in",
-            "https://other.example.com/private" to "",
+            "https://other.example.com/private" to "/",
         )) {
             client.doUpdateVisitedHistory(view, url, false)
             assertEquals(expected, breadcrumb.text.toString())
