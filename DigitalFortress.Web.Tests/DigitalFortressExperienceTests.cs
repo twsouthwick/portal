@@ -993,6 +993,43 @@ public sealed class DigitalFortressExperienceTests
         Assert.Equal(reads, store.Reads);
     }
 
+    // @spec UX-028 UX-032
+    [Fact]
+    public async Task BrowserAccountSwitchDoesNotInvalidateReplacementToolbarPreferenceLoad()
+    {
+        await using var provider = HomeServices(new LiveProvider());
+        var preference = provider.GetRequiredService<BrowserOfflinePreference>();
+        var storage = (BrowserOfflinePreferenceTests.MigrationStorage)provider.GetRequiredService<IPreferenceMigrationStorage>();
+        var authentication = (PreferenceAuthenticationStateProvider)provider.GetRequiredService<AuthenticationStateProvider>();
+        await using var renderer = new SiteProviderRenderer(provider);
+        await renderer.Dispatcher.InvokeAsync(renderer.ShowHome);
+        await renderer.WaitFor(() => preference.IsLoaded && !preference.IsBusy);
+        var oldToolbar = await renderer.Dispatcher.InvokeAsync(renderer.Toolbar);
+        Assert.NotNull(oldToolbar);
+
+        var captured = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        storage.BeforeClaim = () =>
+        {
+            captured.TrySetResult();
+            return release.Task;
+        };
+        try
+        {
+            await renderer.Dispatcher.InvokeAsync(() => authentication.SwitchTo("bob"));
+            await captured.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.NotSame(oldToolbar, await renderer.Dispatcher.InvokeAsync(renderer.Toolbar));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        var bob = UserProfileEndpointTests.Principal("bob");
+        await renderer.WaitFor(() => preference.IsFor(bob) && preference.IsLoaded && !preference.IsBusy);
+        Assert.True(await renderer.Dispatcher.InvokeAsync(renderer.PreferenceControlsEnabled));
+    }
+
     // @spec UX-031 UX-034
     [Fact]
     public async Task BrowserDoesNotReplaceALocalWriteWithAnOlderInFlightRead()
@@ -1552,6 +1589,25 @@ public sealed class DigitalFortressExperienceTests
             .Where(frame => frame.FrameType == RenderTreeFrameType.Component && frame.Component is SiteCard)
             .Select(frame => ((SiteCard)frame.Component).Site.Name)
             .ToArray();
+
+        public SiteSearchBar? Toolbar() => Frames(rootId!.Value)
+            .Where(frame => frame.FrameType == RenderTreeFrameType.Component)
+            .Select(frame => frame.Component)
+            .OfType<SiteSearchBar>()
+            .SingleOrDefault();
+
+        public bool PreferenceControlsEnabled()
+        {
+            var frames = Frames(rootId!.Value).ToArray();
+            var toggle = frames.Where(frame => frame.FrameType == RenderTreeFrameType.Component)
+                .Select(frame => frame.Component).OfType<FluentSwitch>().Single();
+            var refresh = frames.Single(frame =>
+                frame.FrameType == RenderTreeFrameType.Component && frame.Component is FluentButton button
+                && button.ChildContent is not null
+                && Frames(frame.ComponentId).Any(child => child.FrameType == RenderTreeFrameType.Text
+                    && child.TextContent == "Refresh preference"));
+            return toggle.Disabled != true && !((FluentButton)refresh.Component).Disabled;
+        }
 
         public Task Click(string text)
         {

@@ -57,6 +57,7 @@
 
 @code {
     public const string CatalogSitesName = "CatalogSites";
+    private readonly object lifecycle = new();
     private string searchQuery = string.Empty;
     private int identityRevision;
     private bool disposed;
@@ -74,9 +75,9 @@
     {
         if (firstRender)
         {
-            var current = ++identityRevision;
+            var current = Interlocked.Increment(ref identityRevision);
             var state = await Authentication.GetAuthenticationStateAsync();
-            if (disposed || current != identityRevision || Preference.IsFor(state.User)) return;
+            if (disposed || current != Volatile.Read(ref identityRevision) || Preference.IsFor(state.User)) return;
             await Preference.RefreshAsync(state.User);
         }
     }
@@ -92,28 +93,34 @@
 
     private async Task RefreshPreference()
     {
-        var current = ++identityRevision;
+        var current = Interlocked.Increment(ref identityRevision);
         Preference.Clear();
         StateHasChanged();
         var state = await Authentication.GetAuthenticationStateAsync();
-        if (disposed || current != identityRevision) return;
+        if (disposed || current != Volatile.Read(ref identityRevision)) return;
         var refresh = Preference.RefreshAsync(state.User);
         StateHasChanged();
         await refresh;
         if (!disposed) StateHasChanged();
     }
 
+    // @spec UX-028 UX-032
     private void OnAuthenticationChanged(Task<AuthenticationState> state)
     {
-        var current = Interlocked.Increment(ref identityRevision);
-        Preference.InvalidatePending();
+        int current;
+        lock (lifecycle)
+        {
+            if (disposed) return;
+            current = Interlocked.Increment(ref identityRevision);
+            Preference.InvalidatePending();
+        }
         _ = InvokeAsync(async () =>
         {
-            if (disposed || current != identityRevision) return;
+            if (disposed || current != Volatile.Read(ref identityRevision)) return;
             Preference.Clear();
             StateHasChanged();
             var authenticated = await state;
-            if (disposed || current != identityRevision) return;
+            if (disposed || current != Volatile.Read(ref identityRevision)) return;
             await Preference.RefreshAsync(authenticated.User);
             if (!disposed) StateHasChanged();
         });
@@ -121,8 +128,11 @@
 
     public void Dispose()
     {
-        disposed = true;
-        identityRevision++;
+        lock (lifecycle)
+        {
+            disposed = true;
+            Interlocked.Increment(ref identityRevision);
+        }
         Authentication.AuthenticationStateChanged -= OnAuthenticationChanged;
         Preference.Changed -= OnPreferenceChanged;
     }
