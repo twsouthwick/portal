@@ -250,6 +250,10 @@ function setPreference(next, epoch) {
     preferenceDraft = null;
     scopeWarning = 'The account or instance changed; the previous unsaved preference was not transferred.';
   }
+  // A session-less error view within the epoch keeps the established session so live pushes still apply.
+  if (next.session == null && next.status !== 'signedOut' && preferenceView?.session != null) {
+    next = { ...next, session: preferenceView.session };
+  }
   preferenceView = next;
   return true;
 }

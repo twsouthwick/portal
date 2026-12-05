@@ -359,6 +359,23 @@ it('applies pushed profile views in place while keeping same-scope drafts and ig
 });
 
 // @spec CLIENT-119
+it('keeps applying pushed profile views after a session-less failed save response', async () => {
+  const page = await catalogPage({ sites: [site('managed')] }, { browse: 'all', commands: {
+    profile_startup: () => profileView(false, { sites: {} }), refresh_profile: () => profileView(false, { sites: {} }),
+    save_hide_offline_apps: () => profileView(false, { session: undefined, scope: undefined, status: 'failed',
+      canWrite: false, outcome: 'failed', error: 'The account profile changed or is not connected.', sites: {} }),
+  } });
+  const { elements } = page;
+  await elements['hide-offline-apps'].change(true);
+  await settle();
+  await page.emit('profile-view', profileView(true, { revision: 1000, sites: {
+    '123e4567-e89b-42d3-a456-426614174000': { name: 'Recovered', url: 'https://recovered.test' },
+  } }));
+  assert.match(elements['site-groups'].textContent, /Recovered/);
+  assert.equal(elements['personal-add'].disabled, false);
+});
+
+// @spec CLIENT-119
 it('closes details for a personal site removed by a pushed profile view', async () => {
   const id = '123e4567-e89b-42d3-a456-426614174000';
   const sites = { [id]: { name: 'Mine', url: 'https://mine.test' } };
