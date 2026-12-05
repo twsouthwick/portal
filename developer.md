@@ -116,6 +116,24 @@ Configure `UserProfile:Namespace` and the profile CRD/RBAC as described in
 [`docs/deployment.md`](docs/deployment.md). Missing or unavailable storage
 returns `503`, not an empty success.
 
+The browser Hide offline apps switch calls this service in process, using the
+current profile ETag. Initial interactive loading and **Refresh preference**
+read the server; refresh discards unsaved drafts. Stale saves refetch but require
+an explicit retry. Legacy browser migration uses the separate failure-propagating
+`IPreferenceMigrationStorage`, not the fallback-returning local-storage helpers.
+Its `hideOfflineApps.accountMigration.v1` journal uses Web Locks for cross-tab
+claims and binds a pending UUID/value to an opaque instance/issuer/subject hash.
+Import or safe skip is recorded before removal; uncertain responses replay the
+same UUID. Switching scope abandons a pending import and retains the legacy key.
+Invalid data, unavailable storage/locking, and cleanup failures are visible.
+The unscoped old key cannot identify its previous owner. Browser click history
+and the browsing-layout preference are unchanged.
+
+Run migration storage tests with
+`node --test DigitalFortress.Web/ts/preference-migration.test.mjs` (Node.js 24),
+and account behavior with
+`dotnet test DigitalFortress.Web.Tests/DigitalFortress.Web.Tests.csproj --filter FullyQualifiedName~BrowserOfflinePreferenceTests`.
+
 | Method and path | Request | Success |
 | --- | --- | --- |
 | `GET /api/profile` | Bearer token | `200` complete profile and strong `ETag` |

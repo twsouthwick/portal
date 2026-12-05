@@ -129,11 +129,11 @@ the labeled `Hide offline apps` Fluent switch, using the existing theme's
 surface and border. Its thumb position reflects the switch state. It fits
 narrow screens without horizontal overflow. The switch is off when no preference
 exists, and remembers the user's choice
-through the existing browser-local storage abstraction. Filtering happens before
+in the authenticated account profile. Filtering happens before
 category counts, category membership, search, and Most Used; switching it off
 restores offline apps without a catalog reload. Empty filtered views leave the
-switch reachable. Storage errors follow the existing browser service's
-logged-error behavior. Availability reflects the current catalog load, not a
+switch reachable. Profile and migration errors are visible as described below.
+Availability reflects the current catalog load, not a
 background URL probe.
 
 `SiteProvider` obtains browser information after first render, filters private
@@ -159,6 +159,18 @@ retains usable personal sites and reports the catalog failure separately;
 managed sites remain unavailable. A profile-storage failure does not turn
 into an empty profile or a false success.
 
+### Browser account preference (approved under owner delegation; issue #94)
+
+The browser uses `UserProfileService` in process with the circuit's authenticated
+principal. Initial interactive loading and an explicit Refresh preference action
+read the server; automatic notifications in already-open sessions are separate
+work in #131. Saving uses the last read ETag and patches only this setting.
+A stale save refetches the validator but preserves the visibly unsaved draft;
+the user must retry explicitly rather than overwriting another session silently.
+Loading and unavailable states disable edits. Refresh discards an unsaved draft.
+Authentication changes clear the component's account state immediately, and
+results from operations started for an old identity are discarded.
+
 The server profile is authoritative for Hide offline apps when it contains an
 explicit value, including `false`. The existing browser-local
 `hideOfflineApps` value is considered only for the one-time migration. The
@@ -167,13 +179,26 @@ the user switches account or Digital Fortress instance. The UI explains that
 the legacy key is not account-scoped and can belong to a prior user. A local
 migration marker records pending, complete, or safely skipped state; the
 legacy value is retained until the server confirms import or a safe skip.
-The client uses a persisted idempotency ID with
-`POST /api/profile/migrations/hide-offline-apps`; an uncertain request can be
+The browser uses a failure-aware migration journal separate from the old
+fallback-returning storage helpers. Missing, boolean true, boolean false,
+malformed JSON/nonboolean values, and storage errors remain distinct. A Web
+Locks exclusive critical section claims the journal across tabs; browsers
+without this capability report migration unavailable instead of guessing.
+The journal contains an opaque hash of instance/issuer/subject, a UUID,
+the original boolean, and pending/complete/abandoned state. No legacy value
+means no import and no terminal marker. Invalid reads never create a marker.
+The client uses the persisted idempotency ID with the shared service operation
+behind `POST /api/profile/migrations/hide-offline-apps`; an uncertain request can be
 retried with the same ID only for its original account and instance. After a
-confirmed import or skip, the client removes the legacy key and records a
-terminal local migration marker. Switching account or instance while a request
-is pending abandons that local migration, so the value is never sent to the
-new account.
+confirmed import or skip, the client records a terminal local migration marker
+before removing the legacy key. Cleanup failures remain visible
+and can be retried without another import. Switching account or instance while
+a request is pending atomically abandons that local migration without erasing
+the value, so it is never sent to the new account. On migration conflict the
+browser refetches and retries once with the original operation ID; the server's
+explicit value or reset wins. Failed/uncertain writes retain the pending journal
+and legacy value for a later refresh. No local legacy value is applied as though
+it were saved to the account.
 
 Preference changes and personal-site create/edit/remove operations require a
 connected profile service and use the current profile ETag. While the profile

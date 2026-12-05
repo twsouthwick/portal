@@ -214,6 +214,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci --prefix DigitalFortress.Web
 
+      - name: Test browser preference migration
+        run: node --test DigitalFortress.Web/ts/preference-migration.test.mjs
+
       - name: Restore
         run: dotnet restore DigitalFortress.slnx
 

@@ -5,7 +5,7 @@ namespace DigitalFortress.Web.Browser;
 /// <summary>
 /// JavaScript interop implementation of client browser session
 /// </summary>
-internal sealed class JsClientBrowserSession : IClientBrowserSession, ILocalStorageProvider, IAsyncDisposable
+internal sealed class JsClientBrowserSession : IClientBrowserSession, ILocalStorageProvider, IPreferenceMigrationStorage, IAsyncDisposable
 {
     private readonly IJSRuntime _jsRuntime;
     private readonly ILogger<JsClientBrowserSession> _logger;
@@ -142,6 +142,35 @@ internal sealed class JsClientBrowserSession : IClientBrowserSession, ILocalStor
         {
             _logger.LogWarning(ex, "JavaScript error checking key in localStorage: {Key}", key);
             return false;
+        }
+    }
+
+    // @spec UX-024
+    public async Task<PreferenceMigration?> ClaimAsync(string scope)
+    {
+        try
+        {
+            var module = await _moduleTask.Value;
+            return await module.InvokeAsync<PreferenceMigration?>("claimPreferenceMigration", scope);
+        }
+        catch (JSException ex)
+        {
+            _logger.LogWarning(ex, "Browser preference migration claim failed");
+            throw;
+        }
+    }
+
+    public async Task CompleteAsync(string id)
+    {
+        try
+        {
+            var module = await _moduleTask.Value;
+            await module.InvokeVoidAsync("completePreferenceMigration", id);
+        }
+        catch (JSException ex)
+        {
+            _logger.LogWarning(ex, "Browser preference migration cleanup failed");
+            throw;
         }
     }
 

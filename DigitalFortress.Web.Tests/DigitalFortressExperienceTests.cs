@@ -130,7 +130,7 @@ public sealed class DigitalFortressExperienceTests
         Assert.True(RenderableUsageModal.Closed);
     }
 
-    // @spec UX-016
+    // @spec UX-016 UX-028
     [Fact]
     public async Task OfflineFilter_DefaultsOffPersistsAndRestoresEmptyCategories()
     {
@@ -143,6 +143,7 @@ public sealed class DigitalFortressExperienceTests
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         var storage = new PreferenceStorage();
         services.AddSingleton<ILocalStorageProvider>(storage);
+        AddAccountPreference(services);
         await using var provider = services.BuildServiceProvider();
         await using var renderer = new CategoryRenderer(provider);
         var sites = new[] { new SiteInfo { Id = "offline", IsAvailable = false, Categories = ["Tools"] } };
@@ -155,7 +156,9 @@ public sealed class DigitalFortressExperienceTests
             await renderer.HideOffline(true);
             Assert.DoesNotContain("Tools", renderer.Text());
             Assert.Contains("Hide offline apps", renderer.Text());
-            Assert.Equal(true, storage.Saved);
+            var account = await provider.GetRequiredService<UserProfileService>().GetAsync(BrowserOfflinePreferenceTests.Alice);
+            Assert.True(account.Profile.GetProperty("settings").GetProperty("hideOfflineApps").GetBoolean());
+            Assert.False(storage.Items.ContainsKey("hideOfflineApps"));
             await renderer.HideOffline(false);
             Assert.Contains("Tools", renderer.Text());
             await renderer.HideOffline(true);
@@ -369,7 +372,56 @@ public sealed class DigitalFortressExperienceTests
         services.AddSingleton<IJSRuntime>(jsRuntime ?? new NoJavaScriptRuntime());
         services.AddSingleton<NavigationManager, TestNavigationManager>();
         services.AddSingleton<ILocalStorageProvider>(storage);
+        AddAccountPreference(services);
         return services.BuildServiceProvider();
+    }
+
+    private static void AddAccountPreference(IServiceCollection services)
+    {
+        services.AddSingleton<IUserProfileProvider, BrowserOfflinePreferenceTests.MemoryProfiles>();
+        services.AddSingleton(new UserProfileStoreOptions { InstanceId = "instance-a" });
+        services.AddScoped<UserProfileService>();
+        services.AddTransient<BrowserOfflinePreference>();
+        services.AddSingleton<IPreferenceMigrationStorage, BrowserOfflinePreferenceTests.MigrationStorage>();
+        services.AddSingleton<AuthenticationStateProvider, PreferenceAuthenticationStateProvider>();
+    }
+
+    private sealed class PreferenceAuthenticationStateProvider : AuthenticationStateProvider
+    {
+        private ClaimsPrincipal user = BrowserOfflinePreferenceTests.Alice;
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() =>
+            Task.FromResult(new AuthenticationState(user));
+        public void SwitchTo(string subject)
+        {
+            user = UserProfileEndpointTests.Principal(subject);
+            NotifyAuthenticationStateChanged(Task.FromResult(new AuthenticationState(user)));
+        }
+    }
+
+    // @spec UX-016 UX-024 UX-028
+    [Fact]
+    public async Task AccountPreference_RefreshAndIdentityChangesUpdateRenderedFiltering()
+    {
+        await using var provider = BrowsingServices(new PreferenceStorage());
+        await using var renderer = new CategoryRenderer(provider);
+        var profiles = provider.GetRequiredService<UserProfileService>();
+        var alice = BrowserOfflinePreferenceTests.Alice;
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.ShowSearch([new SiteInfo { Id = "offline", IsAvailable = false, Categories = ["Tools"] }]);
+            await renderer.HideOffline(true);
+            Assert.DoesNotContain("Tools", renderer.Text());
+            var snapshot = await profiles.GetAsync(alice);
+            await profiles.ResetAsync(alice, snapshot.ETag);
+            await renderer.RefreshPreference();
+            Assert.Contains("Tools", renderer.Text());
+            await renderer.HideOffline(true);
+            var authentication = (PreferenceAuthenticationStateProvider)provider.GetRequiredService<AuthenticationStateProvider>();
+            authentication.SwitchTo("bob");
+            Assert.Contains("Tools", renderer.Text());
+            authentication.SwitchTo("alice");
+            Assert.DoesNotContain("Tools", renderer.Text());
+        });
     }
 
     // @spec UX-013
@@ -691,6 +743,16 @@ public sealed class DigitalFortressExperienceTests
             var control = Frames(rootId!.Value).Single(frame =>
                 frame.FrameType == RenderTreeFrameType.Component && frame.ComponentType == typeof(FluentSwitch));
             return ((FluentSwitch)control.Component).ValueChanged.InvokeAsync(value);
+        }
+
+        public Task RefreshPreference()
+        {
+            var control = Frames(rootId!.Value).Single(frame =>
+                frame.FrameType == RenderTreeFrameType.Component && frame.Component is FluentButton button
+                && button.ChildContent is not null
+                && Frames(frame.ComponentId).Any(child => child.FrameType == RenderTreeFrameType.Text
+                    && child.TextContent == "Refresh preference"));
+            return ((FluentButton)control.Component).OnClick.InvokeAsync();
         }
 
         public bool HasOfflineFilterToolbarBetweenSearchAndCatalog()
