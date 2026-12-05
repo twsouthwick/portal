@@ -168,11 +168,9 @@ class EmbeddedSiteActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        siteView?.let { view ->
-            view.onPause()
-            // @spec CLIENT-105
-            CookieManager.getInstance().flush()
-        }
+        siteView?.onPause()
+        // @spec CLIENT-105
+        CookieManager.getInstance().flush()
         super.onPause()
     }
 
