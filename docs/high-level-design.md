@@ -33,8 +33,10 @@ optionally select pods by labels in its own namespace. The Kubernetes provider
 marks the site available only when at least one matching pod is Running, Ready,
 and not terminating. Offline sites remain in the catalog and authorized content
 stays accessible. Web and native clients show muted offline cards, disable
-launches, and offer a locally remembered Hide offline apps toggle, off initially,
+launches, and offer a Hide offline apps toggle, off initially,
 in a theme-matched toolbar above the catalog.
+The browser now uses the account profile direction below; native local
+persistence remains until its separate account-preference increment.
 This replaces workload references and desired-replica checks; Helm supplies pod
 list and watch permissions instead of workload reads.
 

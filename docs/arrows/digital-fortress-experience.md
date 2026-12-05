@@ -21,6 +21,10 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/digital-fortress-experience/digital-fortress-experience-specs.md`
 
 ### Tests
+- `DigitalFortress.Web.Tests/BrowserOfflinePreferenceTests.cs` and
+  `DigitalFortress.Web/ts/preference-migration.test.mjs` — account-backed
+  preference, conditional-save failures, scoped legacy migration and retries
+  (UX-024, UX-028).
 - `DigitalFortress.Web.Tests/DigitalFortressExperienceTests.cs` — static component rendering
   regression for card height and heading markup (UX-009, UX-011), version
   metadata stripping, the signed-out version footer (UX-012), and category
@@ -76,4 +80,4 @@ abstraction; TypeScript launch, detection, and storage modules.
    preserves grid breakpoints and its 24px gap.
 5. Offline cards stay visible with muted styling and an Offline label. Launch
    actions are disabled while guides remain available. Hide offline apps is
-   applied with search before category/frequency views and remembered locally.
+   applied with search before category/frequency views and saved to the account.

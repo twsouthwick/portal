@@ -15,6 +15,7 @@ public static class ClientBrowserSessionExtensions
         services.AddScoped<JsClientBrowserSession>();
         services.AddScoped<IClientBrowserSession>(sp => sp.GetRequiredService<JsClientBrowserSession>());
         services.AddScoped<ILocalStorageProvider>(sp => sp.GetRequiredService<JsClientBrowserSession>());
+        services.AddScoped<IPreferenceMigrationStorage>(sp => sp.GetRequiredService<JsClientBrowserSession>());
         
         return services;
     }

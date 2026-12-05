@@ -1,5 +1,8 @@
 @using DigitalFortress.Web.Services
-@inject ILocalStorageProvider Storage
+@using Microsoft.AspNetCore.Components.Authorization
+@implements IDisposable
+@inject AuthenticationStateProvider Authentication
+@inject BrowserOfflinePreference Preference
 
 <div class="site-search">
     <FluentTextInput @bind-Value="searchQuery"
@@ -14,11 +17,37 @@
     @* @spec UX-016 *@
     <div class="catalog-toolbar">
         <div class="offline-filter">
-            <FluentSwitch Value="@hideOffline" ValueChanged="@OnHideOfflineChanged">
+            <FluentSwitch Value="@Preference.Value" ValueChanged="@OnHideOfflineChanged"
+                          Disabled="@(!Preference.IsLoaded || Preference.IsBusy)">
                 Hide offline apps
             </FluentSwitch>
         </div>
+        <FluentButton OnClick="@RefreshPreference" Disabled="@Preference.IsBusy">Refresh preference</FluentButton>
+        @if (Preference.IsUnsaved && Preference.IsLoaded)
+        {
+            <FluentButton OnClick="@RetrySave" Disabled="@Preference.IsBusy">Retry save</FluentButton>
+        }
     </div>
+    <div class="preference-status" role="status" aria-live="polite">
+        @if (Preference.IsBusy)
+        {
+            <span>Loading or saving account preference...</span>
+        }
+        @if (Preference.Error is not null)
+        {
+            <span>@Preference.Error</span>
+        }
+        @if (Preference.MigrationError is not null)
+        {
+            <span>@Preference.MigrationError</span>
+        }
+    </div>
+    <details class="preference-migration-note">
+        <summary>About preference migration</summary>
+        Your previous browser preference is imported automatically only if your account
+        has never set or reset it. That old browser value is not account-scoped and may
+        have been left by another user. Your account preference always wins.
+    </details>
 </div>
 
 @* @spec UX-022 *@
@@ -29,29 +58,63 @@
 @code {
     public const string CatalogSitesName = "CatalogSites";
     private string searchQuery = string.Empty;
-    private const string HideOfflineStorageKey = "hideOfflineApps";
-    private bool hideOffline;
-    private bool preferenceChanged;
+    private int identityRevision;
+    private bool disposed;
 
-    // @spec UX-016
+    protected override void OnInitialized() => Authentication.AuthenticationStateChanged += OnAuthenticationChanged;
+
+    // @spec UX-024 UX-028
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
-            var saved = await Storage.GetItemAsync<bool>(HideOfflineStorageKey);
-            if (!preferenceChanged)
-            {
-                hideOffline = saved;
-                StateHasChanged();
-            }
+            await RefreshPreference();
         }
     }
 
     private async Task OnHideOfflineChanged(bool value)
     {
-        preferenceChanged = true;
-        hideOffline = value;
-        await Storage.SetItemAsync(HideOfflineStorageKey, value);
+        var save = Preference.SaveAsync(value);
+        StateHasChanged();
+        await save;
+    }
+
+    private Task RetrySave() => OnHideOfflineChanged(Preference.Value);
+
+    private async Task RefreshPreference()
+    {
+        var current = ++identityRevision;
+        Preference.Clear();
+        StateHasChanged();
+        var state = await Authentication.GetAuthenticationStateAsync();
+        if (disposed || current != identityRevision) return;
+        var refresh = Preference.RefreshAsync(state.User);
+        StateHasChanged();
+        await refresh;
+        if (!disposed) StateHasChanged();
+    }
+
+    private void OnAuthenticationChanged(Task<AuthenticationState> state)
+    {
+        var current = Interlocked.Increment(ref identityRevision);
+        _ = InvokeAsync(async () =>
+        {
+            if (disposed || current != identityRevision) return;
+            Preference.Clear();
+            StateHasChanged();
+            var authenticated = await state;
+            if (disposed || current != identityRevision) return;
+            await Preference.RefreshAsync(authenticated.User);
+            if (!disposed) StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        identityRevision++;
+        Preference.Clear();
+        Authentication.AuthenticationStateChanged -= OnAuthenticationChanged;
     }
 
     [Parameter]
@@ -63,7 +126,7 @@
     [Parameter]
     public string Placeholder { get; set; } = "Search sites by name, description, or category...";
 
-    private IEnumerable<SiteInfo> CatalogSites => hideOffline ? Sites.Where(site => site.IsAvailable).ToArray() : Sites;
+    private IEnumerable<SiteInfo> CatalogSites => Preference.Value ? Sites.Where(site => site.IsAvailable).ToArray() : Sites;
 
     private IEnumerable<SiteInfo> FilteredSites
     {
