@@ -252,7 +252,7 @@ button:focus-visible {
   overflow-wrap: anywhere;
 }
 
-/* @spec CLIENT-111 */
+/* @spec CLIENT-113 */
 .personal-sites {
   margin-bottom: 1.25rem;
   overflow-wrap: anywhere;

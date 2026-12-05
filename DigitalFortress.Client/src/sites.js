@@ -2,7 +2,7 @@
 
 const OTHER = 'Other';
 
-/** Presentation only: never write these entries to the managed manifest cache. @spec CLIENT-106 CLIENT-113 */
+/** Presentation only: never write these entries to the managed manifest cache. @spec CLIENT-112 CLIENT-115 */
 export function composeSites(managed, personal) {
   return [
     ...(managed ?? []).map(site => ({ ...site, id: `managed:${site.id}`, source: 'managed' })),
@@ -17,7 +17,7 @@ export function composeSites(managed, personal) {
 /**
  * Converts the comma-separated category field for saving. An unchanged field keeps the saved
  * categories exactly, so names that contain commas are not split.
- * @spec CLIENT-111
+ * @spec CLIENT-113
  */
 export function categoriesForSave(text, saved = []) {
   if (text === saved.join(', ')) return [...saved];

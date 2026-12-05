@@ -90,7 +90,7 @@ function clearPersonalDraft() {
   $('personal-cancel').hidden = true;
 }
 
-/** @spec CLIENT-111 CLIENT-112 */
+/** @spec CLIENT-113 CLIENT-114 */
 function editPersonalSite(site = null, deleting = false) {
   if (personalDraft || preferenceBusy || signingIn || !preferenceView?.canWrite) return;
   personalDraft = { scope: preferenceView.scope, id: site?.personalId ?? null, deleting, confirmed: true,
@@ -108,7 +108,7 @@ function editPersonalSite(site = null, deleting = false) {
   resetScroll();
 }
 
-/** @spec CLIENT-110 CLIENT-111 CLIENT-112 */
+/** @spec CLIENT-110 CLIENT-113 CLIENT-114 */
 function renderPersonalSites() {
   const disabled = signingIn || preferenceBusy || !preferenceView?.canWrite;
   $('personal-add').disabled = disabled || !!personalDraft;
@@ -126,7 +126,7 @@ function renderPersonalSites() {
   $('personal-status').hidden = !messages.length;
 }
 
-/** @spec CLIENT-111 CLIENT-112 CLIENT-108 */
+/** @spec CLIENT-113 CLIENT-114 CLIENT-108 */
 async function savePersonalSite() {
   const draft = personalDraft;
   const epoch = preferenceEpoch;

@@ -213,7 +213,7 @@ async fn refresh_profile(app: AppHandle, session: State<'_, SessionManager>) -> 
     Ok(session.refresh_profile(&saved_origin(&app)?).await)
 }
 
-/// @spec CLIENT-111 CLIENT-112 CLIENT-108
+/// @spec CLIENT-113 CLIENT-114 CLIENT-108
 #[tauri::command]
 async fn save_personal_site(
     app: AppHandle, session: State<'_, SessionManager>, scope: String,
@@ -392,7 +392,7 @@ async fn launch_site_app(
 }
 
 /// Opens only the HTTP destination of an available site in the active manifest.
-/// @spec CLIENT-091 CLIENT-114
+/// @spec CLIENT-091 CLIENT-116
 #[tauri::command]
 async fn open_site_in_browser(
     app: AppHandle,
