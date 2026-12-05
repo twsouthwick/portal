@@ -1000,9 +1000,9 @@ SSO works only when the site is configured to trust the same provider.
 
 ### Embedded navigation frame
 
-**[owner-approved behavior 2026-12-04; implementation pending]** Embedded
-browsing has a persistent, app-owned frame showing the manifest site's name,
-a simple Back action, and the current page's title. The frame is outside
+**[owner-approved behavior 2026-12-04]** Embedded browsing has a persistent,
+app-owned frame showing the manifest site's name, navigation actions, and the
+current page's title. The frame is outside
 the remote document, so site navigation cannot remove it or impersonate its
 controls. Its controls remain visible without overlapping site content and
 respect mobile safe areas and the client's system light/dark theme.
@@ -1036,6 +1036,14 @@ view that launched it. Android's back button and gesture use the same
 behavior rather than exiting the activity or navigating the hidden Digital
 Fortress webview. Returning retains the embedded cookie session for later
 visits; Digital Fortress sign-out still clears it under CLIENT-053.
+
+**[owner-approved behavior 2026-12-05; issue #202]** The trusted frame also
+provides icon-only Home and Close actions, aligned to the right of the header.
+Home clears the embedded webview's navigation history and loads the original
+site URL resolved from the active manifest. A site redirect may determine the
+final displayed page, but Home leaves no earlier embedded page reachable with
+Back and does not clear the embedded cookie session. Close exits the embedded
+view and restores the screen that launched it, regardless of remote history.
 
 The page title is shown only for the authorized site's origin. A redirect to
 the configured identity provider is represented by the generic label

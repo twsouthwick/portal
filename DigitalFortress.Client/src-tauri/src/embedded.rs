@@ -178,6 +178,7 @@ pub struct EmbeddedViewState {
     #[cfg(not(target_os = "android"))]
     title: Arc<Mutex<TitleState>>,
     site_name: Arc<Mutex<Option<String>>>,
+    site: Arc<Mutex<Option<digital_fortress_session::EmbeddedSite>>>,
     lifecycle: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -650,7 +651,7 @@ pub async fn resize_embedded_site(
     }
 }
 
-/// @spec CLIENT-065 CLIENT-066
+/// @spec CLIENT-065 CLIENT-066 CLIENT-122
 #[tauri::command]
 pub async fn close_embedded_site(
     caller: tauri::Webview,
@@ -660,6 +661,58 @@ pub async fn close_embedded_site(
     require_frame(&caller)?;
     let _lifecycle = embedded.lifecycle.lock().await;
     close_and_restore_digital_fortress(&app)
+}
+
+/// Recreates the embedded view at its manifest URL so the new webview has no prior history.
+/// @spec CLIENT-122
+#[tauri::command]
+pub async fn embedded_site_home(
+    caller: tauri::Webview,
+    app: AppHandle,
+    embedded: State<'_, EmbeddedViewState>,
+) -> Result<(), String> {
+    require_frame(&caller)?;
+    let _lifecycle = embedded.lifecycle.lock().await;
+    let site = embedded
+        .site
+        .lock()
+        .map_err(|_| "The embedded site details are unavailable.")?
+        .clone()
+        .ok_or("No embedded site is open.")?;
+
+    #[cfg(not(target_os = "android"))]
+    {
+        close_active_view(&app)?;
+        let navigation = NavigationPolicy::new(site.site_url.as_str(), &site.issuer_origin)?;
+        *embedded
+            .navigation
+            .lock()
+            .map_err(|_| "The embedded navigation policy is unavailable.")? = Some(navigation);
+        *embedded
+            .load
+            .lock()
+            .map_err(|_| "The embedded load state is unavailable.")? = LoadState::opening();
+        *embedded
+            .title
+            .lock()
+            .map_err(|_| "The embedded page title is unavailable.")? = TitleState::default();
+        if let Err(error) = build_frame(
+            &app,
+            &site,
+            embedded.navigation.clone(),
+            embedded.load.clone(),
+            embedded.title.clone(),
+        ) {
+            let _ = close_and_restore_digital_fortress(&app);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        tauri_plugin_embedded_cookie_clear::home_site(&app, site.site_url.as_str()).await
+    }
 }
 
 fn close_and_restore_digital_fortress(app: &AppHandle) -> Result<(), String> {
@@ -831,6 +884,10 @@ pub async fn open_site_in_app(
         .site_name
         .lock()
         .map_err(|_| "The embedded site name is unavailable.")? = Some(site.site_name.clone());
+    *embedded
+        .site
+        .lock()
+        .map_err(|_| "The embedded site details are unavailable.")? = Some(site.clone());
     #[cfg(not(target_os = "android"))]
     {
         *embedded
