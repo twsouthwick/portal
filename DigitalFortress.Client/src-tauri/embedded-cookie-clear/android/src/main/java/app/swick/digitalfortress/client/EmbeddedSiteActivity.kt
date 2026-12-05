@@ -234,5 +234,15 @@ class EmbeddedSiteActivity : AppCompatActivity() {
                 it.finish()
             }
         }
+
+        // @spec CLIENT-122
+        fun home(siteUrl: String) {
+            val activity = active?.get() ?: error("No embedded site is open.")
+            require(activity.intent.getStringExtra("siteUrl") == siteUrl) {
+                "The requested home URL does not match the active embedded site."
+            }
+            val view = activity.siteView ?: error("No embedded site is open.")
+            EmbeddedFrame.home(view, siteUrl)
+        }
     }
 }

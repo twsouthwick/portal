@@ -15,6 +15,11 @@ class OpenSiteArgs {
     lateinit var siteName: String
 }
 
+@InvokeArg
+class HomeSiteArgs {
+    lateinit var siteUrl: String
+}
+
 @TauriPlugin
 class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activity) {
     // @spec CLIENT-051 CLIENT-066 CLIENT-070
@@ -36,6 +41,20 @@ class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activit
                 invoke.resolve()
             } catch (error: Exception) {
                 invoke.reject(error.message ?: "Could not close the embedded site.")
+            }
+        }
+    }
+
+    // @spec CLIENT-122
+    @Command
+    fun homeSite(invoke: Invoke) {
+        val args = invoke.parseArgs(HomeSiteArgs::class.java)
+        activity.runOnUiThread {
+            try {
+                EmbeddedSiteActivity.home(args.siteUrl)
+                invoke.resolve()
+            } catch (error: Exception) {
+                invoke.reject(error.message ?: "Could not return to the embedded site's home page.")
             }
         }
     }

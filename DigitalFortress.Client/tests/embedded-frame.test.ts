@@ -164,8 +164,9 @@ it('renders a compact header with a borderless icon-only Back, the site name, an
   assert.match(html, /id="frame-divider"[^>]*aria-hidden="true"[^>]*>·</);
   assert.doesNotMatch(html, /breadcrumbs/);
   const rule = (selector: string) => css.match(new RegExp(`${selector}\\s*\\{([^}]*)\\}`))![1];
-  assert.match(rule('#frame-back'), /border:\s*1px solid transparent/);
-  assert.match(rule('#frame-back'), /background:\s*transparent/);
+  assert.match(rule('#frame-back, #frame-actions button'), /border:\s*1px solid transparent/);
+  assert.match(rule('#frame-back, #frame-actions button'), /background:\s*transparent/);
+  assert.match(rule('#frame-actions'), /justify-self:\s*end/);
   assert.match(rule('#frame-location'), /display:\s*flex/);
   assert.match(rule('#site-name'), /flex:\s*0 0 auto/);
   assert.match(rule('#site-name'), /max-width:\s*100%/);

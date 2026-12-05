@@ -115,7 +115,13 @@ class EmbeddedFrameTest {
         shadowOf(view).pushEntryToHistory("https://media.example.com/second")
 
         button(view, "Home").performClick()
+        EmbeddedFrame.loadFinished(view)
         assertEquals("https://media.example.com/start", view.url)
+        assertFalse(view.canGoBack())
+        val header = button(view, "Back").parent as LinearLayout
+        assertTrue(header.getChildAt(header.childCount - 1) === button(view, "Close"))
+        assertTrue(button(view, "Home").minimumWidth >= 44)
+        assertTrue(button(view, "Close").minimumWidth >= 44)
 
         button(view, "Close").performClick()
         assertTrue(embedded.isFinishing)

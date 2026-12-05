@@ -7,7 +7,11 @@ import android.animation.ValueAnimator
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
@@ -35,7 +39,7 @@ import java.net.URI
 // Called only by the dedicated embedded activity, never the Digital Fortress activity.
 @Keep
 object EmbeddedFrame {
-    // @spec CLIENT-055 CLIENT-063 CLIENT-064 CLIENT-065 CLIENT-066 CLIENT-087 CLIENT-088 CLIENT-095 CLIENT-096 CLIENT-097
+    // @spec CLIENT-055 CLIENT-063 CLIENT-064 CLIENT-065 CLIENT-066 CLIENT-087 CLIENT-088 CLIENT-095 CLIENT-096 CLIENT-097 CLIENT-122
     @JvmStatic
     fun attach(
         activity: Activity, webView: WebView, siteName: String,
@@ -80,6 +84,22 @@ object EmbeddedFrame {
             minimumWidth = size
             minimumHeight = size
         }
+        val homeButton = ImageButton(activity).apply {
+            tag = "embedded-home"
+            contentDescription = "Home"
+            setImageDrawable(FrameActionIcon(true))
+            val size = (44 * density).toInt()
+            minimumWidth = size
+            minimumHeight = size
+        }
+        val closeButton = ImageButton(activity).apply {
+            tag = "embedded-close"
+            contentDescription = "Close"
+            setImageDrawable(FrameActionIcon(false))
+            val size = (44 * density).toInt()
+            minimumWidth = size
+            minimumHeight = size
+        }
         val header = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -91,6 +111,8 @@ object EmbeddedFrame {
             addView(LocationRow(activity, title, divider, pageTitle), LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f,
             ))
+            addView(homeButton, LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt()))
+            addView(closeButton, LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt()))
         }
         frame.addView(header)
         // @spec CLIENT-096
@@ -134,6 +156,15 @@ object EmbeddedFrame {
                 Toast.makeText(activity, "Could not return to Digital Fortress. Please try again.", Toast.LENGTH_LONG).show()
             }
         }
+        homeButton.setOnClickListener {
+            try {
+                home(webView, siteUrl)
+            } catch (error: Exception) {
+                android.util.Log.e("DigitalFortressEmbeddedFrame", "Embedded home navigation failed", error)
+                Toast.makeText(activity, "Could not return to the site's home page. Please try again.", Toast.LENGTH_LONG).show()
+            }
+        }
+        closeButton.setOnClickListener { returnToDigitalFortress() }
         back.setOnClickListener { navigate() }
         val callback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { navigate() }
@@ -141,6 +172,22 @@ object EmbeddedFrame {
         host.onBackPressedDispatcher.addCallback(host, callback)
         updateTitle(webView, webView.url.orEmpty(), null)
         return callback
+    }
+
+    // @spec CLIENT-122
+    @JvmStatic
+    fun home(webView: WebView, siteUrl: String) {
+        val frame = webView.parent?.parent as? DigitalFortressFrame
+            ?: error("No embedded site is open.")
+        require(siteUrl == frame.siteUrl) { "The home URL does not match the embedded site." }
+        frame.resetHistoryOnFinish = true
+        try {
+            webView.clearHistory()
+            webView.loadUrl(siteUrl)
+        } catch (error: Exception) {
+            frame.resetHistoryOnFinish = false
+            throw error
+        }
     }
 
     // @spec CLIENT-095 CLIENT-096
@@ -157,6 +204,10 @@ object EmbeddedFrame {
     @JvmStatic
     fun loadFinished(webView: WebView) {
         val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
+        if (frame.resetHistoryOnFinish) {
+            webView.clearHistory()
+            frame.resetHistoryOnFinish = false
+        }
         if (frame.titlePending) frame.rawTitle = null
         frame.titlePending = false
         frame.findViewWithTag<ProgressBar>("embedded-spinner")?.visibility = View.GONE
@@ -215,6 +266,61 @@ object EmbeddedFrame {
         return "$scheme://$host:$port"
     }
 
+    private class FrameActionIcon(private val home: Boolean) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.8f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val path = Path()
+
+        override fun draw(canvas: Canvas) {
+            val scale = minOf(bounds.width(), bounds.height()) / 20f
+            if (scale <= 0f) return
+            val save = canvas.save()
+            canvas.translate(
+                bounds.left + (bounds.width() - 20f * scale) / 2f,
+                bounds.top + (bounds.height() - 20f * scale) / 2f,
+            )
+            canvas.scale(scale, scale)
+            path.reset()
+            if (home) {
+                path.moveTo(2.5f, 9f)
+                path.lineTo(10f, 3f)
+                path.lineTo(17.5f, 9f)
+                path.moveTo(4.5f, 7.5f)
+                path.lineTo(4.5f, 17f)
+                path.lineTo(8.5f, 17f)
+                path.lineTo(8.5f, 12f)
+                path.lineTo(11.5f, 12f)
+                path.lineTo(11.5f, 17f)
+                path.lineTo(15.5f, 17f)
+                path.lineTo(15.5f, 7.5f)
+            } else {
+                path.moveTo(5f, 5f)
+                path.lineTo(15f, 15f)
+                path.moveTo(15f, 5f)
+                path.lineTo(5f, 15f)
+            }
+            canvas.drawPath(path, paint)
+            canvas.restoreToCount(save)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            paint.alpha = alpha
+            invalidateSelf()
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            paint.colorFilter = colorFilter
+            invalidateSelf()
+        }
+
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
     private class DigitalFortressFrame(
         context: Context,
         val siteUrl: String,
@@ -223,6 +329,7 @@ object EmbeddedFrame {
         var currentUrl = ""
         var rawTitle: String? = null
         var titlePending = false
+        var resetHistoryOnFinish = false
 
         init { orientation = VERTICAL }
 
@@ -242,6 +349,7 @@ object EmbeddedFrame {
                     if (child is TextView) {
                         child.setTextColor(if (child.tag == "embedded-title") foreground else muted)
                     }
+
                     if (child is ProgressBar) child.indeterminateTintList = ColorStateList.valueOf(focus)
                     // @spec CLIENT-097 — no fill or border at rest; press ripple and focus ring only.
                     if (child is ImageButton) {
