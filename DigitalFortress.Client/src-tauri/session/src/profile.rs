@@ -57,7 +57,7 @@ impl Profile {
     }
 }
 
-/// @spec CLIENT-110
+/// @spec CLIENT-111
 pub(crate) fn editable_site(mut value: Value) -> Result<Value, ProfileFailure> {
     let fields = value.as_object_mut().ok_or(ProfileFailure::Validation)?;
     for key in ["name", "url", "description", "icon"] {
@@ -270,7 +270,7 @@ async fn request(
     Ok((ProfileSnapshot { profile: Profile::parse(value)?, etag }, outcome))
 }
 
-/// @spec CLIENT-110 CLIENT-108
+/// @spec CLIENT-111 CLIENT-108
 pub(crate) async fn save_site(
     client: &Client, origin: &DigitalFortressOrigin, token: &str, previous: &ProfileSnapshot,
     id: Option<&str>, fields: Option<&Value>,

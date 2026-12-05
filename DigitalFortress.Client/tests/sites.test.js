@@ -11,7 +11,7 @@ const profileView = (value = false, extra = {}) => ({
   isSet: true, canWrite: true, error: null, outcome: null, ...extra,
 });
 
-// @spec CLIENT-106 CLIENT-112
+// @spec CLIENT-106 CLIENT-113
 it('composes source-qualified personal entries without mutating or granting managed capabilities', () => {
   const id = '123e4567-e89b-42d3-a456-426614174000';
   const managed = [site(id, ['Tools'], { url: 'https://same.test', isAvailable: false })];
@@ -218,7 +218,7 @@ async function catalogPage(manifest, {
   };
 }
 
-// @spec CLIENT-110 CLIENT-111 CLIENT-112 CLIENT-113
+// @spec CLIENT-111 CLIENT-112 CLIENT-113 CLIENT-114
 it('keeps personal add reachable with no catalog and preserves a failed draft through refresh', async () => {
   const id = '123e4567-e89b-42d3-a456-426614174000';
   const fields = { name: 'My site', url: 'https://personal.test', categories: ['Tools'] };
@@ -262,7 +262,7 @@ it('keeps personal add reachable with no catalog and preserves a failed draft th
   assert.equal(page.calls.at(-1).args.fields, null);
 });
 
-// @spec CLIENT-104 CLIENT-111 CLIENT-112
+// @spec CLIENT-110 CLIENT-112 CLIENT-113
 it('shows personal-only stale data read-only and discards a draft on account change', async () => {
   const id = '123e4567-e89b-42d3-a456-426614174000';
   const sites = { [id]: { name: 'Cached', url: 'http://personal.test' } };
@@ -285,7 +285,7 @@ it('shows personal-only stale data read-only and discards a draft on account cha
   assert.doesNotMatch(page.elements['site-groups'].textContent, /Cached/);
 });
 
-// @spec CLIENT-110 CLIENT-111 CLIENT-112
+// @spec CLIENT-111 CLIENT-112 CLIENT-113
 it('shares successful personal-site saves and edits with the profile and keeps them during catalog failure', async () => {
   const id = '123e4567-e89b-42d3-a456-426614174000';
   let sites = {};
@@ -325,7 +325,7 @@ it('shares successful personal-site saves and edits with the profile and keeps t
   assert.match(elements['site-groups'].textContent, /Edited personal/);
 });
 
-// @spec CLIENT-108 CLIENT-111
+// @spec CLIENT-108 CLIENT-112
 it('rejects a late personal-site save after sign-out without restoring the old account', async () => {
   let finishSave;
   const page = await catalogPage(null, { commands: {
@@ -346,7 +346,7 @@ it('rejects a late personal-site save after sign-out without restoring the old a
   assert.equal(page.elements['sites-panel'].hidden, true);
 });
 
-// @spec CLIENT-109 CLIENT-111
+// @spec CLIENT-109 CLIENT-112
 it('offers sign-in for profile authentication failures and keeps same-account input after reauthentication', async () => {
   let profile = profileView(false);
   const page = await catalogPage({ sites: [] }, { commands: {
@@ -364,7 +364,7 @@ it('offers sign-in for profile authentication failures and keeps same-account in
   assert.equal(page.elements['personal-name'].value, 'Keep this draft');
 });
 
-// @spec CLIENT-111
+// @spec CLIENT-112
 it('discards a draft after reauthentication when the account cannot be confirmed', async () => {
   let profile = profileView(false);
   const page = await catalogPage({ sites: [] }, { commands: {
@@ -379,7 +379,7 @@ it('discards a draft after reauthentication when the account cannot be confirmed
   assert.equal(page.elements['personal-name'].value, '');
 });
 
-// @spec CLIENT-110 CLIENT-111
+// @spec CLIENT-111 CLIENT-112
 it('keeps a failed draft until the user cancels and preserves comma-containing categories', async () => {
   const id = '123e4567-e89b-42d3-a456-426614174000';
   const sites = { [id]: { name: 'Lunch', url: 'https://lunch.test', categories: ['Food, Drinks'] } };
@@ -2076,7 +2076,7 @@ it('ignores a delayed refresh response older than a pushed unavailable view', as
   assert.deepEqual(page.elements['site-groups'].querySelectorAll('.site-card'), []);
 });
 
-// @spec CLIENT-110
+// @spec CLIENT-111
 it('keeps unchanged saved categories exactly and splits edited category text', () => {
   const saved = ['Food, Drinks', 'Tools'];
   assert.deepEqual(categoriesForSave('Food, Drinks, Tools', saved), saved);
