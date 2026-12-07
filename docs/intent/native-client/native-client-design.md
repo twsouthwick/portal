@@ -934,8 +934,9 @@ While a signed-in catalog or Settings is displayed, five activations
 (taps or clicks) of the header brand mark within three seconds toggle private
 mode. On Windows and Linux, `Ctrl+Shift+N` also toggles it. Each toggle is
 announced through a polite live region (`Private mode on` / `Private mode
-off`). The gesture is ignored while the sign-in panel, onboarding, or an
-embedded viewer (website tabs, issue #209) is displayed.
+off`). The gesture is ignored while the sign-in panel, onboarding, or the
+embedded website viewer is displayed; it remains available on the catalog
+while its open-tabs strip is shown.
 
 **Indicator.** While private mode is active, the header shows a `Private`
 label beside the Digital Fortress name and uses a distinct, theme-matched
@@ -946,11 +947,18 @@ reports it with the session view, so a frontend reload cannot silently
 restore or drop it. Launch commands (`launch_site_app`,
 `open_site_in_browser`, and `open_site_in_app`) refuse a private manifest site
 outside private mode, in addition to the existing role, availability, and
-platform checks.
+platform checks. Website tabs are source-qualified (`managed:<id>`), so a tab
+is private when its managed manifest site is private. Outside private mode the
+host also refuses to select or restore such a tab and omits it from the open-
+tab snapshot. In either mode, tab persistence writes the restoration list
+without private-site tabs; a private selected tab is saved as no selection.
 
 **Exiting resets the app, not the embedded session.** Exiting performs the
 website-tabs Close all action, which closes every open tab, releases its
-webview and Back history, and clears the restart-restoration list. It then
+webview and Back history, and persists an empty restart-restoration list. The
+host leaves private mode before closing tabs, so a private-site tab that fails
+to close is already hidden and unselectable; the failure is reported with the existing
+Close all retry and the exit is not undone. It then
 closes the app chooser and Settings, drops category and site selections,
 discards the Digital Fortress navigation history entries, and shows the
 catalog's top level. Exiting does not clear embedded cookies or browsing
@@ -963,7 +971,10 @@ cache, profile, and device preferences are kept.
 minutes without pointer, touch, or keyboard input in the Digital Fortress UI.
 The timer pauses while the embedded viewer is in the foreground, because
 input inside remote content cannot be observed, and restarts when the viewer
-returns to the catalog. Time spent in the background or with the window
+returns to the catalog. The client uses the host's viewer-visibility state
+(the desktop frame webview or the Android viewer activity) rather than
+document visibility, because the catalog document stays visible beneath the
+desktop viewer. Time spent in the background or with the window
 hidden counts as idle, including while a tab is selected, and is checked when
 the app resumes. Sign-out ends private mode. Private mode is never persisted,
 so closing or restarting the app always starts in normal mode.
