@@ -254,6 +254,7 @@ fn build_frame(app: &AppHandle, tab: &OpenTab) -> Result<(), String> {
         .ok_or("The Digital Fortress window is unavailable.")?
         .url()
         .map_err(|error| format!("Could not identify the Digital Fortress frontend: {error}"))?;
+    let new_frame = app.get_webview(FRAME_LABEL).is_none();
     let frame = if let Some(frame) = app.get_webview(FRAME_LABEL) {
         frame.window()
     } else {
@@ -294,136 +295,164 @@ fn build_frame(app: &AppHandle, tab: &OpenTab) -> Result<(), String> {
         });
         window
     };
-    let navigation_app = app.clone();
-    let new_window_app = app.clone();
-    let load_app = app.clone();
-    let title_app = app.clone();
-    let load_navigation = navigation.clone();
-    let title_navigation = navigation.clone();
-    let load_title = title.clone();
-    let load_state = load.clone();
-    #[cfg(target_os = "linux")]
-    let native_title = title.clone();
-    #[cfg(target_os = "linux")]
-    let native_navigation = navigation.clone();
-    let builder =
-        tauri::webview::WebviewBuilder::new(&label, WebviewUrl::External(site.site_url.clone()))
-            .on_navigation(move |url| navigation_allowed(&navigation_app, &navigation, url))
-            // @spec CLIENT-087 CLIENT-088 CLIENT-095 CLIENT-096
-            .on_page_load(move |view, payload| {
-                if view.label() != load_label {
-                    return;
-                }
-                let finished = payload.event() == PageLoadEvent::Finished;
-                if let Ok(mut state) = load.lock() {
-                    if state.record(finished) && visible.load(Ordering::SeqCst) {
-                        let _ = view.show();
-                    }
-                    if visible.load(Ordering::SeqCst) {
-                        let _ = load_app.emit_to(FRAME_LABEL, "embedded-loading", *state);
-                    }
-                }
-                if let Ok(mut state) = load_title.lock() {
-                    if finished {
-                        state.load_finished();
-                    } else {
-                        state.load_started();
-                    }
+    let result = (|| {
+        let navigation_app = app.clone();
+        let new_window_app = app.clone();
+        let load_app = app.clone();
+        let title_app = app.clone();
+        let load_navigation = navigation.clone();
+        let title_navigation = navigation.clone();
+        let load_title = title.clone();
+        let load_state = load.clone();
+        #[cfg(target_os = "linux")]
+        let native_title = title.clone();
+        #[cfg(target_os = "linux")]
+        let native_navigation = navigation.clone();
+        let builder = tauri::webview::WebviewBuilder::new(
+            &label,
+            WebviewUrl::External(site.site_url.clone()),
+        )
+        .on_navigation(move |url| navigation_allowed(&navigation_app, &navigation, url))
+        // @spec CLIENT-087 CLIENT-088 CLIENT-095 CLIENT-096
+        .on_page_load(move |view, payload| {
+            if view.label() != load_label {
+                return;
+            }
+            let finished = payload.event() == PageLoadEvent::Finished;
+            if let Ok(mut state) = load.lock() {
+                if state.record(finished) && visible.load(Ordering::SeqCst) {
+                    let _ = view.show();
                 }
                 if visible.load(Ordering::SeqCst) {
-                    emit_title(
-                        &load_app,
-                        &load_navigation,
-                        &load_title,
-                        payload.url(),
-                        &visible,
-                    );
+                    let _ = load_app.emit_to(FRAME_LABEL, "embedded-loading", *state);
                 }
-            })
-            // @spec CLIENT-087 CLIENT-088
-            .on_document_title_changed(move |view, raw| {
-                if view.label() != title_label {
-                    return;
+            }
+            if let Ok(mut state) = load_title.lock() {
+                if finished {
+                    state.load_finished();
+                } else {
+                    state.load_started();
                 }
-                if let Ok(mut state) = title.lock() {
-                    state.changed(raw);
-                }
-                if title_visible.load(Ordering::SeqCst)
-                    && let Ok(url) = view.url()
-                {
-                    emit_title(&title_app, &title_navigation, &title, &url, &title_visible);
-                }
-            })
-            .on_new_window(move |url, _| {
-                open_external(&new_window_app, &url);
-                NewWindowResponse::Deny
-            });
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    let builder = builder.data_directory(profile_directory(app)?);
-    let site_view = frame
-        .add_child(
-            builder,
-            tauri::LogicalPosition::new(0.0, 100.0),
-            tauri::LogicalSize::new(1024.0, 668.0),
-        )
-        .map_err(|error| format!("Could not create the embedded site view: {error}"))?;
-    #[cfg(target_os = "linux")]
-    site_view
-        .with_webview({
-            let load = load_state.clone();
-            let app = app.clone();
-            move |platform_view| {
-                use gtk::prelude::*;
-                use webkit2gtk::{LoadEvent, WebViewExt};
-
-                let native = platform_view.inner();
-                // Tao's window show recursively reveals GTK children unless they opt out.
-                native.set_no_show_all(true);
-                let title = native_title.clone();
-                let navigation = native_navigation.clone();
-                let title_app = app.clone();
-                native.connect_load_changed(move |view, event| {
-                    if !matches!(event, LoadEvent::Started | LoadEvent::Finished) {
-                        return;
-                    }
-                    let finished = event == LoadEvent::Finished;
-                    if let Ok(mut state) = load.lock() {
-                        if state.record(finished) && native_visible.load(Ordering::SeqCst) {
-                            let _ = view.show();
-                        }
-                        if native_visible.load(Ordering::SeqCst) {
-                            let _ = app.emit_to(FRAME_LABEL, "embedded-loading", *state);
-                        }
-                    }
-                    if let Ok(mut state) = title.lock() {
-                        if finished {
-                            state.load_finished();
-                        } else {
-                            state.load_started();
-                        }
-                    }
-                    if finished {
-                        if let Some(url) = view.uri().and_then(|uri| Url::parse(&uri).ok()) {
-                            emit_title(&title_app, &navigation, &title, &url, &native_visible);
-                        }
-                    }
-                });
+            }
+            if visible.load(Ordering::SeqCst) {
+                emit_title(
+                    &load_app,
+                    &load_navigation,
+                    &load_title,
+                    payload.url(),
+                    &visible,
+                );
             }
         })
-        .map_err(|error| format!("Could not configure the embedded site view: {error}"))?;
-    // @spec CLIENT-095
-    site_view
-        .hide()
-        .map_err(|error| format!("Could not prepare the embedded site view: {error}"))?;
-    if tab.visible.load(Ordering::SeqCst) && load_state.lock().is_ok_and(|state| state.loaded) {
+        // @spec CLIENT-087 CLIENT-088
+        .on_document_title_changed(move |view, raw| {
+            if view.label() != title_label {
+                return;
+            }
+            if let Ok(mut state) = title.lock() {
+                state.changed(raw);
+            }
+            if title_visible.load(Ordering::SeqCst)
+                && let Ok(url) = view.url()
+            {
+                emit_title(&title_app, &title_navigation, &title, &url, &title_visible);
+            }
+        })
+        .on_new_window(move |url, _| {
+            open_external(&new_window_app, &url);
+            NewWindowResponse::Deny
+        });
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        let builder = builder.data_directory(profile_directory(app)?);
+        let site_view = frame
+            .add_child(
+                builder,
+                tauri::LogicalPosition::new(0.0, 100.0),
+                tauri::LogicalSize::new(1024.0, 668.0),
+            )
+            .map_err(|error| format!("Could not create the embedded site view: {error}"))?;
+        #[cfg(target_os = "linux")]
         site_view
+            .with_webview({
+                let load = load_state.clone();
+                let app = app.clone();
+                move |platform_view| {
+                    use gtk::prelude::*;
+                    use webkit2gtk::{LoadEvent, WebViewExt};
+
+                    let native = platform_view.inner();
+                    // Tao's window show recursively reveals GTK children unless they opt out.
+                    native.set_no_show_all(true);
+                    let title = native_title.clone();
+                    let navigation = native_navigation.clone();
+                    let title_app = app.clone();
+                    native.connect_load_changed(move |view, event| {
+                        if !matches!(event, LoadEvent::Started | LoadEvent::Finished) {
+                            return;
+                        }
+                        let finished = event == LoadEvent::Finished;
+                        if let Ok(mut state) = load.lock() {
+                            if state.record(finished) && native_visible.load(Ordering::SeqCst) {
+                                let _ = view.show();
+                            }
+                            if native_visible.load(Ordering::SeqCst) {
+                                let _ = app.emit_to(FRAME_LABEL, "embedded-loading", *state);
+                            }
+                        }
+                        if let Ok(mut state) = title.lock() {
+                            if finished {
+                                state.load_finished();
+                            } else {
+                                state.load_started();
+                            }
+                        }
+                        if finished {
+                            if let Some(url) = view.uri().and_then(|uri| Url::parse(&uri).ok()) {
+                                emit_title(&title_app, &navigation, &title, &url, &native_visible);
+                            }
+                        }
+                    });
+                }
+            })
+            .map_err(|error| format!("Could not configure the embedded site view: {error}"))?;
+        // @spec CLIENT-095
+        site_view
+            .hide()
+            .map_err(|error| format!("Could not prepare the embedded site view: {error}"))?;
+        if tab.visible.load(Ordering::SeqCst) && load_state.lock().is_ok_and(|state| state.loaded) {
+            site_view
+                .show()
+                .map_err(|error| format!("Could not reveal the embedded site view: {error}"))?;
+        }
+        frame
             .show()
-            .map_err(|error| format!("Could not reveal the embedded site view: {error}"))?;
+            .and_then(|_| frame.set_focus())
+            .map_err(|error| format!("Could not show the Digital Fortress frame: {error}"))
+    })();
+    finish_frame_creation(app, &tab.label, new_frame, result)
+}
+
+#[cfg(not(target_os = "android"))]
+fn finish_frame_creation<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    label: &str,
+    new_frame: bool,
+    result: Result<(), String>,
+) -> Result<(), String> {
+    if let Err(error) = result {
+        if let Some(child) = app.get_webview(label) {
+            child.close().map_err(|cleanup| {
+                format!("{error}; could not discard the incomplete website: {cleanup}")
+            })?;
+        }
+        if new_frame && let Some(frame) = app.get_webview(FRAME_LABEL) {
+            frame.window().destroy().map_err(|cleanup| {
+                format!("{error}; could not discard the empty viewer: {cleanup}")
+            })?;
+        }
+        return Err(error);
     }
-    frame
-        .show()
-        .and_then(|_| frame.set_focus())
-        .map_err(|error| format!("Could not show the Digital Fortress frame: {error}"))
+    Ok(())
 }
 
 #[cfg(not(target_os = "android"))]
@@ -540,6 +569,61 @@ mod load_tests {
 mod frame_tests {
     use super::*;
     use tauri::test::{mock_builder, mock_context, noop_assets};
+
+    // @spec CLIENT-125 CLIENT-133
+    #[test]
+    fn failed_frame_creation_discards_only_partial_resources() {
+        for new_frame in [false, true] {
+            let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+            let frame = WebviewWindowBuilder::new(
+                &app,
+                FRAME_LABEL,
+                WebviewUrl::App("embedded-frame.html".into()),
+            )
+            .build()
+            .unwrap()
+            .as_ref()
+            .window();
+            if !new_frame {
+                frame
+                    .add_child(
+                        tauri::webview::WebviewBuilder::new(
+                            "existing",
+                            WebviewUrl::External(
+                                Url::parse("https://existing.example.com").unwrap(),
+                            ),
+                        ),
+                        tauri::LogicalPosition::new(0.0, 100.0),
+                        tauri::LogicalSize::new(100.0, 100.0),
+                    )
+                    .unwrap();
+            }
+            frame
+                .add_child(
+                    tauri::webview::WebviewBuilder::new(
+                        "incomplete",
+                        WebviewUrl::External(Url::parse("https://failed.example.com").unwrap()),
+                    ),
+                    tauri::LogicalPosition::new(0.0, 100.0),
+                    tauri::LogicalSize::new(100.0, 100.0),
+                )
+                .unwrap();
+            assert!(
+                finish_frame_creation(
+                    app.handle(),
+                    "incomplete",
+                    new_frame,
+                    Err("Configuration failed.".into())
+                )
+                .is_err()
+            );
+            assert!(app.get_webview("incomplete").is_none());
+            if !new_frame {
+                assert!(app.get_webview(FRAME_LABEL).is_some());
+            }
+            assert_eq!(app.get_webview("existing").is_some(), !new_frame);
+        }
+    }
 
     // @spec CLIENT-087 CLIENT-126
     #[test]
@@ -788,6 +872,11 @@ mod frame_tests {
             ["managed:a", "managed:b", "managed:c"]
         );
         assert!(session.saved_tabs(&origin).await.unwrap().is_none());
+        assert!(
+            require_restoration_scope(&session, &origin, &scope)
+                .await
+                .is_err()
+        );
 
         tab.id = "managed:a".into();
         *embedded.tabs.lock().unwrap() = vec![tab];
@@ -891,6 +980,47 @@ mod frame_tests {
                 .ids
                 .is_empty()
         );
+        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+        *embedded.tabs.lock().unwrap() = vec![test_tab("managed:c")];
+        *embedded.selected.lock().unwrap() = Some("managed:c".into());
+        let tabs_file = digital_fortress_session::cache::tabs_path(&dir, &account, "instance-a");
+        std::fs::write(&tabs_file, b"corrupt encrypted record").unwrap();
+        let unreadable = read_tabs(&dir, &key, &account, "instance-a")
+            .map(|record| record.map(|list| (profile_scope(&account, "instance-a"), list)))
+            .map_err(|error| error.to_string());
+        assert!(record_restoration_read(unreadable, &embedded).is_err());
+        assert_eq!(tab_list(&embedded).unwrap().ids, ["managed:c"]);
+        assert!(
+            embedded
+                .warning
+                .lock()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .contains("Close all")
+        );
+        close_all_unlocked(app.handle(), &embedded).await.unwrap();
+        persist_tab_record(&session, &origin, &embedded)
+            .await
+            .unwrap();
+        assert!(
+            read_tabs(&dir, &key, &account, "instance-a")
+                .unwrap()
+                .unwrap()
+                .ids
+                .is_empty()
+        );
+        *embedded.tabs.lock().unwrap() = vec![test_tab("managed:c")];
+        *embedded.scope.lock().unwrap() = Some("obsolete-instance".into());
+        reconcile_scope_at_origin(app.handle(), &session, &embedded, &origin)
+            .await
+            .unwrap();
+        assert!(tab_list(&embedded).unwrap().ids.is_empty());
+        assert_eq!(
+            *embedded.scope.lock().unwrap(),
+            session.tab_scope(&origin).await
+        );
+        assert!(embedded.pending_restore.lock().unwrap().is_none());
         let config = dir.join("onboarding.json");
         digital_fortress_onboarding::save_origin(&config, &origin).unwrap();
         let next =
@@ -1435,7 +1565,7 @@ pub async fn open_site_in_app(
     require_trusted(&caller)?;
     let _lifecycle = embedded.lifecycle.lock().await;
     reconcile_scope(&app, &session, &embedded).await?;
-    open_tab_unlocked(&app, &session, &embedded, &site_id).await?;
+    open_tab_unlocked(&app, &session, &embedded, &site_id, None).await?;
     record_tab_selection(&embedded, Some(&site_id))?;
     persist_tabs(&app, &embedded).await
 }
@@ -1446,9 +1576,13 @@ async fn open_tab_unlocked(
     session: &SessionManager,
     embedded: &EmbeddedViewState,
     site_id: &str,
+    restoration_scope: Option<&str>,
 ) -> Result<(), String> {
     let origin = crate::saved_origin(&app)?;
     let opening_scope = session.tab_scope(&origin).await;
+    if let Some(scope) = restoration_scope {
+        require_restoration_scope(session, &origin, scope).await?;
+    }
     let id = if site_id.starts_with("managed:") || site_id.starts_with("personal:") {
         site_id.to_owned()
     } else {
@@ -1463,10 +1597,11 @@ async fn open_tab_unlocked(
     if existing {
         return select_tab_unlocked(app, embedded, &id).await;
     }
-    let site = session
-        .embedded_site(&origin, &id)
-        .await
-        .ok_or("This site is not available for embedded browsing.")?;
+    let site = match restoration_scope {
+        Some(scope) => session.restoration_site(&origin, scope, &id).await?,
+        None => session.embedded_site(&origin, &id).await,
+    }
+    .ok_or("This site is not available for embedded browsing.")?;
     #[cfg(not(target_os = "android"))]
     let policy = NavigationPolicy::new(site.site_url.as_str(), &site.issuer_origin)?;
     #[cfg(target_os = "android")]
@@ -1516,7 +1651,10 @@ async fn open_tab_unlocked(
                 .map_err(|_| "Open tabs are unavailable.")? = Some(native.close_all_revision);
         }
     }
-    if session.tab_scope(&origin).await != opening_scope {
+    if session.tab_scope(&origin).await != opening_scope
+        || (restoration_scope.is_some()
+            && session.tab_restoration_scope(&origin).await.as_deref() != restoration_scope)
+    {
         #[cfg(not(target_os = "android"))]
         if let Some(view) = app.get_webview(&tab.label) {
             view.close()
@@ -1892,7 +2030,16 @@ async fn reconcile_scope(
     session: &SessionManager,
     embedded: &EmbeddedViewState,
 ) -> Result<(), String> {
-    let scope = session.tab_scope(&crate::saved_origin(app)?).await;
+    reconcile_scope_at_origin(app, session, embedded, &crate::saved_origin(app)?).await
+}
+
+async fn reconcile_scope_at_origin<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    session: &SessionManager,
+    embedded: &EmbeddedViewState,
+    origin: &DigitalFortressOrigin,
+) -> Result<(), String> {
+    let scope = session.tab_scope(origin).await;
     let previous = embedded
         .scope
         .lock()
@@ -1922,6 +2069,25 @@ async fn reconcile_scope(
             .map_err(|_| "Open tabs are unavailable.")? = None;
     }
     Ok(())
+}
+
+// @spec CLIENT-132
+pub fn session_tabs_changed(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let embedded = app.state::<EmbeddedViewState>();
+        let _lifecycle = embedded.lifecycle.lock().await;
+        if let Err(error) = reconcile_scope(&app, &app.state::<SessionManager>(), &embedded).await {
+            match embedded.warning.lock() {
+                Ok(mut warning) => *warning = Some(error.clone()),
+                Err(_) => eprintln!("The website tab warning state is unavailable."),
+            }
+            #[cfg(target_os = "android")]
+            report_native_tab_failure(&app, error).await;
+            #[cfg(not(target_os = "android"))]
+            report_open_error(&app, &error);
+        }
+    });
 }
 
 // @spec CLIENT-126 CLIENT-130 CLIENT-131 CLIENT-132 CLIENT-133
@@ -1957,7 +2123,10 @@ pub async fn get_embedded_tabs(
         .map_err(|_| "The tab account is unavailable.")?
         .clone();
     let restoration = if restored_scope != current_scope {
-        session.saved_tabs(&origin).await?
+        match record_restoration_read(session.saved_tabs(&origin).await, &embedded) {
+            Ok(record) => record,
+            Err(_) => None, // The snapshot retains the explicit storage warning and live tabs.
+        }
     } else {
         None
     };
@@ -1967,8 +2136,10 @@ pub async fn get_embedded_tabs(
         *embedded
             .restored
             .lock()
-            .map_err(|_| "Open tabs are unavailable.")? = Some(scope);
-        restore_list(&app, &session, &embedded, &list).await?;
+            .map_err(|_| "Open tabs are unavailable.")? = Some(scope.clone());
+        let restoration_succeeded = restore_list(&app, &session, &embedded, &scope, &list)
+            .await
+            .is_ok();
         if !viewer_was_visible {
             // Restore the list without taking the user's catalog away during startup.
             show_catalog_unlocked(&app).await?;
@@ -1979,12 +2150,12 @@ pub async fn get_embedded_tabs(
             .lock()
             .map_err(|_| "Open tabs are unavailable.")?
             .is_some();
-        if list.ids.is_empty() && current.ids.is_empty() {
+        if restoration_succeeded && list.ids.is_empty() && current.ids.is_empty() {
             *embedded
                 .saved
                 .lock()
                 .map_err(|_| "Open tabs are unavailable.")? = Some(current);
-        } else if !pending {
+        } else if restoration_succeeded && !pending {
             let _ = persist_tabs(&app, &embedded).await; // The snapshot below carries any storage failure.
         }
     }
@@ -2230,13 +2401,78 @@ async fn restore_list(
     app: &AppHandle,
     session: &SessionManager,
     embedded: &EmbeddedViewState,
+    scope: &str,
     list: &SavedTabs,
 ) -> Result<(), String> {
-    let list = restoration_plan(embedded, list)?;
     let origin = crate::saved_origin(app)?;
+    let result = restore_list_in_scope(app, session, embedded, scope, list).await;
+    if session.tab_scope(&origin).await.as_deref() != Some(scope) {
+        reconcile_scope(app, session, embedded).await?;
+        let error = "The account or instance changed while restoring website tabs.".to_owned();
+        *embedded
+            .warning
+            .lock()
+            .map_err(|_| "Open tabs are unavailable.")? = Some(error.clone());
+        return Err(error);
+    }
+    if let Err(error) = &result {
+        *embedded
+            .pending_restore
+            .lock()
+            .map_err(|_| "Open tabs are unavailable.")? = Some(list.clone());
+        *embedded
+            .warning
+            .lock()
+            .map_err(|_| "Open tabs are unavailable.")? = Some(error.clone());
+    }
+    result
+}
+
+async fn require_restoration_scope(
+    session: &SessionManager,
+    origin: &DigitalFortressOrigin,
+    scope: &str,
+) -> Result<(), String> {
+    if session.tab_restoration_scope(origin).await.as_deref() != Some(scope) {
+        return Err(
+            "Refresh the current catalog and profile before restoring website tabs.".into(),
+        );
+    }
+    Ok(())
+}
+
+fn record_restoration_read(
+    result: Result<Option<(String, SavedTabs)>, String>,
+    embedded: &EmbeddedViewState,
+) -> Result<Option<(String, SavedTabs)>, String> {
+    if let Err(error) = &result {
+        *embedded
+            .warning
+            .lock()
+            .map_err(|_| "Open tabs are unavailable.")? = Some(format!(
+            "Saved website tabs could not be read: {error}. Retry saving after fixing storage, or use Close all to discard the saved list."
+        ));
+    }
+    result
+}
+
+async fn restore_list_in_scope(
+    app: &AppHandle,
+    session: &SessionManager,
+    embedded: &EmbeddedViewState,
+    scope: &str,
+    list: &SavedTabs,
+) -> Result<(), String> {
+    let origin = crate::saved_origin(app)?;
+    require_restoration_scope(session, &origin, scope).await?;
+    let list = restoration_plan(embedded, list)?;
     for id in &list.ids {
-        if session.embedded_site(&origin, id).await.is_some()
-            && let Err(error) = open_tab_unlocked(app, session, embedded, id).await
+        require_restoration_scope(session, &origin, scope).await?;
+        if session
+            .restoration_site(&origin, scope, id)
+            .await?
+            .is_some()
+            && let Err(error) = open_tab_unlocked(app, session, embedded, id, Some(scope)).await
         {
             order_restored_tabs(embedded, &list)?;
             #[cfg(target_os = "android")]
@@ -2263,6 +2499,7 @@ async fn restore_list(
     if let Some(id) = list.selected_id.as_deref()
         && tab_list(embedded)?.ids.iter().any(|open| open == id)
     {
+        require_restoration_scope(session, &origin, scope).await?;
         select_tab_unlocked(app, embedded, id).await?;
     }
     *embedded
@@ -2283,13 +2520,20 @@ pub async fn restore_embedded_tabs(
     let _lifecycle = embedded.lifecycle.lock().await;
     let session = app.state::<SessionManager>();
     reconcile_scope(&app, &session, &embedded).await?;
+    let scope = embedded
+        .restored
+        .lock()
+        .map_err(|_| "Open tabs are unavailable.")?
+        .clone()
+        .ok_or("There is no validated restoration scope.")?;
+    require_restoration_scope(&session, &crate::saved_origin(&app)?, &scope).await?;
     let list = embedded
         .pending_restore
         .lock()
         .map_err(|_| "Open tabs are unavailable.")?
         .clone()
         .ok_or("There are no tabs waiting for restoration.")?;
-    restore_list(&app, &session, &embedded, &list).await?;
+    restore_list(&app, &session, &embedded, &scope, &list).await?;
     let pending = embedded
         .pending_restore
         .lock()

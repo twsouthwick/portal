@@ -184,6 +184,11 @@ rebuilds lost WebViews only from their validated entry URLs. Native user
 mutations notify Rust directly, independently of hidden catalog polling; the
 host reads the latest native snapshot under its lifecycle lock and forwards
 storage warnings to the foreground viewer.
+Live catalog/profile updates also reconcile tab scope without waiting for UI
+polling. Restoration pins its original account/instance and validates the
+current catalog/profile before each destination lookup and retry. Unreadable
+saved-tab storage is reported without hiding live controls; Close all can
+explicitly discard the saved list, including when no live tabs remain.
 
 Restart restoration uses a separate `open-tabs` encrypted file scoped to origin,
 server instance, issuer, and subject, protected by the existing secure profile

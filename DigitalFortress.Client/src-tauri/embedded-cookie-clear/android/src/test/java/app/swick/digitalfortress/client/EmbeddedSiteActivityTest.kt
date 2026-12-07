@@ -1,5 +1,8 @@
 package app.swick.digitalfortress.client
 
+import android.app.ActivityManager
+import android.content.Context
+import android.content.Intent
 import android.os.Looper
 import android.os.Bundle
 import android.webkit.CookieManager
@@ -17,6 +20,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowWebView
+import org.robolectric.shadows.ShadowAppTask
 import app.tauri.plugin.Channel
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.json.JSONObject
@@ -52,6 +56,25 @@ class EmbeddedSiteActivityTest {
         }
     }
 
+    class CatalogTaskActivity : AppCompatActivity() {
+        override fun getTaskId(): Int = 41
+    }
+
+    @Implements(ActivityManager.AppTask::class)
+    class RecordingAppTaskShadow : ShadowAppTask() {
+        companion object {
+            val starts = mutableListOf<Pair<Int, Intent>>()
+            var removedDuringStart = false
+        }
+
+        @Suppress("DEPRECATION")
+        @Implementation
+        override fun startActivity(context: Context, intent: Intent, options: Bundle?) {
+            starts.add(getTaskInfo().persistentId to Intent(intent))
+            require(!removedDuringStart) { "The original task was removed." }
+        }
+    }
+
     @After
     fun cleanup() {
         EmbeddedSiteActivity.close()
@@ -70,6 +93,152 @@ class EmbeddedSiteActivityTest {
 
     private fun openTab(portal: AppCompatActivity, id: String, url: String = "https://media.example.com/first") {
         EmbeddedSiteActivity.openTab(portal, id, url, "https://identity.example.com", id, {}, { fail(it) })
+    }
+
+    // @spec CLIENT-127 CLIENT-132 CLIENT-133
+    @Suppress("DEPRECATION")
+    @Test
+    @Config(shadows = [RecordingAppTaskShadow::class])
+    fun catalogReturnsUseTheTrustedOriginalTaskAndFallBackIfThatTaskDisappears() {
+        RecordingAppTaskShadow.starts.clear()
+        val catalog = Robolectric.buildActivity(CatalogTaskActivity::class.java)
+        catalog.get().setTheme(androidx.appcompat.R.style.Theme_AppCompat)
+        catalog.setup()
+        val original = catalog.get()
+        EmbeddedSiteActivity.openTab(original, "A", "https://media.example.com/first",
+            "https://identity.example.com", "A", {}, { fail(it) })
+        val embedded = Robolectric.buildActivity(EmbeddedSiteActivity::class.java,
+            shadowOf(original).nextStartedActivity).setup().get()
+        val manager = embedded.getSystemService(ActivityManager::class.java)
+        fun task(id: Int): ActivityManager.AppTask = ShadowAppTask.newInstance().also {
+            shadowOf(it).setTaskInfo(ActivityManager.RecentTaskInfo().apply {
+                persistentId = id
+                baseIntent = Intent().setComponent(original.componentName)
+                    .setData(android.net.Uri.parse("https://evil.example.com/untrusted"))
+                    .putExtra("siteUrl", "https://evil.example.com/untrusted")
+            })
+        }
+        shadowOf(manager).setAppTasks(listOf(task(42), task(original.taskId)))
+        catalog.pause().stop().destroy()
+        try {
+            EmbeddedSiteActivity.showCatalog()
+            val (id, returned) = RecordingAppTaskShadow.starts.single()
+            assertEquals(41, id)
+            assertEquals(original.componentName, returned.component)
+            assertEquals(0, returned.flags and Intent.FLAG_ACTIVITY_NEW_TASK)
+            assertTrue(returned.flags and Intent.FLAG_ACTIVITY_REORDER_TO_FRONT != 0)
+            assertTrue(returned.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP != 0)
+            assertNull(returned.data)
+            assertNull(returned.extras)
+            assertNull(shadowOf(embedded).nextStartedActivity)
+            RecordingAppTaskShadow.removedDuringStart = true
+            EmbeddedSiteActivity.showCatalog()
+            val fallback = shadowOf(embedded).nextStartedActivity
+            assertEquals(original.componentName, fallback.component)
+            assertTrue(fallback.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+            assertNull(fallback.data)
+            assertNull(fallback.extras)
+            assertEquals(listOf("A"), EmbeddedSiteActivity.tabs().tabs.map { it.id })
+            assertFalse(embedded.isFinishing)
+        } finally {
+            RecordingAppTaskShadow.removedDuringStart = false
+            shadowOf(manager).setAppTasks(emptyList())
+            if (EmbeddedSiteActivity.tabs().tabs.isNotEmpty()) EmbeddedSiteActivity.selectTab(portal(), "A")
+        }
+    }
+
+    // @spec CLIENT-127 CLIENT-132 CLIENT-133
+    @Test
+    fun catalogAndEmptyHistoryBackRecreateDestroyedCatalogWithoutLosingTabsOrCopyingLaunchData() {
+        val catalog = Robolectric.buildActivity(AppCompatActivity::class.java)
+        catalog.get().setTheme(androidx.appcompat.R.style.Theme_AppCompat)
+        catalog.setup()
+        val original = catalog.get()
+        original.intent.data = android.net.Uri.parse("https://evil.example.com/untrusted")
+        original.intent.putExtra("siteUrl", "https://evil.example.com/untrusted")
+        val component = original.componentName
+        openTab(original, "A")
+        val embedded = Robolectric.buildActivity(EmbeddedSiteActivity::class.java,
+            shadowOf(original).nextStartedActivity).setup().get()
+        val view = views(embedded).single()
+        CookieManager.getInstance().setCookie("https://media.example.com", "session=retained")
+        catalog.pause().stop().destroy()
+        assertTrue(original.isDestroyed)
+        try {
+            EmbeddedSiteActivity.showCatalog()
+            val returned = shadowOf(embedded).nextStartedActivity
+            assertEquals(component, returned.component)
+            assertTrue(returned.flags and android.content.Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+            assertTrue(returned.flags and android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT != 0)
+            assertEquals(0, returned.flags and android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            assertNull(returned.data)
+            assertNull(returned.extras)
+            val recreated = Robolectric.buildActivity(AppCompatActivity::class.java, returned)
+            recreated.get().setTheme(androidx.appcompat.R.style.Theme_AppCompat)
+            recreated.setup()
+            assertNotSame(original, recreated.get())
+            assertSame(view, views(embedded).single())
+            assertFalse(embedded.isFinishing)
+            embedded.onBackPressedDispatcher.onBackPressed()
+            val back = shadowOf(embedded).nextStartedActivity
+            assertEquals(component, back.component)
+            assertNull(back.data)
+            assertNull(back.extras)
+            assertFalse(embedded.isFinishing)
+            assertSame(view, views(embedded).single())
+            assertEquals(listOf("A"), EmbeddedSiteActivity.tabs().tabs.map { it.id })
+            assertEquals("session=retained", CookieManager.getInstance().getCookie("https://media.example.com"))
+        } finally {
+            if (EmbeddedSiteActivity.tabs().tabs.isNotEmpty()) EmbeddedSiteActivity.selectTab(portal(), "A")
+        }
+    }
+
+    // @spec CLIENT-127 CLIENT-128 CLIENT-132 CLIENT-133
+    @Test
+    fun finalCloseRecreatesDestroyedCatalogBeforeReleasingTheLastView() {
+        closeAfterCatalogDestruction(false)
+    }
+
+    // @spec CLIENT-127 CLIENT-129 CLIENT-132 CLIENT-133
+    @Test
+    fun closeAllRecreatesDestroyedCatalogBeforeReleasingEveryView() {
+        closeAfterCatalogDestruction(true)
+    }
+
+    private fun closeAfterCatalogDestruction(closeAll: Boolean) {
+        val catalog = Robolectric.buildActivity(AppCompatActivity::class.java)
+        catalog.get().setTheme(androidx.appcompat.R.style.Theme_AppCompat)
+        catalog.setup()
+        val original = catalog.get()
+        val component = original.componentName
+        openTab(original, "A")
+        val embedded = Robolectric.buildActivity(EmbeddedSiteActivity::class.java,
+            shadowOf(original).nextStartedActivity).setup().get()
+        if (closeAll) openTab(original, "B")
+        val openedViews = views(embedded)
+        val revision = EmbeddedSiteActivity.tabs().closeAllRevision
+        CookieManager.getInstance().setCookie("https://media.example.com", "session=retained")
+        catalog.pause().stop().destroy()
+        val recreated = portal()
+        assertTrue(original.isDestroyed)
+        assertFalse(recreated.isDestroyed)
+        try {
+            if (closeAll) embedded.window.decorView.findViewWithTag<android.widget.Button>("embedded-close-all").performClick()
+            else embedded.window.decorView.findViewWithTag<android.widget.ImageButton>("embedded-close").performClick()
+            assertTrue(embedded.isFinishing)
+            assertTrue(EmbeddedSiteActivity.tabs().tabs.isEmpty())
+            assertFalse(EmbeddedSiteActivity.tabs().viewerVisible)
+            assertEquals(revision + if (closeAll) 1 else 0, EmbeddedSiteActivity.tabs().closeAllRevision)
+            openedViews.forEach { assertTrue(shadowOf(it).wasDestroyCalled()) }
+            val returned = shadowOf(embedded).nextStartedActivity
+            assertEquals(component, returned.component)
+            assertTrue(returned.flags and android.content.Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+            assertNull(returned.data)
+            assertNull(returned.extras)
+            assertEquals("session=retained", CookieManager.getInstance().getCookie("https://media.example.com"))
+        } finally {
+            EmbeddedSiteActivity.tabs().selectedId?.let { EmbeddedSiteActivity.selectTab(recreated, it) }
+        }
     }
 
     // @spec CLIENT-125 CLIENT-126 CLIENT-127 CLIENT-130 CLIENT-131 CLIENT-133

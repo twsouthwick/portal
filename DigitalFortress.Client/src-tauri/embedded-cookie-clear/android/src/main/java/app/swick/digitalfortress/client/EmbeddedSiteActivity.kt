@@ -1,6 +1,8 @@
 package app.swick.digitalfortress.client
 
 import android.app.Activity
+import android.app.ActivityManager
+import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
@@ -48,7 +50,7 @@ class EmbeddedSiteActivity : AppCompatActivity() {
     private var selectedId: String? = null
     private var viewerVisible = false
     private lateinit var content: FrameLayout
-    private var portal: WeakReference<Activity>? = null
+    private var catalog: CatalogTarget? = null
 
     // @spec CLIENT-125 CLIENT-126 CLIENT-130 CLIENT-131 CLIENT-133
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,7 +63,7 @@ class EmbeddedSiteActivity : AppCompatActivity() {
         }
         content = FrameLayout(this)
         setContentView(content)
-        portal = if (acceptsPending) pending.first().portal else retainedPortal
+        catalog = if (acceptsPending) pending.first().catalog else retainedCatalog
         active = WeakReference(this)
         // Rebuild only host-approved entry URLs held in this process. Framework
         // bundles are never a source of URLs, identities, or WebView history.
@@ -97,8 +99,8 @@ class EmbeddedSiteActivity : AppCompatActivity() {
     }
 
     private fun drainPending() {
-        portal = pending.firstOrNull()?.portal ?: portal
-        retainedPortal = portal
+        catalog = pending.firstOrNull()?.catalog ?: catalog
+        retainedCatalog = catalog
         pendingLaunchId = null
         while (pending.isNotEmpty() && !isFinishing) {
             val next = pending.removeAt(0)
@@ -289,11 +291,29 @@ class EmbeddedSiteActivity : AppCompatActivity() {
     }
 
     // @spec CLIENT-127
+    @Suppress("DEPRECATION")
     private fun returnToCatalog() {
-        val original = portal?.get()?.takeUnless { it.isFinishing || it.isDestroyed }
-            ?: error("The original Digital Fortress catalog is unavailable.")
-        startActivity(Intent(this, original.javaClass)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        val target = catalog ?: error("The original Digital Fortress catalog is unavailable.")
+        val intent = Intent().setComponent(target.component)
+            .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val task = getSystemService(ActivityManager::class.java)?.appTasks?.firstOrNull {
+            try {
+                // persistentId works on API 21+ even when the task has no live Activity.
+                it.taskInfo.persistentId == target.taskId
+            } catch (error: IllegalArgumentException) {
+                android.util.Log.w("DigitalFortressEmbedded", "A catalog task was removed during lookup", error)
+                false
+            }
+        }
+        if (task != null) {
+            try {
+                task.startActivity(this, intent, null)
+                return
+            } catch (error: IllegalArgumentException) {
+                android.util.Log.w("DigitalFortressEmbedded", "The original catalog task was removed during launch", error)
+            }
+        }
+        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun openExternal(url: String) {
@@ -422,15 +442,16 @@ class EmbeddedSiteActivity : AppCompatActivity() {
         openTabs.clear()
         selectedId = null
         viewerVisible = false
-        portal = null
+        catalog = null
         if (active?.get() === this) active = null
         super.onDestroy()
     }
 
     companion object {
+        private data class CatalogTarget(val component: ComponentName, val taskId: Int)
         private data class OpenRequest(
             val requestId: String, val siteId: String, val url: String, val issuer: String, val name: String,
-            val portal: WeakReference<Activity>, val opened: () -> Unit, val failed: (String) -> Unit,
+            val catalog: CatalogTarget, val opened: () -> Unit, val failed: (String) -> Unit,
         )
         private val pending = mutableListOf<OpenRequest>()
         private var pendingLaunchId: String? = null
@@ -439,7 +460,7 @@ class EmbeddedSiteActivity : AppCompatActivity() {
         private data class RetainedTab(val id: String, val url: String, val issuer: String, val name: String)
         private val retained = linkedMapOf<String, RetainedTab>()
         private var retainedSelectedId: String? = null
-        private var retainedPortal: WeakReference<Activity>? = null
+        private var retainedCatalog: CatalogTarget? = null
         private var mutationChannel: WeakReference<Channel>? = null
         private var tabWarning: String? = null
 
@@ -504,10 +525,10 @@ class EmbeddedSiteActivity : AppCompatActivity() {
                 return
             }
             val request = OpenRequest(UUID.randomUUID().toString(), siteId, url, issuerOrigin, siteName,
-                WeakReference(portal), opened, failed)
-            retainedPortal = request.portal
+                CatalogTarget(portal.componentName, portal.taskId), opened, failed)
+            retainedCatalog = request.catalog
             active?.get()?.takeUnless { it.isFinishing || it.isDestroyed }?.let { activity ->
-                activity.portal = request.portal
+                activity.catalog = request.catalog
                 try {
                     activity.bringToFront(portal)
                     activity.completeOpen(request)
@@ -548,7 +569,7 @@ class EmbeddedSiteActivity : AppCompatActivity() {
                 retained.clear()
                 retainedSelectedId = null
             }
-            if (retained.isEmpty()) retainedPortal = null
+            if (retained.isEmpty()) retainedCatalog = null
         }
 
         // @spec CLIENT-126 CLIENT-127 CLIENT-130 CLIENT-131 CLIENT-133
@@ -601,7 +622,7 @@ class EmbeddedSiteActivity : AppCompatActivity() {
                 if (retainedSelectedId == siteId) {
                     retainedSelectedId = ids.getOrNull(index + 1) ?: ids.getOrNull(index - 1)
                 }
-                if (retained.isEmpty()) retainedPortal = null
+                if (retained.isEmpty()) retainedCatalog = null
             } else require(cancelled.isNotEmpty()) { "This website tab is no longer open." }
         }
 

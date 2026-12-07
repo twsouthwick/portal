@@ -1056,6 +1056,10 @@ impl SessionManager {
         if active.stored.account.origin != origin.as_str() {
             return None;
         }
+        self.resolve_embedded_site(active, site_id)
+    }
+
+    fn resolve_embedded_site(&self, active: &Active, site_id: &str) -> Option<EmbeddedSite> {
         let (site_name, site_url_string) = self.site_destination(active, site_id)?;
         let site_url_string = site_url_string.trim();
         if !site_url_string.get(..8).is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://")) {
@@ -1083,6 +1087,32 @@ impl SessionManager {
         })
     }
 
+    /// Resolves restoration destinations atomically against their original validated scope.
+    /// @spec CLIENT-131 CLIENT-132
+    pub async fn restoration_site(&self, origin: &DigitalFortressOrigin, scope: &str, site_id: &str) -> Result<Option<EmbeddedSite>, String> {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        let active = state.active.as_ref().ok_or("Sign in before restoring website tabs.")?;
+        if Self::restoration_scope(active, origin).as_deref() != Some(scope) {
+            return Err("Refresh the current catalog and profile before restoring website tabs.".into());
+        }
+        Ok(self.resolve_embedded_site(active, site_id))
+    }
+
+    fn restoration_scope(active: &Active, origin: &DigitalFortressOrigin) -> Option<String> {
+        if active.stored.account.origin != origin.as_str() || !active.profile_ready
+            || active.invalidated || active.access_token.is_none() || !active.manifest_ready {
+            return None;
+        }
+        Self::current_profile_scope(active)
+    }
+
+    pub async fn tab_restoration_scope(&self, origin: &DigitalFortressOrigin) -> Option<String> {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        Self::restoration_scope(state.active.as_ref()?, origin)
+    }
+
     /// Identifies the current account/instance, including while its validated cache is offline.
     pub async fn tab_scope(&self, origin: &DigitalFortressOrigin) -> Option<String> {
         let mut state = self.state.lock().await;
@@ -1097,10 +1127,7 @@ impl SessionManager {
         let mut state = self.state.lock().await;
         self.load(&mut state);
         let Some(active) = state.active.as_ref() else { return Ok(None) };
-        if active.stored.account.origin != origin.as_str() { return Ok(None) }
-        if !active.profile_ready { return Ok(None) }
-        // Restoration waits for current server validation, not a disconnected catalog cache.
-        if active.invalidated || active.access_token.is_none() || !active.manifest_ready {
+        if Self::restoration_scope(active, origin).is_none() {
             return Ok(None);
         }
         self.read_tab_record(active)
@@ -1675,6 +1702,16 @@ mod tests {
         assert_eq!(restarted.saved_tabs(&origin).await.unwrap(), None);
         restarted.refresh_profile(&origin).await;
         assert_eq!(restarted.saved_tabs(&origin).await.unwrap().unwrap().1, tabs);
+        let scope = restarted.tab_restoration_scope(&origin).await.unwrap();
+        assert!(restarted.restoration_site(&origin, &scope, "managed:media").await.unwrap().is_some());
+        assert!(restarted.restoration_site(&origin, "obsolete-scope", "managed:media").await.is_err());
+        restarted.state.lock().await.active.as_mut().unwrap().profile_ready = false;
+        assert_eq!(restarted.tab_restoration_scope(&origin).await, None);
+        assert!(restarted.embedded_site(&origin, "managed:media").await.is_some());
+        assert!(restarted.restoration_site(&origin, &scope, "managed:media").await.is_err());
+        restarted.state.lock().await.active.as_mut().unwrap().profile_ready = true;
+        restarted.state.lock().await.active.as_mut().unwrap().manifest_ready = false;
+        assert!(restarted.restoration_site(&origin, &scope, "managed:media").await.is_err());
         let owner = store.load().unwrap().unwrap().account;
         restarted.sign_out().await.unwrap();
         assert!(!crate::cache::tabs_path(dir.path(), &owner, "instance-a").exists());

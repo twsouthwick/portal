@@ -97,7 +97,10 @@ impl LiveSubscription {
                     return;
                 }
                 let _ = match update {
-                    LiveUpdate::View(view) => app.emit("session-view", view),
+                    LiveUpdate::View(view) => {
+                        embedded::session_tabs_changed(&app);
+                        app.emit("session-view", view)
+                    },
                     LiveUpdate::Connection(state) => app.emit("session-connection", state),
                 };
             })
@@ -112,7 +115,10 @@ impl LiveSubscription {
                     return;
                 }
                 let _ = match update {
-                    ProfileLiveUpdate::View(view) => app.emit("profile-view", view),
+                    ProfileLiveUpdate::View(view) => {
+                        embedded::session_tabs_changed(&app);
+                        app.emit("profile-view", view)
+                    },
                     ProfileLiveUpdate::Connection(state) => app.emit("profile-connection", state),
                 };
             })
@@ -224,6 +230,7 @@ async fn session_startup(
 ) -> Result<SessionView, String> {
     let origin = saved_origin(&app)?;
     let view = session.startup(&origin).await;
+    embedded::session_tabs_changed(&app);
     if view.status == SessionStatus::SignedOut {
         live.stop();
     } else {
@@ -235,19 +242,25 @@ async fn session_startup(
 /// @spec CLIENT-016 CLIENT-018 CLIENT-019 CLIENT-020 CLIENT-040
 #[tauri::command]
 async fn refresh_manifest(app: AppHandle, session: State<'_, SessionManager>) -> Result<SessionView, String> {
-    Ok(session.refresh(&saved_origin(&app)?).await)
+    let view = session.refresh(&saved_origin(&app)?).await;
+    embedded::session_tabs_changed(&app);
+    Ok(view)
 }
 
 /// @spec CLIENT-100 CLIENT-110 CLIENT-108
 #[tauri::command]
 async fn profile_startup(app: AppHandle, session: State<'_, SessionManager>) -> Result<ProfileView, String> {
-    Ok(session.profile_startup(&saved_origin(&app)?).await)
+    let view = session.profile_startup(&saved_origin(&app)?).await;
+    embedded::session_tabs_changed(&app);
+    Ok(view)
 }
 
 /// @spec CLIENT-099 CLIENT-108 CLIENT-109
 #[tauri::command]
 async fn refresh_profile(app: AppHandle, session: State<'_, SessionManager>) -> Result<ProfileView, String> {
-    Ok(session.refresh_profile(&saved_origin(&app)?).await)
+    let view = session.refresh_profile(&saved_origin(&app)?).await;
+    embedded::session_tabs_changed(&app);
+    Ok(view)
 }
 
 /// @spec CLIENT-113 CLIENT-114 CLIENT-108 CLIENT-121
@@ -256,7 +269,9 @@ async fn save_personal_site(
     app: AppHandle, session: State<'_, SessionManager>, scope: String,
     id: Option<String>, expected: Option<serde_json::Value>, fields: Option<serde_json::Value>,
 ) -> Result<ProfileView, String> {
-    Ok(session.save_personal_site(&saved_origin(&app)?, &scope, id.as_deref(), expected.as_ref(), fields).await)
+    let view = session.save_personal_site(&saved_origin(&app)?, &scope, id.as_deref(), expected.as_ref(), fields).await;
+    embedded::session_tabs_changed(&app);
+    Ok(view)
 }
 
 /// @spec CLIENT-107 CLIENT-108
@@ -264,7 +279,9 @@ async fn save_personal_site(
 async fn save_hide_offline_apps(
     app: AppHandle, session: State<'_, SessionManager>, scope: String, value: bool,
 ) -> Result<ProfileView, String> {
-    Ok(session.save_hide_offline_apps(&saved_origin(&app)?, &scope, value).await)
+    let view = session.save_hide_offline_apps(&saved_origin(&app)?, &scope, value).await;
+    embedded::session_tabs_changed(&app);
+    Ok(view)
 }
 
 /// @spec CLIENT-111 CLIENT-108
@@ -272,7 +289,9 @@ async fn save_hide_offline_apps(
 async fn migrate_hide_offline_apps(
     app: AppHandle, session: State<'_, SessionManager>, scope: String, id: String, value: bool,
 ) -> Result<ProfileView, String> {
-    Ok(session.migrate_hide_offline_apps(&saved_origin(&app)?, &scope, &id, value).await)
+    let view = session.migrate_hide_offline_apps(&saved_origin(&app)?, &scope, &id, value).await;
+    embedded::session_tabs_changed(&app);
+    Ok(view)
 }
 
 /// Opens the system browser and waits for the redirect, cancellation, or timeout.
@@ -317,6 +336,7 @@ async fn sign_in(
     slot.cancel.lock().unwrap().take();
     match outcome {
         Ok(view) => {
+            embedded::session_tabs_changed(&app);
             start_live(&app, &session, &live, &origin).await;
             Ok(view)
         }

@@ -1141,6 +1141,12 @@ WebViews from validated entry URLs, never from Bundle navigation data. Native
 user mutations notify the Rust host independently of catalog visibility.
 The host serializes reconciliation with tab commands, reads the latest native
 snapshot, and reports persistence warnings in the foreground native frame.
+Live catalog/profile updates reconcile scope independently of UI polling.
+Restoration carries its original scope through destination resolution and
+awaited operations; retries require current catalog/profile validation.
+Obsolete results are discarded rather than retained for another account.
+Unreadable restoration storage does not prevent live-tab enumeration. Its
+warning exposes retry and explicit Close all recovery of the saved list.
 
 ## Decisions & Alternatives
 

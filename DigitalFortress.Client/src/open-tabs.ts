@@ -46,7 +46,7 @@ export function renderTabStrip(
   const closeAll = document.createElement('button');
   closeAll.type = 'button';
   closeAll.textContent = 'Close all';
-  closeAll.disabled = snapshot.tabs.length === 0;
+  closeAll.disabled = snapshot.tabs.length === 0 && !snapshot.warning && !snapshot.restorationPending;
   closeAll.setAttribute('data-tab-action', 'all');
   controls.set('all:', closeAll);
   closeAll.addEventListener('click', () => control('close_all_embedded_tabs'));

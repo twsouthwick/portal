@@ -301,6 +301,21 @@ it('does not steal keyboard focus outside the tab strip when its snapshot change
   assert.equal(page.activeElement, page.elements['settings-button']);
 });
 
+// @spec CLIENT-129 CLIENT-130
+it('offers Close all to discard unreadable saved tabs even with no live tabs', async () => {
+  let warning: string | null = 'Saved website tabs could not be read. Close all discards the saved list.';
+  const page = await catalogPage({ sites: [] }, { commands: {
+    get_embedded_tabs: () => ({ tabs: [], selectedId: null, warning }),
+    close_all_embedded_tabs: () => { warning = null; },
+  } });
+  await page.tickNetwork();
+  const root = page.elements['catalog-tabs'];
+  assert.equal(root.children[1].disabled, false);
+  await root.children[1].click();
+  assert.ok(page.calls.some(call => call.command === 'close_all_embedded_tabs'));
+  assert.equal(root.hidden, true);
+});
+
 // @spec CLIENT-131 CLIENT-133
 it('keeps a restoration retry visible even after a successful save clears the storage warning', async () => {
   const page = await catalogPage({ sites: [] }, { commands: {
