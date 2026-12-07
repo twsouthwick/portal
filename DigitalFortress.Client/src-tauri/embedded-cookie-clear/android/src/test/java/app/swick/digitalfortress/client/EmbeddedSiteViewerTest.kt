@@ -326,10 +326,10 @@ class EmbeddedSiteViewerTest {
     }
 
     private fun popup(view: WebView): WebView {
-        val transport = WebView.WebViewTransport()
+        val transport = view.WebViewTransport()
         val result = Message.obtain(Handler(Looper.getMainLooper())).apply { obj = transport }
         assertTrue(view.webChromeClient!!.onCreateWindow(view, false, true, result))
-        return transport.webView
+        return requireNotNull(transport.webView)
     }
 
     // @spec CLIENT-051 CLIENT-133
