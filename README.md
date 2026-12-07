@@ -27,7 +27,8 @@ access control.
   Refresh beside Home reloads the current page without clearing history or
   cookies; Android also supports pulling down to refresh at the top of the page.
 - **Native website tabs** on Android, Windows, and Linux: keep multiple websites
-  open, switch from the viewer or catalog, close one tab, or immediately
+  open in the same app window, use the grid button in the viewer or catalog
+  to open a tab overview, resume a website, close one tab, or immediately
   **Close all**. Opening a site again resumes its existing tab. Catalog and
   Back at the start of history keep tabs open; Close removes only the selected
   tab. Closing the final tab or Close all returns to the catalog without

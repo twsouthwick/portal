@@ -8,7 +8,6 @@ const back = $<HTMLButtonElement>('frame-back');
 const home = $<HTMLButtonElement>('frame-home');
 const refresh = $<HTMLButtonElement>('frame-refresh');
 const close = $<HTMLButtonElement>('frame-close');
-const catalog = $<HTMLButtonElement>('frame-catalog');
 let lastTabs = '';
 let tabBusy = false;
 
@@ -16,21 +15,24 @@ async function refreshTabs() {
   const snapshot = await invoke<TabSnapshot>('get_embedded_tabs');
   const serialized = JSON.stringify(snapshot);
   if (serialized !== lastTabs) {
-    renderTabStrip($('frame-tabs'), snapshot, controlTab, $('frame-catalog'));
+    renderTabStrip($('frame-tabs'), snapshot, controlTab, home,
+      open => invoke('set_embedded_overview', { open }), true);
     if (lastTabs) await resize();
     lastTabs = serialized;
   }
 }
 
 async function controlTab(command: string, id?: string) {
-  if (tabBusy) return;
+  if (tabBusy) return false;
   tabBusy = true;
   error.hidden = true;
   try {
     await invoke(command, id ? { siteId: id } : undefined);
     await refreshTabs();
+    return true;
   } catch (cause) {
     report(cause);
+    return false;
   } finally {
     tabBusy = false;
   }
@@ -77,7 +79,6 @@ back.addEventListener('click', () => navigate(back, 'embedded_site_back'));
 home.addEventListener('click', () => navigate(home, 'embedded_site_home'));
 refresh.addEventListener('click', () => navigate(refresh, 'embedded_site_refresh'));
 close.addEventListener('click', () => navigate(close, 'close_embedded_site'));
-catalog.addEventListener('click', () => navigate(catalog, 'embedded_site_catalog'));
 
 /** @spec CLIENT-063 CLIENT-066 */
 async function resize() {

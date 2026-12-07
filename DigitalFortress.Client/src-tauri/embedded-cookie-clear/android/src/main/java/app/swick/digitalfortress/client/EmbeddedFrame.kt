@@ -27,7 +27,7 @@ import android.webkit.WebView
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
-import android.widget.HorizontalScrollView
+import android.widget.ScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -40,7 +40,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import java.net.URI
 
-// Called only by the dedicated embedded activity, never the Digital Fortress activity.
+// Trusted native chrome, outside the remote document and its WebView.
 @Keep
 object EmbeddedFrame {
     // @spec CLIENT-055 CLIENT-063 CLIENT-064 CLIENT-065 CLIENT-066 CLIENT-087 CLIENT-088 CLIENT-095 CLIENT-096 CLIENT-097 CLIENT-122 CLIENT-123 CLIENT-124 CLIENT-126 CLIENT-127 CLIENT-128 CLIENT-129
@@ -125,6 +125,14 @@ object EmbeddedFrame {
             addView(LocationRow(activity, title, divider, pageTitle), LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f,
             ))
+            if (closeAllTabs != null) addView(ImageButton(activity).apply {
+                tag = "embedded-tab-count"
+                contentDescription = "Open tabs"
+                setImageDrawable(FrameActionIcon("grid"))
+                minimumWidth = (44 * density).toInt()
+                minimumHeight = (44 * density).toInt()
+                setOnClickListener { setOverview(webView, true) }
+            }, LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt()))
             addView(homeButton, LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt()))
             addView(refreshButton, LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt()))
             addView(closeButton, LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt()))
@@ -138,9 +146,20 @@ object EmbeddedFrame {
             setPadding(padding, (4 * density).toInt(), padding, (4 * density).toInt())
             visibility = View.GONE
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        // @spec CLIENT-126 CLIENT-127 CLIENT-129
-        if (closeAllTabs != null) {
-            frame.addView(LinearLayout(activity).apply {
+        val overview = ScrollView(activity).apply {
+            tag = "embedded-tabs"
+            isFillViewport = true
+            visibility = View.GONE
+            addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                val padding = (12 * density).toInt()
+                setPadding(padding, padding, padding, padding)
+                addView(LinearLayout(activity).apply {
+                    tag = "embedded-tab-list"
+                    orientation = LinearLayout.VERTICAL
+                })
+                // @spec CLIENT-126 CLIENT-127 CLIENT-129
+                if (closeAllTabs != null) addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 addView(Button(activity).apply {
                     tag = "embedded-catalog"
@@ -152,14 +171,9 @@ object EmbeddedFrame {
                     text = "Close all"
                     setOnClickListener { control(activity, closeAllTabs) }
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                })
             })
         }
-        frame.addView(HorizontalScrollView(activity).apply {
-            tag = "embedded-tabs"
-            isFillViewport = true
-            visibility = View.GONE
-            addView(LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL })
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // @spec CLIENT-096
         val progress = HeaderProgress(activity).apply {
             tag = "embedded-progress"
@@ -169,7 +183,7 @@ object EmbeddedFrame {
         }
         frame.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (3 * density).toInt().coerceAtLeast(1)))
         parent.removeView(webView)
-        val content = FrameLayout(activity)
+        val content = FrameLayout(activity).apply { tag = "embedded-content" }
         content.addView(webView, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         // @spec CLIENT-095
         webView.visibility = View.INVISIBLE
@@ -201,6 +215,7 @@ object EmbeddedFrame {
         }
         refreshButton.setOnClickListener { reload() }
         frame.addView(frame.pullRefresh, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        frame.addView(overview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         parent.addView(frame, index, originalParams)
         frame.applyTheme()
         ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
@@ -213,13 +228,15 @@ object EmbeddedFrame {
 
         fun navigate() {
             try {
-                if (frame.resetHistoryOnFinish) returnToDigitalFortress()
+                if (isOverviewOpen(webView)) setOverview(webView, false)
+                else if (frame.resetHistoryOnFinish) returnToDigitalFortress()
                 else if (webView.canGoBack()) webView.goBack()
                 else returnToDigitalFortress()
             } catch (error: Exception) {
                 android.util.Log.e("DigitalFortressEmbeddedFrame", "Embedded navigation failed", error)
                 Toast.makeText(activity, "Could not return to Digital Fortress. Please try again.", Toast.LENGTH_LONG).show()
             }
+
         }
         homeButton.setOnClickListener {
             try {
@@ -239,6 +256,27 @@ object EmbeddedFrame {
         return callback
     }
 
+    // @spec CLIENT-126 CLIENT-134
+    @JvmStatic
+    fun isOverviewOpen(webView: WebView): Boolean =
+        (webView.parent?.parent?.parent as? DigitalFortressFrame)
+            ?.findViewWithTag<View>("embedded-tabs")?.visibility == View.VISIBLE
+
+    @JvmStatic
+    fun setOverview(webView: WebView, open: Boolean) {
+        val frame = webView.parent?.parent?.parent as? DigitalFortressFrame ?: return
+        val overview = frame.findViewWithTag<View>("embedded-tabs")
+        val wasOpen = overview.visibility == View.VISIBLE
+        overview.visibility = if (open) View.VISIBLE else View.GONE
+        frame.findViewWithTag<View>("embedded-content").visibility = if (open) View.GONE else View.VISIBLE
+        frame.findViewWithTag<ImageButton>("embedded-tab-count")?.let {
+            it.isSelected = open
+            if (wasOpen && !open) it.requestFocus()
+        }
+        if (open) frame.findViewWithTag<LinearLayout>("embedded-tab-list")
+            ?.let { list -> if (list.childCount > 0) (list.getChildAt(0) as ViewGroup).getChildAt(0).requestFocus() }
+    }
+
     private fun control(activity: Activity, action: () -> Unit) {
         try {
             action()
@@ -255,14 +293,15 @@ object EmbeddedFrame {
         select: (String) -> Unit, close: (String) -> Unit,
     ) {
         val frame = webView.parent?.parent?.parent as? DigitalFortressFrame ?: return
-        val strip = frame.findViewWithTag<HorizontalScrollView>("embedded-tabs")
-        val row = strip.getChildAt(0) as LinearLayout
+        val row = frame.findViewWithTag<LinearLayout>("embedded-tab-list")
         val focusedTag = row.findFocus()?.tag as? String
         val previousIds = (0 until row.childCount).mapNotNull { index ->
             ((row.getChildAt(index) as? ViewGroup)?.getChildAt(0)?.tag as? String)?.removePrefix("embedded-tab:")
         }
         row.removeAllViews()
-        strip.visibility = if (tabs.isEmpty()) View.GONE else View.VISIBLE
+        frame.findViewWithTag<ImageButton>("embedded-tab-count")?.apply {
+            contentDescription = "Open tabs (${tabs.size})"
+        }
         val density = frame.resources.displayMetrics.density
         tabs.forEach { tab ->
             val group = LinearLayout(frame.context).apply {
@@ -279,7 +318,7 @@ object EmbeddedFrame {
                 setTypeface(typeface, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
                 setOnClickListener { control(frame.context as Activity) { select(tab.id) } }
             }
-            group.addView(label)
+            group.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             group.addView(ImageButton(frame.context).apply {
                 tag = "embedded-tab-close:${tab.id}"
                 contentDescription = "Close ${tab.siteName}"
@@ -289,9 +328,6 @@ object EmbeddedFrame {
                 setOnClickListener { control(frame.context as Activity) { close(tab.id) } }
             })
             row.addView(group)
-            if (selected) strip.post {
-                if (group.parent === row && row.findFocus() == null) strip.smoothScrollTo(group.left, 0)
-            }
         }
         frame.applyTheme()
         restoreTabControlFocus(webView, focusedTag, previousIds)
@@ -300,7 +336,7 @@ object EmbeddedFrame {
     @JvmStatic
     fun focusedTabControl(webView: WebView): String? {
         val frame = webView.parent?.parent?.parent as? DigitalFortressFrame ?: return null
-        return frame.findViewWithTag<HorizontalScrollView>("embedded-tabs").findFocus()?.tag as? String
+        return frame.findViewWithTag<ScrollView>("embedded-tabs").findFocus()?.tag as? String
     }
 
     // @spec CLIENT-126 CLIENT-128
@@ -313,7 +349,7 @@ object EmbeddedFrame {
             else -> return
         }
         val frame = webView.parent?.parent?.parent as? DigitalFortressFrame ?: return
-        val strip = frame.findViewWithTag<HorizontalScrollView>("embedded-tabs")
+        val strip = frame.findViewWithTag<ScrollView>("embedded-tabs")
         val index = previousIds.indexOf(tag.removePrefix(prefix))
         val candidates = listOf(tag) + if (index >= 0) {
             (previousIds.drop(index + 1) + previousIds.take(index).asReversed()).map { "$prefix$it" }
@@ -498,11 +534,16 @@ object EmbeddedFrame {
                 path.moveTo(16.5f, 3f)
                 path.lineTo(16.5f, 8f)
                 path.lineTo(11.5f, 8f)
-            } else {
+            } else if (action == "close") {
                 path.moveTo(5f, 5f)
                 path.lineTo(15f, 15f)
                 path.moveTo(15f, 5f)
                 path.lineTo(5f, 15f)
+            } else {
+                path.addRect(3f, 3f, 8f, 8f, Path.Direction.CW)
+                path.addRect(12f, 3f, 17f, 8f, Path.Direction.CW)
+                path.addRect(3f, 12f, 8f, 17f, Path.Direction.CW)
+                path.addRect(12f, 12f, 17f, 17f, Path.Direction.CW)
             }
             canvas.drawPath(path, paint)
             canvas.restoreToCount(save)

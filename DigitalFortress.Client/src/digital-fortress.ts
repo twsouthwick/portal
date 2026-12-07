@@ -52,13 +52,15 @@ async function refreshOpenTabs() {
 }
 
 async function controlOpenTab(command: string, id?: string) {
-  if (!invoke || tabsBusy) return;
+  if (!invoke || tabsBusy) return false;
   tabsBusy = true;
   try {
     await invoke(command, id ? { siteId: id } : undefined);
     await refreshOpenTabs();
+    return true;
   } catch (cause) {
     showBanner(String(cause), { state: 'error' });
+    return false;
   } finally {
     tabsBusy = false;
   }
@@ -273,9 +275,11 @@ function pushStep(step: Step) {
 }
 
 /** Drops history entries for steps that no longer exist without re-applying them. */
+// @spec CLIENT-049 CLIENT-083
 function discardSteps(depth: number) {
   if (navDepth <= depth) return;
-  const delta = depth - navDepth;
+  const overviewEntry = window.history.state?.tabOverview === $('catalog-tabs').id ? 1 : 0;
+  const delta = depth - navDepth - overviewEntry;
   navDepth = depth;
   ignoredPops++;
   window.history.go(delta);

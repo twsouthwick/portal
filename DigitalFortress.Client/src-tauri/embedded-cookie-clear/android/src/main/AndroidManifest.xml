@@ -1,12 +1,3 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
-        <activity
-            android:name="app.swick.digitalfortress.client.EmbeddedSiteActivity"
-            android:exported="false"
-            android:taskAffinity="${applicationId}.embedded"
-            android:excludeFromRecents="true"
-            android:launchMode="singleTask"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
-            android:windowSoftInputMode="adjustResize" />
-    </application>
+    <application />
 </manifest>
