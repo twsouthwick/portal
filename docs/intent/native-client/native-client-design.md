@@ -931,8 +931,10 @@ unaffected.
 
 **Entering and exiting.** There is no visible menu item or Settings control.
 While a signed-in catalog or Settings is displayed, five activations
-(taps or clicks) of the header brand mark within three seconds toggle private
-mode. On Windows and Linux, `Ctrl+Shift+P` also toggles it. Each toggle is
+(taps, clicks, or keyboard or assistive-technology activations) of the header
+brand mark within three seconds toggle private mode. The brand mark is a
+focusable button labeled with the app name, so TalkBack and keyboard users can
+reach the Android entry point without a visible private-mode control. On Windows and Linux, `Ctrl+Shift+P` also toggles it. Each toggle is
 announced through a polite live region (`Private mode on` / `Private mode
 off`). The gesture is ignored while the sign-in panel, onboarding, or the
 embedded website viewer or a tab overview is displayed; it remains available
@@ -948,17 +950,28 @@ restore or drop it. Launch commands (`launch_site_app`,
 `open_site_in_browser`, and `open_site_in_app`) refuse a private manifest site
 outside private mode, in addition to the existing role, availability, and
 platform checks. Website tabs are source-qualified (`managed:<id>`), so a tab
-is private when its managed manifest site is private. Outside private mode the
-host also refuses to select or restore such a tab and omits it from the open-
-tab snapshot and tab overview. In either mode, tab persistence writes the restoration list
-without private-site tabs; a private selected tab is saved as no selection.
+is private when its managed manifest site is private in the current manifest;
+the host refreshes each open tab's privacy from the manifest before filtering,
+selecting, or saving tabs, so a live update that makes an open site private
+takes effect immediately. Outside private mode the host refuses to select or
+restore such a tab in its shared selection path (including reopening it from
+the catalog, the fallback after closing the selected tab, and Android native
+tab controls) and omits it from the open-tab snapshot and tab overview. In
+either mode, tab persistence writes the restoration list without private-site
+tabs; a private selected tab is saved as the nearest remaining non-private tab,
+or no selection when none remains.
 
-**Exiting resets the app, not the embedded session.** Exiting performs the
-website-tabs Close all action, which closes every open tab, releases its
-webview and Back history, and persists an empty restart-restoration list. The
-host leaves private mode before closing tabs, so a private-site tab that fails
-to close is already hidden and unselectable; the failure is reported with the existing
-Close all retry and the exit is not undone. It then
+**Exiting resets the app, not the embedded session.** The host performs the
+exit as one command: it leaves private mode, returns a new session-view
+revision so an older catalog snapshot cannot restore private mode in the
+frontend, hides the embedded viewer, and performs the website-tabs Close all
+action, which closes every open tab, releases its webview and Back history,
+and persists an empty restart-restoration list. Because private mode ends
+before tabs close, a private-site tab that fails to close is already hidden
+and unselectable, and the viewer is hidden again after the failure. The host
+keeps the failure as the tab warning and reports that hidden tabs remain, so
+the tab switcher stays available with Close all and a retry even when no tab
+is visible; the exit is not undone. It then
 closes the app chooser and Settings, drops category and site selections,
 discards the Digital Fortress navigation history entries, and shows the
 catalog's top level. Exiting does not clear embedded cookies or browsing
@@ -969,14 +982,15 @@ cache, profile, and device preferences are kept.
 
 **Automatic exit.** Private mode also exits with the same reset after five
 minutes without pointer, touch, or keyboard input in the Digital Fortress UI.
-The timer pauses while the embedded viewer is in the foreground, because
+The timer pauses while the embedded viewer is in the foreground of the
+focused app window, because
 input inside remote content cannot be observed, and restarts when the viewer
 returns to the catalog. The client uses the host's viewer-visibility state
 (the desktop frame webview or the Android native viewer overlay) rather than
 document visibility, because the catalog document stays visible beneath the
 viewer in the same window or activity. The catalog's own tab overview is
-Digital Fortress UI, so its input resets the timer. Time spent in the background or with the window
-hidden counts as idle, including while a tab is selected, and is checked when
+Digital Fortress UI, so its input resets the timer. Time spent in the background, with the window
+hidden, or with the window unfocused counts as idle, including while a tab is selected, and is checked when
 the app resumes. Sign-out ends private mode. Private mode is never persisted,
 so closing or restarting the app always starts in normal mode.
 

@@ -159,7 +159,7 @@ impl SessionManager {
     }
 
     fn next_view_revision(&self) -> u64 {
-        self.view_revision.fetch_add(1, Ordering::Relaxed) + 1
+        self.view_revision.fetch_add(1, Ordering::SeqCst) + 1
     }
 
     fn view(&self, active: &Active, status: SessionStatus, cache: Option<CachedManifest>) -> SessionView {
@@ -178,9 +178,24 @@ impl SessionManager {
     }
 
     /// Private mode lives only in memory, so every restart begins in normal mode.
-    /// @spec CLIENT-139 CLIENT-141
-    pub fn set_private_mode(&self, enabled: bool) {
+    /// Returns a view revision newer than every view built before the change.
+    /// @spec CLIENT-139 CLIENT-140 CLIENT-141
+    pub fn set_private_mode(&self, enabled: bool) -> u64 {
         self.private_mode.store(enabled, Ordering::SeqCst);
+        self.next_view_revision()
+    }
+
+    /// Lists source-qualified IDs of private manifest sites, regardless of the current mode.
+    /// @spec CLIENT-139
+    pub async fn private_site_ids(&self, origin: &DigitalFortressOrigin) -> Option<Vec<String>> {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        let active = state.active.as_ref()?;
+        if active.stored.account.origin != origin.as_str() {
+            return None;
+        }
+        let manifest = self.read(active)?;
+        Some(manifest.manifest.sites.iter().filter(|site| site.is_private).map(|site| format!("managed:{}", site.id)).collect())
     }
 
     fn managed_site_visible(&self, site: &crate::manifest::Site) -> bool {
@@ -2326,10 +2341,17 @@ mod tests {
         assert!(manager.embedded_site(&origin, "managed:media").await.is_none());
         assert!(app().await.is_none());
         assert!(manager.http_site_url(&origin, "legacy").await.is_none());
+        // Tab privacy is refreshed from the manifest regardless of the current mode.
+        let ids = manager.private_site_ids(&origin).await.unwrap();
+        assert_eq!(ids.len(), 2);
+        assert!(ids.contains(&"managed:media".to_owned()));
 
-        manager.set_private_mode(true);
+        let before = manager.refresh(&origin).await.revision;
+        let revision = manager.set_private_mode(true);
+        assert!(revision > before);
         assert!(manager.private_mode());
-        assert!(manager.refresh(&origin).await.private_mode);
+        let view = manager.refresh(&origin).await;
+        assert!(view.private_mode && view.revision > revision);
         let site = manager.embedded_site(&origin, "managed:media").await.unwrap();
         assert!(site.is_private);
         assert!(app().await.is_some());

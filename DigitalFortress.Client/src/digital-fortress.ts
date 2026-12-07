@@ -42,7 +42,7 @@ async function refreshOpenTabs() {
     if (epoch !== preferenceEpoch || view?.status === 'signedOut' || digitalFortressView.hidden || sitesPanel.hidden) return;
     const serialized = JSON.stringify(snapshot);
     viewerVisible = snapshot.viewerVisible === true;
-    if (viewerVisible) notePrivateActivity();
+    if (viewerVisible && snapshot.windowFocused !== false) notePrivateActivity();
     if (serialized !== lastTabs) {
       renderTabStrip($('catalog-tabs'), snapshot, controlOpenTab, $('settings-button'));
       lastTabs = serialized;
@@ -881,6 +881,8 @@ function tapBrand() {
   void togglePrivateMode();
 }
 
+type PrivateModeChange = { revision: number; privateMode: boolean };
+
 /** @spec CLIENT-137 */
 async function togglePrivateMode() {
   if (privateBusy || !privateGestureAllowed()) return;
@@ -890,8 +892,7 @@ async function togglePrivateMode() {
   }
   privateBusy = true;
   try {
-    const enabled = await invoke!<boolean>('set_private_mode', { enabled: true });
-    view = { ...currentView(), privateMode: enabled };
+    const enabled = applyPrivateModeChange(await invoke!<PrivateModeChange>('set_private_mode', { enabled: true }));
     notePrivateActivity();
     render();
     privateStatus.textContent = enabled ? 'Private mode on' : '';
@@ -902,20 +903,24 @@ async function togglePrivateMode() {
   }
 }
 
-/** Leaves private mode by closing every tab and returning to the top level; the
+/** Applies the host's private-mode result unless a newer session view already arrived.
+ * @spec CLIENT-140 */
+function applyPrivateModeChange(change: PrivateModeChange) {
+  if (Number.isSafeInteger(change.revision) && change.revision > latestViewRevision) {
+    latestViewRevision = change.revision;
+    view = { ...currentView(), privateMode: change.privateMode, revision: change.revision };
+  }
+  return privateMode();
+}
+
+/** Leaves private mode; the host closes every tab and the app returns to the top level. The
  * embedded website session (cookies) is kept so internal SSO stays signed in.
  * @spec CLIENT-140 */
 async function exitPrivateMode() {
   if (privateBusy) return;
   privateBusy = true;
   try {
-    await invoke!('set_private_mode', { enabled: false });
-    if (view) view = { ...view, privateMode: false };
-    try {
-      await invoke!('close_all_embedded_tabs');
-    } catch (cause) {
-      showBanner(String(cause), { state: 'error' });
-    }
+    applyPrivateModeChange(await invoke!<PrivateModeChange>('set_private_mode', { enabled: false }));
     if (!appChooser.hidden) closeAppChooser({ returnFocus: false });
     settingsOpen = false;
     selectedCategory = null;

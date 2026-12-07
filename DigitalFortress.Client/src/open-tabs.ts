@@ -107,21 +107,28 @@ export function renderTabStrip(
   const closeAll = document.createElement('button');
   closeAll.type = 'button';
   closeAll.textContent = 'Close all';
-  closeAll.disabled = snapshot.tabs.length === 0 && !snapshot.warning && !snapshot.restorationPending;
+  closeAll.disabled = snapshot.tabs.length === 0 && !snapshot.warning && !snapshot.restorationPending && !snapshot.hiddenTabs;
   closeAll.setAttribute('data-tab-action', 'all');
   controls.set('all:', closeAll);
   closeAll.addEventListener('click', () => runControl('close_all_embedded_tabs'));
   panel.append(dismiss, list, closeAll);
-  if (snapshot.warning || snapshot.restorationPending) {
+  // @spec CLIENT-140: hidden private tabs that failed to close keep Close all and retry available.
+  if (snapshot.warning || snapshot.restorationPending || snapshot.hiddenTabs) {
     const warning = document.createElement('p');
     warning.setAttribute('role', 'status');
-    warning.textContent = snapshot.warning ?? 'Some tabs could not be restored.';
+    warning.textContent = snapshot.warning
+      ?? (snapshot.restorationPending ? 'Some tabs could not be restored.' : 'Some tabs could not be closed.');
     const retry = document.createElement('button');
     retry.type = 'button';
-    retry.textContent = snapshot.restorationPending ? 'Retry restoring tabs' : 'Retry saving tabs';
+    const [label, command] = snapshot.restorationPending
+      ? ['Retry restoring tabs', 'restore_embedded_tabs']
+      : snapshot.hiddenTabs
+        ? ['Retry closing tabs', 'close_all_embedded_tabs']
+        : ['Retry saving tabs', 'save_embedded_tabs'];
+    retry.textContent = label;
     retry.setAttribute('data-tab-action', 'retry');
     controls.set('retry:', retry);
-    retry.addEventListener('click', () => runControl(snapshot.restorationPending ? 'restore_embedded_tabs' : 'save_embedded_tabs'));
+    retry.addEventListener('click', () => runControl(command));
     panel.append(warning, retry);
     trigger.setAttribute('aria-label', `Open tabs (${snapshot.tabs.length}), attention needed`);
   }
@@ -186,7 +193,7 @@ export function renderTabStrip(
       }
     }
   });
-  root.hidden = snapshot.tabs.length === 0 && !snapshot.warning && !snapshot.restorationPending;
+  root.hidden = snapshot.tabs.length === 0 && !snapshot.warning && !snapshot.restorationPending && !snapshot.hiddenTabs;
   root.replaceChildren(trigger, panel, error);
   overview.render = () => {
     panel.hidden = !overview.open;

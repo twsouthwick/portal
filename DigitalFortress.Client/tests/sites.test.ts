@@ -189,7 +189,7 @@ async function catalogPage(manifest: any, {
     if (command === 'launch_site_app' || command === 'open_site_in_browser') return undefined;
     if (command === 'open_site_in_app') return undefined;
     if (command === 'get_embedded_tabs') return { tabs: [], selectedId: null };
-    if (command === 'set_private_mode') return args.enabled;
+    if (command === 'set_private_mode') return withRevision({ privateMode: args.enabled });
     if (command === 'close_all_embedded_tabs') return undefined;
     if (command === 'home_network_status') {
       networkRequests.push(args);
@@ -2693,8 +2693,9 @@ it('closes every tab and returns to the top level when private mode ends', async
   assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 0);
   await page.elements['settings-button'].click();
   await page.tapBrand(5);
+  // The host closes every tab as part of leaving private mode.
   const commands = page.calls.map(call => call.command).filter(command => command === 'set_private_mode' || command === 'close_all_embedded_tabs');
-  assert.deepEqual(commands, ['set_private_mode', 'set_private_mode', 'close_all_embedded_tabs']);
+  assert.deepEqual(commands, ['set_private_mode', 'set_private_mode']);
   assert.equal(page.elements['settings-panel'].hidden, true);
   assert.equal(page.elements['sites-panel'].hidden, false);
   assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 1);
@@ -2730,5 +2731,62 @@ it('ends private mode after five idle minutes, excluding time spent in a website
   await page.foreground();
   await settle();
   assert.deepEqual(cardIds(page), ['managed:public']);
-  assert.equal(page.calls.filter(call => call.command === 'close_all_embedded_tabs').length, 1);
+  assert.deepEqual(page.calls.filter(call => call.command === 'set_private_mode').map(call => call.args.enabled), [true, false]);
+});
+
+// @spec CLIENT-141
+it('counts website time toward the private idle limit while the app window is unfocused', async () => {
+  const page = await catalogPage(privateCatalog, { browse: 'all', commands: {
+    get_embedded_tabs: () => ({ tabs: [], selectedId: null, viewerVisible: true, windowFocused: false }),
+  } });
+  await page.tapBrand(5);
+  for (let minute = 0; minute < 6; minute++) {
+    await page.tickNetwork();
+    await page.advance(60_000);
+  }
+  await page.tickNetwork();
+  assert.deepEqual(cardIds(page), ['managed:public']);
+  assert.deepEqual(page.calls.filter(call => call.command === 'set_private_mode').map(call => call.args.enabled), [true, false]);
+});
+
+// @spec CLIENT-140
+it('does not let an older session view restore private mode after it exits', async () => {
+  const page = await catalogPage(privateCatalog, { browse: 'all', commands: {
+    set_private_mode: (args: any) => ({ revision: args.enabled ? 100 : 102, privateMode: args.enabled }),
+  } });
+  await page.tapBrand(5);
+  assert.deepEqual(cardIds(page), ['managed:public', 'managed:secret']);
+  await page.tapBrand(5);
+  await page.emit('session-view', { revision: 101, status: 'upToDate', manifest: privateCatalog, privateMode: true });
+  assert.deepEqual(cardIds(page), ['managed:public']);
+  assert.equal(page.elements['private-mode-label'].hidden, true);
+  await page.emit('session-view', { revision: 103, status: 'upToDate', manifest: privateCatalog, privateMode: false });
+  assert.deepEqual(cardIds(page), ['managed:public']);
+});
+
+// @spec CLIENT-140
+it('keeps Close all available when only hidden tabs failed to close', async () => {
+  const page = await catalogPage(privateCatalog, { browse: 'all', commands: {
+    get_embedded_tabs: () => ({ tabs: [], selectedId: null, warning: 'A tab could not be closed.', hiddenTabs: true }),
+  } });
+  await page.tickNetwork();
+  const strip = page.elements['catalog-tabs'];
+  assert.equal(strip.hidden, false);
+  const buttons = strip.children[1].children.filter((child: any) => child.getAttribute('data-tab-action'));
+  const action = (name: string) => buttons.find((button: any) => button.getAttribute('data-tab-action') === name);
+  assert.equal(action('all').disabled, false);
+  assert.equal(action('retry').textContent, 'Retry closing tabs');
+  await action('retry').click();
+  await settle();
+  assert.ok(page.calls.some(call => call.command === 'close_all_embedded_tabs'));
+});
+
+// @spec CLIENT-137
+it('exposes the brand mark as a labeled button for keyboard and assistive technology', async () => {
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const tag = html.match(/<[^>]+id="brand-mark"[^>]*>/)?.[0] ?? '';
+  assert.match(tag, /^<button\b/);
+  assert.match(tag, /type="button"/);
+  assert.match(tag, /aria-label="Digital Fortress"/);
+  assert.doesNotMatch(tag, /aria-hidden/);
 });

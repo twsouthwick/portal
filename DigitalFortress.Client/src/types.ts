@@ -124,4 +124,6 @@ export interface TabSnapshot {
   restorationPending?: boolean;
   /** Whether a website (rather than the catalog) is in the foreground. */
   viewerVisible?: boolean;
+  windowFocused?: boolean;
+  hiddenTabs?: boolean;
 }
