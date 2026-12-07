@@ -948,32 +948,25 @@ restore or drop it. Launch commands (`launch_site_app`,
 outside private mode, in addition to the existing role, availability, and
 platform checks.
 
-**Exiting clears everything.** Exiting performs the website-tabs Close all
-action, closing every open tab and clearing the restart-restoration list.
-It then clears the shared embedded webview profile (cookies and browsing
-data) through the same path that sign-out uses (CLIENT-053). It then closes the app chooser and
-Settings, drops category and site selections, discards the Digital Fortress
-navigation history entries, and shows the catalog's top level. Embedded
-browsing uses the same embedded profile in both modes, so exiting also signs
-the user out of non-private embedded sites. That trade-off overrides
-the cookie retention in CLIENT-105 only at private-mode exit. Signing in to
-Digital Fortress, the manifest cache, profile, and device preferences are
-kept. Tabs for private sites are never written to the restart-restoration
-list. If clearing fails, the client reports a retryable error and remains in
-private mode.
+**Exiting resets the app, not the embedded session.** Exiting performs the
+website-tabs Close all action, which closes every open tab, releases its
+webview and Back history, and clears the restart-restoration list. It then
+closes the app chooser and Settings, drops category and site selections,
+discards the Digital Fortress navigation history entries, and shows the
+catalog's top level. Exiting does not clear embedded cookies or browsing
+data. The shared embedded profile, including the internal identity provider's
+SSO session, stays signed in under CLIENT-105. Tabs for private sites are never
+written to the restart-restoration list. Digital Fortress sign-in, the manifest
+cache, profile, and device preferences are kept.
 
-**Automatic exit.** Private mode also exits with the same clearing after five
+**Automatic exit.** Private mode also exits with the same reset after five
 minutes without pointer, touch, or keyboard input in the Digital Fortress UI.
 The timer pauses while the embedded viewer is in the foreground, because
 input inside remote content cannot be observed, and restarts when the viewer
 returns to the catalog. Time spent in the background or with the window
 hidden counts as idle, including while a tab is selected, and is checked when
-the app resumes. Sign-out ends private mode as part of its existing
-clearing. Private mode is never persisted. The host
-writes a marker in application-private storage when private mode is entered
-and removes it after a successful clear. If the app closes or is killed while
-private, the next startup finds the marker, clears the embedded profile
-before showing a catalog, and starts in normal mode.
+the app resumes. Sign-out ends private mode. Private mode is never persisted,
+so closing or restarting the app always starts in normal mode.
 
 ### Direct catalog launch (owner-selected direction; issue #137)
 
@@ -1289,7 +1282,7 @@ warning exposes retry and explicit Close all recovery of the saved list.
 | Site list presentation | Category-grouped card grid with Private/Internal badges and a details view rendering sanitized Markdown and current-platform apps. **[owner-selected 2026-11-28]** | Flat grid with filters; compact list; direct launch; hiding private sites. | Mirrors the web digital fortress's catalog while keeping launch decisions explicit. |
 | Category browsing | Browse sites on Settings offers Automatic, Categories, and All sites. Automatic uses categories only for more than eight visible sites. The choice is remembered per device. **[owner-selected 2026-12-04]** | Always category-first; a header control. | Small catalogs open sites directly. Settings keeps the header compact. |
 | Embedded site session | Separate remote webview; its own Authelia login and cookie session; only the current site and configured issuer origins may navigate; no Digital Fortress tokens or Tauri IPC. **[owner-approved 2026-11-29]** | Copying the system-browser cookie; injecting the Digital Fortress API token; opening all sites without navigation controls. | Browser cookie stores are not shared; the API token is audience-bound to Digital Fortress; per-site origin limits and no IPC keep remote content outside the native command boundary. |
-| Private mode | **[owner-selected 2026-12-06]** Hidden five-tap brand gesture (plus `Ctrl+Shift+N` on desktop) toggles an in-memory, host-owned mode that shows private sites; exit, five idle catalog minutes, or an unclean close closes all website tabs, clears the shared embedded profile, and returns to the catalog. | A labeled Settings toggle; showing private sites with a badge; a separate throwaway embedded profile; exiting on background. | Keeps private sites out of casual view without new storage. Sharing the embedded profile reuses the proven sign-out clearing path but signs out non-private embedded sites on exit. |
+| Private mode | **[owner-selected 2026-12-06]** Hidden five-tap brand gesture (plus `Ctrl+Shift+N` on desktop) toggles an in-memory, host-owned mode that shows private sites; exit, five idle catalog minutes, or restart closes all website tabs and returns to the catalog; the embedded cookie/SSO session is kept. | A labeled Settings toggle; showing private sites with a badge; clearing the shared embedded profile on exit; a separate throwaway embedded profile; exiting on background. | Keeps private sites out of casual view without new storage, and keeps the internal SSO session signed in. |
 | Home-network presentation | **[owner-approved; issue #53]** Hide internal sites unless an assigned local interface matches the configured or default CIDRs. | Disable internal sites; check only the Digital Fortress route. | Uses the digital fortress's visibility hint without treating a private address as proof of trust. |
 | Manual Digital Fortress URL check | Rust host optionally resolves an externally supplied well-known document, then probes `/api/manifest` without credentials or redirects; the confirmed origin is saved untrusted. **[issues #15 and #16]** | Probe from the WebView; follow redirects; save on entry. | Keeps the network policy out of the WebView CSP, avoids leaking requests to redirect targets, and preserves confirmation and no-trust criteria. |
 | Visual identity | System light/dark Fluent-style neutrals and blue controls, the concentric-walls mark shared with the app icon and web service, and category colors assigned by display order. **[owner-selected 2026-11-30]** | Match the portal's dark scheme only; replace category colors with neutral cards. | Aligns the app with the web Digital Fortress while retaining the owner's preferred system themes and category distinctions. |
