@@ -16,40 +16,80 @@ it('offers trusted tab switching, Catalog, and immediate Close all in the viewer
   assert.match(html, /id="frame-tabs"/);
   assert.match(html, /id="frame-catalog"[^>]*aria-label="Catalog"/);
   const page = await framePage();
-  const closeAll = page.nodes['frame-tabs'].children[1];
+  await page.nodes['frame-tabs'].children[0].listeners.click();
+  assert.equal(page.nodes['frame-tabs'].children[2].hidden, true);
+  const closeAll = page.nodes['frame-tabs'].children[1].children[2];
   assert.equal(closeAll.textContent, 'Close all');
   await closeAll.listeners.click();
   assert.ok(page.calls.some(call => call.command === 'close_all_embedded_tabs'));
 });
 
+// @spec CLIENT-126 CLIENT-134
+it('hides native content for the overview, focuses selection, and restores browsing on Back', async () => {
+  const page = await framePage();
+  const root = page.nodes['frame-tabs'];
+  await root.children[0].click();
+  assert.equal(root.children[1].hidden, false);
+  assert.equal(page.activeElement().textContent, 'Media');
+  assert.equal(page.calls.at(-1)!.command, 'set_embedded_overview');
+  assert.equal(page.calls.at(-1)!.args.open, true);
+  await page.windowEvents.popstate();
+  await new Promise(resolve => setTimeout(resolve));
+  assert.equal(root.children[1].hidden, true);
+  assert.equal(page.activeElement(), root.children[0]);
+  assert.equal(page.calls.at(-1)!.args.open, false);
+});
+
+// @spec CLIENT-126 CLIENT-133 CLIENT-134
+it('keeps the overview available when selecting a tab fails', async () => {
+  const page = await framePage({ failure: 'select_embedded_tab' });
+  const root = page.nodes['frame-tabs'];
+  await root.children[0].click();
+  await root.children[1].children[1].children[0].children[0].click();
+  assert.equal(root.children[1].hidden, false);
+  assert.match(page.nodes['frame-error'].textContent, /Navigation unavailable/);
+  assert.equal(root.children[1].children[3].hidden, false);
+  assert.match(root.children[1].children[3].textContent, /Could not update website tabs/);
+  assert.equal(page.calls.filter(call => call.command === 'set_embedded_overview').length, 1);
+});
+
 async function framePage({ failure = null, listenFailure = false, loadState = { loading: true, loaded: false } }: FramePageOptions = {}) {
   const calls: { command: string; args: any }[] = [];
+  let activeElement: any;
+  const element = (tagName = 'div'): any => ({
+    tagName, textContent: '', hidden: true, disabled: false, className: '',
+    listeners: {} as Record<string, any>, children: [] as any[], attributes: {} as Record<string, string>,
+    addEventListener(event: string, handler: unknown) { this.listeners[event] = handler; },
+    getBoundingClientRect() { return { bottom: 80 }; },
+    async click() { await this.listeners.click?.(); },
+    focus() { activeElement = this; },
+    setAttribute(name: string, value: string) { this.attributes[name] = value; },
+    getAttribute(name: string) { return this.attributes[name] ?? null; },
+    contains(other: unknown): boolean { return other === this || this.children.some((child: any) => child.contains(other)); },
+    querySelectorAll(selector: string): any[] {
+      return this.children.flatMap((child: any) => [
+        ...(selector === `.${child.className}` ? [child] : []), ...child.querySelectorAll(selector),
+      ]);
+    },
+    append(...children: unknown[]) { this.children.push(...children); },
+    replaceChildren(...children: unknown[]) { this.children = children; },
+  });
   const nodes: Record<string, any> = Object.fromEntries(['site-name', 'frame-divider', 'page-title', 'frame-back', 'frame-home', 'frame-close', 'frame-catalog', 'frame-tabs', 'frame-error', 'frame-header', 'frame-loading', 'frame-progress']
-    .map(id => [id, {
-      textContent: '', hidden: true, disabled: false, listeners: {} as Record<string, any>, children: [] as unknown[],
-      addEventListener(event: string, handler: unknown) { this.listeners[event] = handler; },
-      getBoundingClientRect() { return { bottom: 80 }; },
-      async click() { await this.listeners.click(); },
-      replaceChildren(...children: unknown[]) { this.children = children; },
-    }]));
+    .map(id => [id, { ...element(), id }]));
   const observers: any[] = [];
   const events: any[] = [];
   const handlers: Record<string, any> = {};
   const timers: any[] = [];
   const unload: any[] = [];
+  const windowEvents: Record<string, any> = {};
   let info: unknown = { siteName: '<Remote site>', pageTitle: '<b>Library</b>', ...loadState };
   const helper = (await readScript('../src/open-tabs.ts')).replace(/^import .*;\r?\n/gm, '').replace('export function', 'function');
   const source = helper + '\n' + (await readScript('../src/embedded-frame.ts')).replace(/^import .*;\r?\n/gm, '');
   runInNewContext(source, {
     document: {
       getElementById: (id: string) => nodes[id],
-      createElement: (tagName: string) => ({
-        tagName, textContent: '', className: '', listeners: {} as Record<string, unknown>, attributes: {} as Record<string, string>,
-        setAttribute(name: string, value: string) { this.attributes[name] = value; },
-        children: [] as unknown[],
-        append(...children: unknown[]) { this.children.push(...children); },
-        addEventListener(name: string, handler: unknown) { this.listeners[name] = handler; },
-      }),
+      createElement: element,
+      get activeElement() { return activeElement; },
       documentElement: {},
     },
     window: {
@@ -68,7 +108,10 @@ async function framePage({ failure = null, listenFailure = false, loadState = { 
           return () => {};
         } },
       },
-      addEventListener(event: string, callback: unknown) { if (event === 'beforeunload') unload.push(callback); },
+      addEventListener(event: string, callback: unknown) {
+        if (event === 'beforeunload') unload.push(callback);
+        else windowEvents[event] = callback;
+      },
       setInterval(callback: unknown) { timers.push(callback); return timers.length; },
       clearInterval(id: number) { timers[id - 1] = null; },
     },
@@ -78,7 +121,8 @@ async function framePage({ failure = null, listenFailure = false, loadState = { 
     },
   });
   await new Promise(resolve => setTimeout(resolve));
-  return { calls, nodes, observers, events, handlers, timers, unload, setInfo(value: unknown) { info = value; } };
+  return { calls, nodes, observers, events, handlers, timers, unload, windowEvents,
+    activeElement: () => activeElement, setInfo(value: unknown) { info = value; } };
 }
 
 // @spec CLIENT-051 CLIENT-063
@@ -189,8 +233,8 @@ it('renders a compact header with a borderless icon-only Back, the site name, an
   assert.match(html, /id="frame-divider"[^>]*aria-hidden="true"[^>]*>·</);
   assert.doesNotMatch(html, /breadcrumbs/);
   const rule = (selector: string) => css.match(new RegExp(`${selector}\\s*\\{([^}]*)\\}`))![1];
-  assert.match(rule('#frame-back, #frame-actions button'), /border:\s*1px solid transparent/);
-  assert.match(rule('#frame-back, #frame-actions button'), /background:\s*transparent/);
+  assert.match(rule('#frame-back, #frame-actions > button'), /border:\s*1px solid transparent/);
+  assert.match(rule('#frame-back, #frame-actions > button'), /background:\s*transparent/);
   assert.match(rule('#frame-actions'), /justify-self:\s*end/);
   assert.match(rule('#frame-location'), /display:\s*flex/);
   assert.match(rule('#site-name'), /flex:\s*0 0 auto/);

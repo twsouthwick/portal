@@ -52,13 +52,15 @@ async function refreshOpenTabs() {
 }
 
 async function controlOpenTab(command: string, id?: string) {
-  if (!invoke || tabsBusy) return;
+  if (!invoke || tabsBusy) return false;
   tabsBusy = true;
   try {
     await invoke(command, id ? { siteId: id } : undefined);
     await refreshOpenTabs();
+    return true;
   } catch (cause) {
     showBanner(String(cause), { state: 'error' });
+    return false;
   } finally {
     tabsBusy = false;
   }

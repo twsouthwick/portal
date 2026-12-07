@@ -38,7 +38,7 @@ body { display: flex; flex-direction: column; }
   text-overflow: ellipsis;
   color: var(--muted);
 }
-#frame-back, #frame-actions button {
+#frame-back, #frame-actions > button {
   display: inline-grid;
   place-items: center;
   width: 44px;
@@ -54,12 +54,11 @@ body { display: flex; flex-direction: column; }
   display: flex;
   justify-self: end;
 }
-#frame-actions button:hover { background: var(--surface); border-color: var(--border); }
-#frame-back:focus-visible, #frame-actions button:focus-visible { outline: 3px solid var(--focus); outline-offset: 0; }
-#frame-back:disabled, #frame-actions button:disabled { cursor: wait; opacity: .6; }
+#frame-actions > button:hover { background: var(--surface); border-color: var(--border); }
+#frame-back:focus-visible, #frame-actions > button:focus-visible { outline: 3px solid var(--focus); outline-offset: 0; }
+#frame-back:disabled, #frame-actions > button:disabled { cursor: wait; opacity: .6; }
 #frame-error { grid-column: 1 / -1; margin: 4px 0; color: var(--error); }
-#frame-tabs { grid-column: 1 / -1; margin: 4px 0; }
-#frame-close-all { min-height: 44px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+#frame-tabs .open-tabs-trigger { border: 1px solid var(--border); border-radius: 8px; }
 
 /* @spec CLIENT-096 */
 #frame-progress {

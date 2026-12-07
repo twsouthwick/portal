@@ -33,7 +33,7 @@ import org.robolectric.annotation.GraphicsMode
 class EmbeddedFrameTest {
     // @spec CLIENT-126 CLIENT-127 CLIENT-128 CLIENT-129
     @Test
-    fun nativeTabStripHasNamedSelectionCloseCatalogAndCloseAllControls() {
+    fun nativeTabOverviewHasNamedSelectionCloseCatalogAndCloseAllControls() {
         val embedded = activity()
         val view = WebView(embedded)
         embedded.setContentView(view)
@@ -48,8 +48,11 @@ class EmbeddedFrameTest {
         )
         EmbeddedFrame.updateTabs(view, listOf(TabInfo("managed:media", "Media"), TabInfo("personal:media", "Personal media")),
             "managed:media", { selected = it }, { closedId = it })
-        val strip = (view.parent.parent as View).findViewWithTag<android.widget.HorizontalScrollView>("embedded-tabs")
+        val strip = (view.parent.parent as View).findViewWithTag<android.widget.ScrollView>("embedded-tabs")
         assertNotNull(strip)
+        assertEquals(View.GONE, strip.visibility)
+        button(view, "Open tabs (2)").performClick()
+        assertEquals(View.VISIBLE, strip.visibility)
         assertTrue(button(view, "Select Media").isSelected)
         assertFalse(button(view, "Select Personal media").isSelected)
         assertTrue(button(view, "Select Personal media").isFocusable)

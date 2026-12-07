@@ -109,7 +109,11 @@ async function catalogPage(manifest: any, {
     'personal-name', 'personal-url', 'personal-description', 'personal-icon', 'personal-categories',
     'personal-save', 'personal-cancel', 'personal-delete', 'personal-confirm-delete',
   ];
-  const elements: Record<string, any> = Object.fromEntries(ids.map(id => [id, element()]));
+  const elements: Record<string, any> = Object.fromEntries(ids.map(id => {
+    const node = element();
+    node.id = id;
+    return [id, node];
+  }));
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   for (const id of ids) {
     const tag = html.match(new RegExp(`<[^>]+id="${id}"[^>]*>`))?.[0];
@@ -152,7 +156,10 @@ async function catalogPage(manifest: any, {
     },
     crypto: { randomUUID: () => '123e4567-e89b-42d3-a456-426614174000' },
     digitalFortressOnboarding: { leave: () => true },
-    addEventListener(name: string, handler: unknown) { listeners[name] = handler; },
+    addEventListener(name: string, handler: any) {
+      const previous = listeners[name];
+      listeners[name] = previous ? (event: unknown) => { previous(event); handler(event); } : handler;
+    },
     setInterval(callback: () => unknown, delay: number) { const id = ++nextTimer; timers.set(id, { callback, delay }); return id; },
     clearInterval(id: number) { timers.delete(id); },
     __TAURI__: { core: { invoke: async (command: string, args?: any) => {
@@ -239,7 +246,7 @@ async function catalogPage(manifest: any, {
   };
 }
 
-// @spec CLIENT-126 CLIENT-128 CLIENT-129
+// @spec CLIENT-126 CLIENT-128 CLIENT-129 CLIENT-134
 it('switches and closes source-qualified open tabs from the catalog without confirmation', async () => {
   let tabs = [{ id: 'managed:media', siteName: '<Media>' }, { id: 'personal:media', siteName: 'Personal' }];
   let selectedId = 'managed:media';
@@ -252,23 +259,41 @@ it('switches and closes source-qualified open tabs from the catalog without conf
   await page.tickNetwork();
   const root = page.elements['catalog-tabs'];
   assert.equal(root.hidden, false);
-  const strip = root.children[0];
+  assert.equal(root.children[0].attributes['aria-label'], 'Open tabs (2)');
+  assert.equal(root.children[1].hidden, true);
+  await root.children[0].click();
+  const strip = root.children[1].children[1];
   assert.equal(strip.children[0].children[0].textContent, '<Media>');
   assert.equal(strip.children[0].children[1].attributes['aria-label'], 'Close <Media>');
   strip.children[1].children[0].focus();
   await strip.children[1].children[0].click();
   assert.equal(selectedId, 'personal:media');
-  assert.equal(root.children[0].children[1].children[0].attributes['aria-pressed'], 'true');
-  assert.equal(page.activeElement, root.children[0].children[1].children[0]);
-  root.children[0].children[0].children[1].focus();
-  await root.children[0].children[0].children[1].click();
+  assert.equal(root.children[1].hidden, true);
+  await root.children[0].click();
+  root.children[1].children[1].children[0].children[1].focus();
+  await root.children[1].children[1].children[0].children[1].click();
   assert.deepEqual(tabs.map(tab => tab.id), ['personal:media']);
-  assert.equal(page.activeElement, root.children[0].children[0].children[1]);
-  root.children[1].focus();
-  await root.children[1].click();
+  assert.equal(root.children[1].hidden, false);
+  assert.equal(page.activeElement, root.children[1].children[1].children[0].children[1]);
+  await root.children[1].children[2].click();
   assert.equal(root.hidden, true);
   assert.equal(page.activeElement, page.elements['settings-button']);
   assert.equal(page.calls.filter(call => call.command === 'close_all_embedded_tabs').length, 1);
+});
+
+// @spec CLIENT-134
+it('dismisses the tab overview with platform Back without selecting or closing a tab', async () => {
+  const page = await catalogPage({ sites: [] }, { commands: {
+    get_embedded_tabs: () => ({ tabs: [{ id: 'managed:a', siteName: 'A' }], selectedId: 'managed:a' }),
+  } });
+  await page.tickNetwork();
+  const root = page.elements['catalog-tabs'];
+  await root.children[0].click();
+  assert.equal(root.children[1].hidden, false);
+  assert.equal(await page.platformBack(), true);
+  assert.equal(root.children[1].hidden, true);
+  assert.equal(page.activeElement, root.children[0]);
+  assert.equal(page.calls.some(call => /^(select|close)_.*tab/.test(call.command)), false);
 });
 
 // @spec CLIENT-130 CLIENT-133
@@ -281,15 +306,16 @@ it('reports failed tab persistence and offers an explicit retry without losing o
   await page.tickNetwork();
   const root = page.elements['catalog-tabs'];
   assert.match(root.textContent, /not saved/);
-  root.children[3].focus();
-  await root.children[3].click();
+  await root.children[0].click();
+  root.children[1].children[4].focus();
+  await root.children[1].children[4].click();
   assert.doesNotMatch(root.textContent, /not saved/);
-  assert.equal(root.children[0].children.length, 1);
-  assert.equal(page.activeElement, root.children[0].children[0].children[0]);
+  assert.equal(root.children[1].children[1].children.length, 1);
+  assert.equal(page.activeElement, root.children[1].children[1].children[0].children[0]);
 });
 
 // @spec CLIENT-126
-it('does not steal keyboard focus outside the tab strip when its snapshot changes', async () => {
+it('does not steal keyboard focus outside the tab overview when its snapshot changes', async () => {
   let selectedId = 'managed:a';
   const page = await catalogPage({ sites: [] }, { commands: {
     get_embedded_tabs: () => ({ tabs: [{ id: 'managed:a', siteName: 'A' }, { id: 'managed:b', siteName: 'B' }], selectedId }),
@@ -310,8 +336,9 @@ it('offers Close all to discard unreadable saved tabs even with no live tabs', a
   } });
   await page.tickNetwork();
   const root = page.elements['catalog-tabs'];
-  assert.equal(root.children[1].disabled, false);
-  await root.children[1].click();
+  await root.children[0].click();
+  assert.equal(root.children[1].children[2].disabled, false);
+  await root.children[1].children[2].click();
   assert.ok(page.calls.some(call => call.command === 'close_all_embedded_tabs'));
   assert.equal(root.hidden, true);
 });
@@ -324,7 +351,8 @@ it('keeps a restoration retry visible even after a successful save clears the st
   } });
   await page.tickNetwork();
   const root = page.elements['catalog-tabs'];
-  const retry = root.children.find((child: any) => child.textContent === 'Retry restoring tabs');
+  await root.children[0].click();
+  const retry = root.children[1].children.find((child: any) => child.textContent === 'Retry restoring tabs');
   assert.ok(retry);
   await retry.click();
   assert.ok(page.calls.some(call => call.command === 'restore_embedded_tabs'));

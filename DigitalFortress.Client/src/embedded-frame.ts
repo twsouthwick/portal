@@ -15,21 +15,24 @@ async function refreshTabs() {
   const snapshot = await invoke<TabSnapshot>('get_embedded_tabs');
   const serialized = JSON.stringify(snapshot);
   if (serialized !== lastTabs) {
-    renderTabStrip($('frame-tabs'), snapshot, controlTab, $('frame-catalog'));
+    renderTabStrip($('frame-tabs'), snapshot, controlTab, $('frame-catalog'),
+      open => invoke('set_embedded_overview', { open }));
     if (lastTabs) await resize();
     lastTabs = serialized;
   }
 }
 
 async function controlTab(command: string, id?: string) {
-  if (tabBusy) return;
+  if (tabBusy) return false;
   tabBusy = true;
   error.hidden = true;
   try {
     await invoke(command, id ? { siteId: id } : undefined);
     await refreshTabs();
+    return true;
   } catch (cause) {
     report(cause);
+    return false;
   } finally {
     tabBusy = false;
   }

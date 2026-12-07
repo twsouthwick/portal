@@ -63,7 +63,7 @@ class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activit
         val args = invoke.parseArgs(RegisterTabListenerArgs::class.java)
         control(invoke) {
             mutationChannel = args.channel
-            EmbeddedSiteActivity.setMutationChannel(args.channel)
+            EmbeddedSiteViewer.setMutationChannel(args.channel)
         }
     }
 
@@ -71,11 +71,11 @@ class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activit
     @Command
     fun setTabWarning(invoke: Invoke) {
         val args = invoke.parseArgs(TabWarningArgs::class.java)
-        control(invoke) { EmbeddedSiteActivity.setTabWarning(args.warning) }
+        control(invoke) { EmbeddedSiteViewer.setTabWarning(args.warning) }
     }
 
     override fun onDestroy(activity: AppCompatActivity) {
-        mutationChannel?.let { EmbeddedSiteActivity.clearMutationChannel(it) }
+        mutationChannel?.let { EmbeddedSiteViewer.clearMutationChannel(it) }
         mutationChannel = null
         super.onDestroy(activity)
     }
@@ -85,7 +85,7 @@ class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activit
     fun openTab(invoke: Invoke) {
         val args = invoke.parseArgs(OpenTabArgs::class.java)
         activity.runOnUiThread {
-            EmbeddedSiteActivity.openTab(activity, args.siteId, args.siteUrl, args.issuerOrigin, args.siteName,
+            EmbeddedSiteViewer.openTab(activity, args.siteId, args.siteUrl, args.issuerOrigin, args.siteName,
                 { invoke.resolve() }, { invoke.reject(it) })
         }
     }
@@ -95,7 +95,7 @@ class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activit
     fun selectTab(invoke: Invoke) {
         val args = invoke.parseArgs(TabArgs::class.java)
         activity.runOnUiThread {
-            EmbeddedSiteActivity.selectTab(activity, args.siteId, { invoke.resolve() }, { invoke.reject(it) })
+            EmbeddedSiteViewer.selectTab(activity, args.siteId, { invoke.resolve() }, { invoke.reject(it) })
         }
     }
 
@@ -103,26 +103,26 @@ class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activit
     @Command
     fun closeTab(invoke: Invoke) {
         val args = invoke.parseArgs(TabArgs::class.java)
-        control(invoke) { EmbeddedSiteActivity.closeTab(args.siteId) }
+        control(invoke) { EmbeddedSiteViewer.closeTab(args.siteId) }
     }
 
     // @spec CLIENT-129 CLIENT-132
     @Command
     fun closeAllTabs(invoke: Invoke) {
-        control(invoke) { EmbeddedSiteActivity.close() }
+        control(invoke) { EmbeddedSiteViewer.close() }
     }
 
     // @spec CLIENT-127
     @Command
     fun showCatalog(invoke: Invoke) {
-        control(invoke) { EmbeddedSiteActivity.showCatalog() }
+        control(invoke) { EmbeddedSiteViewer.showCatalog() }
     }
 
     // @spec CLIENT-125 CLIENT-126 CLIENT-128 CLIENT-131
     @Command
     fun reorderTabs(invoke: Invoke) {
         val args = invoke.parseArgs(ReorderTabsArgs::class.java)
-        control(invoke) { EmbeddedSiteActivity.reorderTabs(args.ids) }
+        control(invoke) { EmbeddedSiteViewer.reorderTabs(args.ids) }
     }
 
     // @spec CLIENT-126 CLIENT-130 CLIENT-133
@@ -130,7 +130,7 @@ class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activit
     fun tabs(invoke: Invoke) {
         activity.runOnUiThread {
             try {
-                val snapshot = EmbeddedSiteActivity.tabs()
+                val snapshot = EmbeddedSiteViewer.tabs()
                 val result = JSObject()
                 result.put("tabs", JSONArray().apply {
                     snapshot.tabs.forEach { tab ->
@@ -163,7 +163,7 @@ class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activit
     fun openSite(invoke: Invoke) {
         val args = invoke.parseArgs(OpenSiteArgs::class.java)
         activity.runOnUiThread {
-            EmbeddedSiteActivity.open(activity, args.siteUrl, args.issuerOrigin, args.siteName,
+            EmbeddedSiteViewer.open(activity, args.siteUrl, args.issuerOrigin, args.siteName,
                 { invoke.resolve() }, { invoke.reject(it) })
         }
     }
@@ -173,7 +173,7 @@ class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activit
     fun closeSite(invoke: Invoke) {
         activity.runOnUiThread {
             try {
-                EmbeddedSiteActivity.close()
+                EmbeddedSiteViewer.close()
                 invoke.resolve()
             } catch (error: Exception) {
                 invoke.reject(error.message ?: "Could not close the embedded site.")
@@ -187,7 +187,7 @@ class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activit
         val args = invoke.parseArgs(HomeSiteArgs::class.java)
         activity.runOnUiThread {
             try {
-                EmbeddedSiteActivity.home(args.siteUrl)
+                EmbeddedSiteViewer.home(args.siteUrl)
                 invoke.resolve()
             } catch (error: Exception) {
                 invoke.reject(error.message ?: "Could not return to the embedded site's home page.")

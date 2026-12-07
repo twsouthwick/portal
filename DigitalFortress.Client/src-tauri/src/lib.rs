@@ -562,6 +562,7 @@ pub fn run() {
             embedded::open_site_in_app,
             embedded::embedded_frame_info,
             embedded::resize_embedded_site,
+            embedded::set_embedded_overview,
             embedded::embedded_site_back,
             embedded::embedded_site_home,
             embedded::close_embedded_site,

@@ -1076,25 +1076,68 @@ and Linux. Each platform retains its separate remote webview and supplies
 trusted app-owned chrome; Android additionally intercepts platform Back
 while the embedded view is active.
 
-**[owner-approved repair 2026-11-30]** Desktop retains its Tauri webviews.
-Android hosts the remote page in a
-dedicated, non-exported native activity with a plain WebView, not a second
-Tauri window reusing the Digital Fortress activity. The original Digital Fortress activity and
-its launching view remain intact underneath. The Rust host still
+**[owner-approved hosting; issue #213]** Desktop retains isolated child
+WebViews in its original window. Android hosts plain remote WebViews in a
+native overlay within the original catalog activity, not a second Tauri
+window or native activity. The catalog's launching content remains intact
+underneath. The Rust host still
 resolves the authorized site and supplies its URL, name, and validated issuer
 origin to the native plugin. The native WebView enforces the same exact-origin
 policy and opens other origins and new windows externally; it has no Tauri
-bridge or Digital Fortress tokens. Back at the first page finishes only this
-dedicated activity. Closing before sign-out also uses the native
+bridge or Digital Fortress tokens. Back at the first page hides the viewer
+and reveals the catalog. Closing before sign-out also uses the native
 plugin, before the existing cookie-clear operation. Opening failures are
 returned to the host; navigation failures remain visible in native chrome.
 Repeated opening and returning must preserve the Digital Fortress view and embedded
 cookies. Linux and Windows retain their existing child-webview frame.
 
+### Tab overview and same-window navigation (owner-approved; issue #213)
+
+Replace the horizontal tab strips in the catalog and trusted viewer with a
+compact, accessible tab-count button on Android, Windows, and Linux. Activating
+the button displays an app-owned overview in the current window with each
+site's name, selected-state indication, an individually named close control,
+and Close all. The overview uses names rather than remote page screenshots.
+It also retains visible storage/restoration warnings and explicit retry
+actions.
+
+Selecting a tab dismisses the overview and resumes its existing page, history,
+title, and loading state without reloading. Back dismisses the overview before
+following website history or leaving the viewer, restoring the catalog or
+website that opened it. Closing an item from the overview keeps the overview
+open while other tabs remain; closing the final tab or Close all returns to
+the catalog. Closing the currently displayed tab outside the overview retains
+the existing next/previous selection behavior. Keyboard focus returns to the
+overview trigger on dismissal and moves to a neighboring item after closure.
+
+Android hosts its plain, isolated website WebViews and trusted frame in an
+app-owned native view above the catalog within the existing activity. Opening
+and selecting sites never start another activity. Returning hides the viewer
+and reveals the original catalog content without replacing it. The viewer
+observes the catalog activity lifecycle to pause/resume and release WebViews;
+activity recreation retains trusted identities and reconstructs lost WebViews
+only from validated entry URLs on the next explicit open or selection. This
+avoids Tauri's singleTask catalog launch mode clearing a viewer activity above
+it in the task.
+
+On Windows and Linux, the catalog, trusted viewer chrome, and remote child
+WebViews share the original native application window. Changing between
+catalog, overview, and website changes which local/remote views are visible,
+not which native window is foregrounded. Remote website content remains in
+separate capability-free WebViews, never in the trusted catalog or frame
+document. Trusted-caller checks and view sizing follow that shared-window
+ownership.
+
+This changes tab presentation and native window/task ownership only. Existing
+source-qualified identities, authorization reconciliation, encrypted restart
+restoration, cookies, sign-out cleanup, exact-origin restrictions, and
+system-browser handling of external navigation and website popup requests
+remain unchanged.
+
 ### Open website tabs (owner-approved; issue #209)
 
-Android, Windows, and Linux use one trusted embedded viewer with a horizontally
-scrollable tab strip. The catalog also exposes the open tabs, so users can
+Android, Windows, and Linux use one trusted embedded viewer and the tab
+overview described above. The catalog also exposes that overview, so users can
 resume a website without launching it again. Tabs use source-qualified site
 identities; managed and personal entries remain distinct even when their URLs
 match. Launching an already-open identity selects its existing tab without
@@ -1133,8 +1176,9 @@ control failures are surfaced for retry, never represented as completed work.
 Remote tabs retain the existing exact site/issuer-origin navigation policy and
 have no Tauri IPC or Digital Fortress tokens. Only trusted local chrome and
 the catalog can enumerate, select, or close tabs. Desktop child webviews remain
-under trusted app-owned chrome; Android retains the original catalog activity
-and uses its native trusted viewer to manage separate remote WebViews. Closing
+under trusted app-owned chrome in the original window; Android retains the
+catalog in the same activity and uses its native trusted viewer to manage
+separate remote WebViews. Closing
 a tab releases its webview and callbacks; returning to the catalog retains them.
 Android activity recreation retains trusted tab metadata and recreates lost
 WebViews from validated entry URLs, never from Bundle navigation data. Native

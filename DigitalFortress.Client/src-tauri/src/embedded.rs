@@ -177,6 +177,12 @@ pub struct EmbeddedViewState {
     #[cfg(not(target_os = "android"))]
     navigation: Arc<Mutex<Option<NavigationPolicy>>>,
     pub(crate) lifecycle: Arc<tokio::sync::Mutex<()>>,
+    #[cfg(not(target_os = "android"))]
+    viewer_visible: Arc<AtomicBool>,
+    #[cfg(not(target_os = "android"))]
+    overview_open: Arc<AtomicBool>,
+    #[cfg(not(target_os = "android"))]
+    frame_top: Arc<Mutex<f64>>,
     tabs: Arc<Mutex<Vec<OpenTab>>>,
     selected: Arc<Mutex<Option<String>>>,
     scope: Arc<Mutex<Option<String>>>,
@@ -236,6 +242,7 @@ fn selected_tab(embedded: &EmbeddedViewState) -> Result<OpenTab, String> {
         .ok_or_else(|| "No embedded site is selected.".into())
 }
 
+// @spec CLIENT-135
 #[cfg(not(target_os = "android"))]
 fn build_frame(app: &AppHandle, tab: &OpenTab) -> Result<(), String> {
     let site = &tab.site;
@@ -255,47 +262,43 @@ fn build_frame(app: &AppHandle, tab: &OpenTab) -> Result<(), String> {
         .url()
         .map_err(|error| format!("Could not identify the Digital Fortress frontend: {error}"))?;
     let new_frame = app.get_webview(FRAME_LABEL).is_none();
-    let frame = if let Some(frame) = app.get_webview(FRAME_LABEL) {
-        frame.window()
-    } else {
-        let window = WebviewWindowBuilder::new(
-            app,
-            FRAME_LABEL,
-            WebviewUrl::App("embedded-frame.html".into()),
-        )
-        .title(format!("{} - Digital Fortress", site.site_name))
-        .inner_size(1024.0, 768.0)
-        .min_inner_size(320.0, 240.0)
-        .visible(false)
-        .on_navigation(move |url| is_frame_url(&frontend, url))
-        .on_new_window(|_, _| NewWindowResponse::Deny)
-        .build()
-        .map_err(|error| format!("Could not create the Digital Fortress frame: {error}"))?
-        .as_ref()
+    let frame = app
+        .get_webview("main")
+        .ok_or("The Digital Fortress window is unavailable.")?
         .window();
-        let close_app = app.clone();
-        window.on_window_event(move |event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let app = close_app.clone();
-                tauri::async_runtime::spawn(async move {
-                    let embedded = app.state::<EmbeddedViewState>();
-                    let _lifecycle = embedded.lifecycle.lock().await;
-                    let result = async {
-                        close_all_unlocked(&app, &embedded).await?;
-                        show_catalog_unlocked(&app).await?;
-                        persist_tabs(&app, &embedded).await
-                    }
-                    .await;
-                    if let Err(error) = result {
-                        report_open_error(&app, &error);
-                    }
-                });
-            }
-        });
-        window
-    };
     let result = (|| {
+        if new_frame {
+            let size = frame.inner_size().map_err(|error| error.to_string())?;
+            let scale = frame.scale_factor().map_err(|error| error.to_string())?;
+            let chrome = frame
+                .add_child(
+                    tauri::webview::WebviewBuilder::new(
+                        FRAME_LABEL,
+                        WebviewUrl::App("embedded-frame.html".into()),
+                    )
+                    .on_navigation(move |url| is_frame_url(&frontend, url))
+                    .on_new_window(|_, _| NewWindowResponse::Deny),
+                    tauri::LogicalPosition::new(0.0, 0.0),
+                    tauri::LogicalSize::new(
+                        f64::from(size.width) / scale,
+                        f64::from(size.height) / scale,
+                    ),
+                )
+                .map_err(|error| format!("Could not create the Digital Fortress frame: {error}"))?;
+            chrome
+                .set_auto_resize(true)
+                .map_err(|error| format!("Could not size the viewer: {error}"))?;
+            chrome
+                .hide()
+                .map_err(|error| format!("Could not prepare the viewer: {error}"))?;
+            #[cfg(target_os = "linux")]
+            chrome
+                .with_webview(|view| {
+                    use gtk::prelude::*;
+                    view.inner().set_no_show_all(true);
+                })
+                .map_err(|error| format!("Could not configure the viewer: {error}"))?;
+        }
         let navigation_app = app.clone();
         let new_window_app = app.clone();
         let load_app = app.clone();
@@ -424,10 +427,7 @@ fn build_frame(app: &AppHandle, tab: &OpenTab) -> Result<(), String> {
                 .show()
                 .map_err(|error| format!("Could not reveal the embedded site view: {error}"))?;
         }
-        frame
-            .show()
-            .and_then(|_| frame.set_focus())
-            .map_err(|error| format!("Could not show the Digital Fortress frame: {error}"))
+        Ok(())
     })();
     finish_frame_creation(app, &tab.label, new_frame, result)
 }
@@ -446,7 +446,7 @@ fn finish_frame_creation<R: tauri::Runtime>(
             })?;
         }
         if new_frame && let Some(frame) = app.get_webview(FRAME_LABEL) {
-            frame.window().destroy().map_err(|cleanup| {
+            frame.close().map_err(|cleanup| {
                 format!("{error}; could not discard the empty viewer: {cleanup}")
             })?;
         }
@@ -504,9 +504,15 @@ fn close_active_view<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<bool, Stri
     let label = FRAME_LABEL;
     #[cfg(target_os = "android")]
     let label = WINDOW_LABEL;
+    #[cfg(not(target_os = "android"))]
+    for (name, view) in app.webviews() {
+        if name.starts_with("embedded-tab-") || name == WINDOW_LABEL {
+            view.close()
+                .map_err(|error| format!("Could not close the website tab: {error}"))?;
+        }
+    }
     if let Some(view) = app.get_webview(label) {
-        view.window()
-            .destroy()
+        view.close()
             .map_err(|error| format!("Could not close the embedded site: {error}"))?;
         return Ok(true);
     }
@@ -514,7 +520,7 @@ fn close_active_view<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<bool, Stri
 }
 
 fn require_frame<R: tauri::Runtime>(caller: &tauri::Webview<R>) -> Result<(), String> {
-    if caller.label() != FRAME_LABEL || caller.window().label() != FRAME_LABEL {
+    if caller.label() != FRAME_LABEL || caller.window().label() != "main" {
         return Err(
             "Embedded navigation is available only from the Digital Fortress frame.".to_owned(),
         );
@@ -1122,21 +1128,27 @@ mod frame_tests {
     #[tokio::test]
     async fn tabs_retain_their_state_return_to_catalog_and_release_independently() {
         let app = mock_builder().build(mock_context(noop_assets())).unwrap();
-        WebviewWindowBuilder::new(&app, "main", WebviewUrl::App("index.html".into()))
+        let main = WebviewWindowBuilder::new(&app, "main", WebviewUrl::App("index.html".into()))
             .build()
             .unwrap();
-        let frame = WebviewWindowBuilder::new(
-            &app,
-            FRAME_LABEL,
-            WebviewUrl::App("embedded-frame.html".into()),
-        )
-        .build()
-        .unwrap();
+        let frame = main
+            .as_ref()
+            .window()
+            .add_child(
+                tauri::webview::WebviewBuilder::new(
+                    FRAME_LABEL,
+                    WebviewUrl::App("embedded-frame.html".into()),
+                ),
+                tauri::LogicalPosition::new(0.0, 0.0),
+                tauri::LogicalSize::new(800.0, 600.0),
+            )
+            .unwrap();
         let embedded = EmbeddedViewState::default();
+        app.manage(embedded.clone());
         for id in ["managed:a", "managed:b", "personal:a"] {
             let tab = OpenTab {
                 id: id.into(),
-                label: format!("test-{}", id.replace(':', "-")),
+                label: format!("embedded-tab-test-{}", id.replace(':', "-")),
                 site: digital_fortress_session::EmbeddedSite {
                     site_name: id.into(),
                     site_url: Url::parse("https://media.example.com/library").unwrap(),
@@ -1157,7 +1169,6 @@ mod frame_tests {
                 visible: Arc::new(AtomicBool::new(false)),
             };
             let remote = frame
-                .as_ref()
                 .window()
                 .add_child(
                     tauri::webview::WebviewBuilder::new(
@@ -1181,11 +1192,41 @@ mod frame_tests {
         assert!(!a.visible.load(Ordering::SeqCst));
         assert_eq!(a.title.lock().unwrap().current(), Some("managed:a page"));
         assert!(a.load.lock().unwrap().loaded);
-        show_catalog_unlocked(app.handle()).await.unwrap();
-        assert_eq!(tab_list(&embedded).unwrap().ids.len(), 3);
+        assert_eq!(app.windows().len(), 1);
+        set_overview_unlocked(app.handle(), &embedded, true).unwrap();
+        assert!(
+            !selected_tab(&embedded)
+                .unwrap()
+                .visible
+                .load(Ordering::SeqCst)
+        );
+        select_tab_unlocked(app.handle(), &embedded, "managed:a")
+            .await
+            .unwrap();
+        assert!(embedded.overview_open.load(Ordering::SeqCst));
+        assert!(!a.visible.load(Ordering::SeqCst));
+        select_tab_unlocked(app.handle(), &embedded, "managed:b")
+            .await
+            .unwrap();
         close_tab_unlocked(app.handle(), &embedded, "managed:b")
             .await
             .unwrap();
+        assert!(embedded.overview_open.load(Ordering::SeqCst));
+        assert!(
+            !selected_tab(&embedded)
+                .unwrap()
+                .visible
+                .load(Ordering::SeqCst)
+        );
+        set_overview_unlocked(app.handle(), &embedded, false).unwrap();
+        assert!(
+            selected_tab(&embedded)
+                .unwrap()
+                .visible
+                .load(Ordering::SeqCst)
+        );
+        show_catalog_unlocked(app.handle()).await.unwrap();
+        assert_eq!(tab_list(&embedded).unwrap().ids.len(), 2);
         assert_eq!(selected_tab(&embedded).unwrap().id, "personal:a");
         close_tab_unlocked(app.handle(), &embedded, "personal:a")
             .await
@@ -1283,19 +1324,26 @@ mod frame_tests {
         assert_eq!(title.current(), Some("Third"));
     }
 
-    // @spec CLIENT-063 CLIENT-065
+    // @spec CLIENT-063 CLIENT-065 CLIENT-135
     #[test]
     fn frame_navigation_rejects_remote_content_and_closes_multi_webview_window() {
         let app = mock_builder().build(mock_context(noop_assets())).unwrap();
-        let frame = WebviewWindowBuilder::new(
-            &app,
-            FRAME_LABEL,
-            WebviewUrl::App("embedded-frame.html".into()),
-        )
-        .build()
-        .unwrap();
-        let remote = frame
+        let main = WebviewWindowBuilder::new(&app, "main", WebviewUrl::App("index.html".into()))
+            .build()
+            .unwrap();
+        let frame = main
             .as_ref()
+            .window()
+            .add_child(
+                tauri::webview::WebviewBuilder::new(
+                    FRAME_LABEL,
+                    WebviewUrl::App("embedded-frame.html".into()),
+                ),
+                tauri::LogicalPosition::new(0.0, 0.0),
+                tauri::LogicalSize::new(800.0, 600.0),
+            )
+            .unwrap();
+        let remote = frame
             .window()
             .add_child(
                 tauri::webview::WebviewBuilder::new(
@@ -1306,10 +1354,13 @@ mod frame_tests {
                 tauri::LogicalSize::new(800.0, 500.0),
             )
             .unwrap();
-        assert!(require_frame(frame.as_ref()).is_ok());
+        assert!(require_frame(&frame).is_ok());
         assert!(require_frame(&remote).is_err());
         assert!(app.get_webview_window(FRAME_LABEL).is_none());
         assert!(close_active_view(app.handle()).unwrap());
+        assert!(app.get_webview("main").is_some());
+        assert!(app.get_webview(FRAME_LABEL).is_none());
+        assert!(app.get_webview(WINDOW_LABEL).is_none());
     }
 }
 
@@ -1382,6 +1433,10 @@ pub async fn resize_embedded_site(
                 "The Digital Fortress frame does not leave room for the embedded site.".to_owned(),
             );
         }
+        *embedded
+            .frame_top
+            .lock()
+            .map_err(|_| "The viewer layout is unavailable.")? = top;
         let tab = selected_tab(&embedded)?;
         let site = app
             .get_webview(&tab.label)
@@ -1400,6 +1455,63 @@ pub async fn resize_embedded_site(
         let _ = (app, top);
         Err("Android embedded layout is managed by its native frame.".to_owned())
     }
+}
+
+// @spec CLIENT-126 CLIENT-134
+#[tauri::command]
+pub async fn set_embedded_overview(
+    caller: tauri::Webview,
+    app: AppHandle,
+    embedded: State<'_, EmbeddedViewState>,
+    open: bool,
+) -> Result<(), String> {
+    require_frame(&caller)?;
+    let _lifecycle = embedded.lifecycle.lock().await;
+    #[cfg(not(target_os = "android"))]
+    {
+        set_overview_unlocked(&app, &embedded, open)
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, open);
+        Err("Android tab overview is managed by its native frame.".to_owned())
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn set_overview_unlocked<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    embedded: &EmbeddedViewState,
+    open: bool,
+) -> Result<(), String> {
+    if embedded.overview_open.load(Ordering::SeqCst) == open {
+        return Ok(());
+    }
+    if !embedded.viewer_visible.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    let tab = selected_tab(embedded)?;
+    let view = app
+        .get_webview(&tab.label)
+        .ok_or("The website tab is unavailable.")?;
+    if open {
+        tab.visible.store(false, Ordering::SeqCst);
+        view.hide()
+            .map_err(|error| format!("Could not show the tab overview: {error}"))?;
+    } else {
+        tab.visible.store(true, Ordering::SeqCst);
+        if tab
+            .load
+            .lock()
+            .map_err(|_| "The website load state is unavailable.")?
+            .loaded
+        {
+            view.show()
+                .map_err(|error| format!("Could not resume the website: {error}"))?;
+        }
+    }
+    embedded.overview_open.store(open, Ordering::SeqCst);
+    Ok(())
 }
 
 /// @spec CLIENT-065 CLIENT-066 CLIENT-122 CLIENT-128
@@ -1440,7 +1552,7 @@ pub async fn embedded_site_home(
             report_open_error(&app, &error);
             return Err(error);
         }
-        Ok(())
+        select_tab_unlocked(&app, &embedded, &tab.id).await
     }
 
     #[cfg(target_os = "android")]
@@ -1478,6 +1590,10 @@ pub async fn embedded_site_back(
 ) -> Result<(), String> {
     require_frame(&caller)?;
     let _lifecycle = embedded.lifecycle.lock().await;
+    #[cfg(not(target_os = "android"))]
+    if embedded.overview_open.load(Ordering::SeqCst) {
+        return set_overview_unlocked(&app, &embedded, false);
+    }
     let tab = selected_tab(&embedded)?;
     let site = app
         .get_webview(&tab.label)
@@ -1775,7 +1891,7 @@ where
 
 fn require_trusted<R: tauri::Runtime>(caller: &tauri::Webview<R>) -> Result<(), String> {
     if (caller.label() == "main" && caller.window().label() == "main")
-        || (caller.label() == FRAME_LABEL && caller.window().label() == FRAME_LABEL)
+        || (caller.label() == FRAME_LABEL && caller.window().label() == "main")
     {
         Ok(())
     } else {
@@ -1800,6 +1916,7 @@ async fn select_tab_unlocked<R: tauri::Runtime>(
         .ok_or("This tab is no longer open.")?;
     #[cfg(not(target_os = "android"))]
     {
+        let overview_open = embedded.overview_open.load(Ordering::SeqCst);
         for tab in &tabs {
             tab.visible.store(false, Ordering::SeqCst);
             if let Some(view) = app.get_webview(&tab.label) {
@@ -1807,12 +1924,13 @@ async fn select_tab_unlocked<R: tauri::Runtime>(
                     .map_err(|error| format!("Could not hide a website tab: {error}"))?;
             }
         }
-        selected.visible.store(true, Ordering::SeqCst);
-        if selected
-            .load
-            .lock()
-            .map_err(|_| "The tab load state is unavailable.")?
-            .loaded
+        selected.visible.store(!overview_open, Ordering::SeqCst);
+        if !overview_open
+            && selected
+                .load
+                .lock()
+                .map_err(|_| "The tab load state is unavailable.")?
+                .loaded
         {
             app.get_webview(&selected.label)
                 .ok_or("This website tab is unavailable.")?
@@ -1821,12 +1939,35 @@ async fn select_tab_unlocked<R: tauri::Runtime>(
         }
         let frame = app
             .get_webview(FRAME_LABEL)
-            .ok_or("The website viewer is unavailable.")?
-            .window();
+            .ok_or("The website viewer is unavailable.")?;
+        let main = app
+            .get_webview("main")
+            .ok_or("The catalog is unavailable.")?;
+        main.hide()
+            .map_err(|error| format!("Could not hide the catalog: {error}"))?;
         frame
             .show()
             .and_then(|_| frame.set_focus())
             .map_err(|error| format!("Could not focus the website viewer: {error}"))?;
+        embedded.viewer_visible.store(true, Ordering::SeqCst);
+        let window = frame.window();
+        let size = window.inner_size().map_err(|error| error.to_string())?;
+        let scale = window.scale_factor().map_err(|error| error.to_string())?;
+        let top = (*embedded
+            .frame_top
+            .lock()
+            .map_err(|_| "The viewer layout is unavailable.")?)
+        .max(56.0);
+        if let Some(site) = app.get_webview(&selected.label) {
+            site.set_position(tauri::LogicalPosition::new(0.0, top))
+                .and_then(|_| {
+                    site.set_size(tauri::LogicalSize::new(
+                        f64::from(size.width) / scale,
+                        (f64::from(size.height) / scale - top).max(1.0),
+                    ))
+                })
+                .map_err(|error| format!("Could not size the website: {error}"))?;
+        }
         app.emit_to(
             FRAME_LABEL,
             "embedded-title",
@@ -1859,16 +2000,29 @@ async fn show_catalog_unlocked<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<
     }
     #[cfg(not(target_os = "android"))]
     {
+        let embedded = app.state::<EmbeddedViewState>();
+        embedded.viewer_visible.store(false, Ordering::SeqCst);
+        embedded.overview_open.store(false, Ordering::SeqCst);
+        for tab in embedded
+            .tabs
+            .lock()
+            .map_err(|_| "Open tabs are unavailable.")?
+            .iter()
+        {
+            tab.visible.store(false, Ordering::SeqCst);
+            if let Some(view) = app.get_webview(&tab.label) {
+                view.hide()
+                    .map_err(|error| format!("Could not hide a website tab: {error}"))?;
+            }
+        }
         if let Some(frame) = app.get_webview(FRAME_LABEL) {
             frame
-                .window()
                 .hide()
                 .map_err(|error| format!("Could not hide the website viewer: {error}"))?;
         }
         let main = app
             .get_webview("main")
-            .ok_or("The catalog is unavailable.")?
-            .window();
+            .ok_or("The catalog is unavailable.")?;
         main.show()
             .and_then(|_| main.set_focus())
             .map_err(|error| format!("Could not return to the catalog: {error}"))
@@ -1880,6 +2034,10 @@ async fn close_tab_unlocked<R: tauri::Runtime>(
     embedded: &EmbeddedViewState,
     id: &str,
 ) -> Result<(), String> {
+    #[cfg(not(target_os = "android"))]
+    let was_visible = embedded.viewer_visible.load(Ordering::SeqCst);
+    #[cfg(not(target_os = "android"))]
+    let overview_was_open = embedded.overview_open.load(Ordering::SeqCst);
     let tab = embedded
         .tabs
         .lock()
@@ -1931,6 +2089,12 @@ async fn close_tab_unlocked<R: tauri::Runtime>(
             list.selected_id.as_deref().ok_or("No tab is selected.")?,
         )
         .await?;
+        #[cfg(not(target_os = "android"))]
+        if !was_visible {
+            show_catalog_unlocked(app).await?;
+        } else if overview_was_open {
+            set_overview_unlocked(app, embedded, true)?;
+        }
         record_tab_selection(embedded, list.selected_id.as_deref())?;
     }
     Ok(())
@@ -2200,13 +2364,7 @@ pub async fn get_embedded_tabs(
     #[cfg(target_os = "android")]
     let viewer_was_visible = sync_native_tabs(&app, &embedded).await?;
     #[cfg(not(target_os = "android"))]
-    let viewer_was_visible = match app.get_webview(FRAME_LABEL) {
-        Some(frame) => frame
-            .window()
-            .is_visible()
-            .map_err(|error| format!("Could not inspect the website viewer: {error}"))?,
-        None => false,
-    };
+    let viewer_was_visible = embedded.viewer_visible.load(Ordering::SeqCst);
     let origin = crate::saved_origin(&app)?;
     let restored_scope = embedded
         .restored

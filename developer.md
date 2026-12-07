@@ -173,13 +173,15 @@ isolated webview and origin policy.
 
 Native open website tabs are tracked by the trusted Rust host, using
 source-qualified site IDs rather than frontend-supplied URLs. Desktop tabs own
-separate remote child webviews beneath one trusted frame; Android's dedicated
-viewer retains separate native WebViews above the original catalog activity.
-Both catalog and frame tab strips support selecting a tab, closing one, and
-closing all. Catalog and empty-history Back retain live page/history state.
-Strip updates retain keyboard focus by tab identity and action, falling back
+separate remote child webviews beneath trusted chrome in the original app
+window; Android's native viewer retains separate WebViews above the catalog
+within its original activity. Both catalog and frame expose a tab-count button
+that opens an in-app overview for selecting a tab, closing one, or closing all.
+Back dismisses the overview before following page history. Catalog and
+empty-history Back retain live page/history state.
+Overview updates retain keyboard focus by tab identity and action, falling back
 to a neighboring tab or the catalog control when a focused tab closes.
-Android retains trusted tab identities across viewer activity recreation and
+Android retains trusted tab identities across catalog activity recreation and
 rebuilds lost WebViews only from their validated entry URLs. Native user
 mutations notify Rust directly, independently of hidden catalog polling; the
 host reads the latest native snapshot under its lifecycle lock and forwards
@@ -406,13 +408,14 @@ On Linux and Windows, `embedded-frame.html` is trusted local chrome and the
 site is a separate child webview with no remote IPC capabilities. Tauri's
 `unstable` feature supplies the desktop child-webview API. Frame commands
 check the calling webview and window labels. On Android, `EmbeddedFrame.kt`
-adds native controls and a Back callback to a dedicated, non-exported
-`EmbeddedSiteActivity`. The native plugin opens a plain WebView there, without
-a Tauri bridge, while the original Digital Fortress activity and launching details remain
-intact underneath. Rust supplies only the authorized site and validated issuer;
-the activity applies the same exact-origin restrictions. Closing destroys only
-the embedded WebView and activity, not Digital Fortress. The cookie-clear plugin also
-packages this activity and chrome.
+adds native controls and a Back callback to `EmbeddedSiteViewer`. The native
+plugin overlays plain WebViews without a Tauri bridge on the original catalog
+activity, hiding its launching content only while browsing. No second activity
+or task is started. Rust supplies only the authorized site and validated issuer;
+the viewer applies the same exact-origin restrictions. Closing destroys only
+the embedded WebView, not Digital Fortress. A lifecycle observer pauses,
+resumes, and releases native views with the catalog activity. The cookie-clear
+plugin also packages this viewer and chrome.
 
 Run the frontend regressions with
 `node --test DigitalFortress.Client/tests/embedded-frame.test.ts DigitalFortress.Client/tests/sites.test.ts DigitalFortress.Client/tests/theme.test.ts`.
