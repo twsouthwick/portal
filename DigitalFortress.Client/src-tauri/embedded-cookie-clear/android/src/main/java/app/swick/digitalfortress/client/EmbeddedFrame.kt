@@ -90,7 +90,7 @@ object EmbeddedFrame {
         val homeButton = ImageButton(activity).apply {
             tag = "embedded-home"
             contentDescription = "Home"
-            setImageDrawable(FrameActionIcon(true))
+            setImageDrawable(FrameActionIcon(ActionIcon.HOME))
             val size = (44 * density).toInt()
             minimumWidth = size
             minimumHeight = size
@@ -98,7 +98,7 @@ object EmbeddedFrame {
         val closeButton = ImageButton(activity).apply {
             tag = "embedded-close"
             contentDescription = "Close"
-            setImageDrawable(FrameActionIcon(false))
+            setImageDrawable(FrameActionIcon(ActionIcon.CLOSE))
             val size = (44 * density).toInt()
             minimumWidth = size
             minimumHeight = size
@@ -114,13 +114,14 @@ object EmbeddedFrame {
             addView(LocationRow(activity, title, divider, pageTitle), LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f,
             ))
-            if (closeAllTabs != null) addView(Button(activity).apply {
+            if (closeAllTabs != null) addView(ImageButton(activity).apply {
                 tag = "embedded-tab-count"
                 contentDescription = "Open tabs"
+                setImageDrawable(FrameActionIcon(ActionIcon.GRID))
                 minimumWidth = (44 * density).toInt()
                 minimumHeight = (44 * density).toInt()
                 setOnClickListener { setOverview(webView, true) }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (44 * density).toInt()))
+            }, LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt()))
             addView(homeButton, LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt()))
             addView(closeButton, LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt()))
         }
@@ -237,7 +238,7 @@ object EmbeddedFrame {
         val wasOpen = overview.visibility == View.VISIBLE
         overview.visibility = if (open) View.VISIBLE else View.GONE
         frame.findViewWithTag<View>("embedded-content").visibility = if (open) View.GONE else View.VISIBLE
-        frame.findViewWithTag<Button>("embedded-tab-count")?.let {
+        frame.findViewWithTag<ImageButton>("embedded-tab-count")?.let {
             it.isSelected = open
             if (wasOpen && !open) it.requestFocus()
         }
@@ -267,8 +268,7 @@ object EmbeddedFrame {
             ((row.getChildAt(index) as? ViewGroup)?.getChildAt(0)?.tag as? String)?.removePrefix("embedded-tab:")
         }
         row.removeAllViews()
-        frame.findViewWithTag<Button>("embedded-tab-count")?.apply {
-            text = tabs.size.toString()
+        frame.findViewWithTag<ImageButton>("embedded-tab-count")?.apply {
             contentDescription = "Open tabs (${tabs.size})"
         }
         val density = frame.resources.displayMetrics.density
@@ -291,7 +291,7 @@ object EmbeddedFrame {
             group.addView(ImageButton(frame.context).apply {
                 tag = "embedded-tab-close:${tab.id}"
                 contentDescription = "Close ${tab.siteName}"
-                setImageDrawable(FrameActionIcon(false))
+                setImageDrawable(FrameActionIcon(ActionIcon.CLOSE))
                 minimumWidth = (44 * density).toInt()
                 minimumHeight = (44 * density).toInt()
                 setOnClickListener { control(frame.context as Activity) { close(tab.id) } }
@@ -440,7 +440,9 @@ object EmbeddedFrame {
         return "$scheme://$host:$port"
     }
 
-    private class FrameActionIcon(private val home: Boolean) : Drawable() {
+    private enum class ActionIcon { HOME, CLOSE, GRID }
+
+    private class FrameActionIcon(private val icon: ActionIcon) : Drawable() {
         private var tint: ColorStateList? = null
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -460,7 +462,7 @@ object EmbeddedFrame {
             )
             canvas.scale(scale, scale)
             path.reset()
-            if (home) {
+            if (icon == ActionIcon.HOME) {
                 path.moveTo(2.5f, 9f)
                 path.lineTo(10f, 3f)
                 path.lineTo(17.5f, 9f)
@@ -472,11 +474,16 @@ object EmbeddedFrame {
                 path.lineTo(11.5f, 17f)
                 path.lineTo(15.5f, 17f)
                 path.lineTo(15.5f, 7.5f)
-            } else {
+            } else if (icon == ActionIcon.CLOSE) {
                 path.moveTo(5f, 5f)
                 path.lineTo(15f, 15f)
                 path.moveTo(15f, 5f)
                 path.lineTo(5f, 15f)
+            } else {
+                path.addRect(3f, 3f, 8f, 8f, Path.Direction.CW)
+                path.addRect(12f, 3f, 17f, 8f, Path.Direction.CW)
+                path.addRect(3f, 12f, 8f, 17f, Path.Direction.CW)
+                path.addRect(12f, 12f, 17f, 17f, Path.Direction.CW)
             }
             canvas.drawPath(path, paint)
             canvas.restoreToCount(save)

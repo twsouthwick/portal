@@ -12,6 +12,7 @@ export function renderTabStrip(
   control: (command: string, id?: string) => Promise<boolean | void>,
   focusFallback?: HTMLElement,
   visibilityChanged?: (open: boolean) => Promise<void>,
+  allowCatalog = false,
 ) {
   const active = document.activeElement;
   const focused = active && root.contains(active) ? active : null;
@@ -34,7 +35,12 @@ export function renderTabStrip(
   const trigger = document.createElement('button');
   trigger.type = 'button';
   trigger.className = 'open-tabs-trigger';
-  trigger.textContent = String(snapshot.tabs.length);
+  const icon = document.createElement('span');
+  icon.className = 'open-tabs-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < 4; i++) icon.append(document.createElement('span'));
+  trigger.append(icon);
+  trigger.title = 'Open tabs';
   trigger.setAttribute('aria-label', `Open tabs (${snapshot.tabs.length})`);
   trigger.setAttribute('aria-haspopup', 'dialog');
   trigger.setAttribute('aria-expanded', String(overview.open));
@@ -117,6 +123,17 @@ export function renderTabStrip(
     trigger.setAttribute('aria-label', `Open tabs (${snapshot.tabs.length}), attention needed`);
   }
   panel.append(actionError);
+  if (allowCatalog) {
+    const catalog = document.createElement('button');
+    catalog.type = 'button';
+    catalog.textContent = 'Catalog';
+    catalog.setAttribute('data-tab-action', 'catalog');
+    controls.set('catalog:', catalog);
+    catalog.addEventListener('click', async () => {
+      if (await runControl('embedded_site_catalog')) await overview.change(false);
+    });
+    panel.append(catalog);
+  }
   const error = document.createElement('p');
   error.setAttribute('role', 'alert');
   error.hidden = true;

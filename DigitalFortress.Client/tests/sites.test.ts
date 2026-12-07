@@ -260,6 +260,8 @@ it('switches and closes source-qualified open tabs from the catalog without conf
   const root = page.elements['catalog-tabs'];
   assert.equal(root.hidden, false);
   assert.equal(root.children[0].attributes['aria-label'], 'Open tabs (2)');
+  assert.equal(root.children[0].textContent, '');
+  assert.equal(root.children[0].children[0].className, 'open-tabs-icon');
   assert.equal(root.children[1].hidden, true);
   await root.children[0].click();
   const strip = root.children[1].children[1];

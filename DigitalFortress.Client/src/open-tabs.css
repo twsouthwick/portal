@@ -1,7 +1,9 @@
 /* @spec CLIENT-126 CLIENT-134 */
 .open-tabs { min-width: 0; }
 .open-tabs button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; border-radius: 8px; }
-.open-tabs-trigger { min-width: 44px; font-weight: 600; }
+.open-tabs-trigger { display: inline-grid; place-items: center; min-width: 44px; }
+.open-tabs-icon { display: grid; width: 20px; height: 20px; grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(2, 1fr); gap: 4px; }
+.open-tabs-icon > span { border: 1.5px solid currentColor; }
 .open-tab-overview { position: fixed; inset: 0; z-index: 100; overflow-y: auto; padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); background: var(--bg); }
 .open-tab-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; margin: 16px 0; }
 .open-tab { display: flex; min-width: 0; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }

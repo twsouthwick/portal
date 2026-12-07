@@ -1094,12 +1094,17 @@ cookies. Linux and Windows retain their existing child-webview frame.
 ### Tab overview and same-window navigation (owner-approved; issue #213)
 
 Replace the horizontal tab strips in the catalog and trusted viewer with a
-compact, accessible tab-count button on Android, Windows, and Linux. Activating
+compact, accessible grid-icon button on Android, Windows, and Linux. Activating
 the button displays an app-owned overview in the current window with each
 site's name, selected-state indication, an individually named close control,
 and Close all. The overview uses names rather than remote page screenshots.
 It also retains visible storage/restoration warnings and explicit retry
 actions.
+
+The grid icon is the sole tab-switcher control; its accessible name retains
+the number of open tabs without displaying a number. The viewer's Catalog
+action appears inside the overview instead of as a separate grid icon in
+the header.
 
 Selecting a tab dismisses the overview and resumes its existing page, history,
 title, and loading state without reloading. Back dismisses the overview before

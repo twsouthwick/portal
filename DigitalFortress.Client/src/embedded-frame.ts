@@ -7,7 +7,6 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 const back = $<HTMLButtonElement>('frame-back');
 const home = $<HTMLButtonElement>('frame-home');
 const close = $<HTMLButtonElement>('frame-close');
-const catalog = $<HTMLButtonElement>('frame-catalog');
 let lastTabs = '';
 let tabBusy = false;
 
@@ -15,8 +14,8 @@ async function refreshTabs() {
   const snapshot = await invoke<TabSnapshot>('get_embedded_tabs');
   const serialized = JSON.stringify(snapshot);
   if (serialized !== lastTabs) {
-    renderTabStrip($('frame-tabs'), snapshot, controlTab, $('frame-catalog'),
-      open => invoke('set_embedded_overview', { open }));
+    renderTabStrip($('frame-tabs'), snapshot, controlTab, home,
+      open => invoke('set_embedded_overview', { open }), true);
     if (lastTabs) await resize();
     lastTabs = serialized;
   }
@@ -78,7 +77,6 @@ async function navigate(button: HTMLButtonElement, command: string) {
 back.addEventListener('click', () => navigate(back, 'embedded_site_back'));
 home.addEventListener('click', () => navigate(home, 'embedded_site_home'));
 close.addEventListener('click', () => navigate(close, 'close_embedded_site'));
-catalog.addEventListener('click', () => navigate(catalog, 'embedded_site_catalog'));
 
 /** @spec CLIENT-063 CLIENT-066 */
 async function resize() {

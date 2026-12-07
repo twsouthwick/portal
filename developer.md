@@ -175,7 +175,7 @@ Native open website tabs are tracked by the trusted Rust host, using
 source-qualified site IDs rather than frontend-supplied URLs. Desktop tabs own
 separate remote child webviews beneath trusted chrome in the original app
 window; Android's native viewer retains separate WebViews above the catalog
-within its original activity. Both catalog and frame expose a tab-count button
+within its original activity. Both catalog and frame expose a grid-icon button
 that opens an in-app overview for selecting a tab, closing one, or closing all.
 Back dismisses the overview before following page history. Catalog and
 empty-history Back retain live page/history state.

@@ -14,14 +14,29 @@ interface FramePageOptions {
 it('offers trusted tab switching, Catalog, and immediate Close all in the viewer', async () => {
   const html = await readFile(new URL('../embedded-frame.html', import.meta.url), 'utf8');
   assert.match(html, /id="frame-tabs"/);
-  assert.match(html, /id="frame-catalog"[^>]*aria-label="Catalog"/);
+  assert.doesNotMatch(html, /id="frame-catalog"/);
   const page = await framePage();
   await page.nodes['frame-tabs'].children[0].listeners.click();
   assert.equal(page.nodes['frame-tabs'].children[2].hidden, true);
+  assert.equal(page.nodes['frame-tabs'].children[0].textContent, '');
+  assert.equal(page.nodes['frame-tabs'].children[0].children[0].className, 'open-tabs-icon');
   const closeAll = page.nodes['frame-tabs'].children[1].children[2];
   assert.equal(closeAll.textContent, 'Close all');
   await closeAll.listeners.click();
   assert.ok(page.calls.some(call => call.command === 'close_all_embedded_tabs'));
+});
+
+// @spec CLIENT-126 CLIENT-127
+it('returns to the catalog from the tab overview without closing tabs', async () => {
+  const page = await framePage();
+  const root = page.nodes['frame-tabs'];
+  await root.children[0].click();
+  const catalog = root.children[1].children.find((child: any) => child.textContent === 'Catalog');
+  assert.ok(catalog);
+  await catalog.click();
+  assert.equal(root.children[1].hidden, true);
+  assert.ok(page.calls.some(call => call.command === 'embedded_site_catalog'));
+  assert.ok(page.calls.every(call => !call.command.startsWith('close_')));
 });
 
 // @spec CLIENT-126 CLIENT-134
@@ -74,7 +89,7 @@ async function framePage({ failure = null, listenFailure = false, loadState = { 
     append(...children: unknown[]) { this.children.push(...children); },
     replaceChildren(...children: unknown[]) { this.children = children; },
   });
-  const nodes: Record<string, any> = Object.fromEntries(['site-name', 'frame-divider', 'page-title', 'frame-back', 'frame-home', 'frame-close', 'frame-catalog', 'frame-tabs', 'frame-error', 'frame-header', 'frame-loading', 'frame-progress']
+  const nodes: Record<string, any> = Object.fromEntries(['site-name', 'frame-divider', 'page-title', 'frame-back', 'frame-home', 'frame-close', 'frame-tabs', 'frame-error', 'frame-header', 'frame-loading', 'frame-progress']
     .map(id => [id, { ...element(), id }]));
   const observers: any[] = [];
   const events: any[] = [];

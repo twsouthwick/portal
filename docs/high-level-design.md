@@ -64,7 +64,7 @@ validated entry URLs, not visited pages or navigation histories. The Native
 Client LLD defines tab lifecycle and the unchanged embedded security boundary.
 
 **Owner-approved native tab presentation (issue #213):** Replace persistent tab
-strips with a compact tab-count button in the catalog and trusted viewer on
+strips with a compact grid-icon tab switcher in the catalog and trusted viewer on
 Android, Windows, and Linux. The button opens an in-app overview for selecting
 and closing retained tabs. Catalog and website browsing share the original
 application window/task, without moving remote content into the trusted
