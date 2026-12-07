@@ -24,6 +24,8 @@ access control.
   Back follows site history before returning to Digital Fortress. Home resets
   site history to the entry page; on Android, Back during Home loading returns
   to Digital Fortress.
+  Refresh beside Home reloads the current page without clearing history or
+  cookies; Android also supports pulling down to refresh at the top of the page.
 - **Native website tabs** on Android, Windows, and Linux: keep multiple websites
   open, switch from the viewer or catalog, close one tab, or immediately
   **Close all**. Opening a site again resumes its existing tab. Catalog and

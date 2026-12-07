@@ -95,6 +95,45 @@ class EmbeddedSiteActivityTest {
         EmbeddedSiteActivity.openTab(portal, id, url, "https://identity.example.com", id, {}, { fail(it) })
     }
 
+    // @spec CLIENT-123 CLIENT-126
+    @Test
+    fun refreshActsOnTheSelectedTabWithoutReloadingOtherTabs() {
+        val portal = portal()
+        openTab(portal, "A")
+        val embedded = Robolectric.buildActivity(EmbeddedSiteActivity::class.java, shadowOf(portal).nextStartedActivity).setup().get()
+        val a = views(embedded).single()
+        openTab(portal, "B", "https://other.example.com/entry")
+        val b = views(embedded).last()
+        (b.parent.parent.parent as android.view.View)
+            .findViewWithTag<android.widget.ImageButton>("embedded-refresh").performClick()
+        assertEquals(0, shadowOf(a).reloadInvocations)
+        assertEquals(1, shadowOf(b).reloadInvocations)
+        EmbeddedSiteActivity.selectTab(portal, "A")
+        (a.parent.parent.parent as android.view.View)
+            .findViewWithTag<android.widget.ImageButton>("embedded-refresh").performClick()
+        assertEquals(1, shadowOf(a).reloadInvocations)
+        assertEquals(1, shadowOf(b).reloadInvocations)
+    }
+
+    // @spec CLIENT-087 CLIENT-096
+    @Test
+    fun stalePageFinishedCannotReplaceTheCurrentTabTitle() {
+        val portal = portal()
+        openTab(portal, "A")
+        val embedded = Robolectric.buildActivity(EmbeddedSiteActivity::class.java, shadowOf(portal).nextStartedActivity).setup().get()
+        val view = views(embedded).single()
+        val client = view.webViewClient
+        val old = "https://identity.example.com/login"
+        val current = "https://media.example.com/next"
+        client.onPageStarted(view, old, null)
+        client.onPageStarted(view, current, null)
+        EmbeddedFrame.updateTitle(view, current, "Current page")
+        client.onPageFinished(view, old)
+        val title = (view.parent.parent.parent as android.view.View)
+            .findViewWithTag<TextView>("embedded-page-title")
+        assertEquals("Current page", title.text)
+    }
+
     // @spec CLIENT-127 CLIENT-132 CLIENT-133
     @Suppress("DEPRECATION")
     @Test
@@ -345,14 +384,14 @@ class EmbeddedSiteActivityTest {
         EmbeddedSiteActivity.selectTab(portal, "B")
         EmbeddedSiteActivity.reorderTabs(listOf("A", "B"))
         assertTrue(messages.isEmpty())
-        (b.parent.parent as android.view.View).findViewWithTag<android.widget.Button>("embedded-tab:A").performClick()
+        (b.parent.parent.parent as android.view.View).findViewWithTag<android.widget.Button>("embedded-tab:A").performClick()
         assertEquals("A", messages.single().getString("selectedId"))
-        (a.parent.parent as android.view.View).findViewWithTag<android.widget.ImageButton>("embedded-tab-close:B").performClick()
+        (a.parent.parent.parent as android.view.View).findViewWithTag<android.widget.ImageButton>("embedded-tab-close:B").performClick()
         assertEquals(2, messages.size)
         assertEquals("A", messages.last().getString("selectedId"))
         assertEquals(1, messages.last().getJSONArray("tabs").length())
         val revision = messages.last().getLong("closeAllRevision")
-        (a.parent.parent as android.view.View).findViewWithTag<android.widget.ImageButton>("embedded-close").performClick()
+        (a.parent.parent.parent as android.view.View).findViewWithTag<android.widget.ImageButton>("embedded-close").performClick()
         assertEquals(3, messages.size)
         assertEquals(0, messages.last().getJSONArray("tabs").length())
         assertTrue(messages.last().isNull("selectedId"))
@@ -413,8 +452,8 @@ class EmbeddedSiteActivityTest {
         openTab(portal, "B")
         openTab(portal, "C")
         fun frame(): android.view.View = views(embedded).single {
-            (it.parent.parent as android.view.View).visibility == android.view.View.VISIBLE
-        }.parent.parent as android.view.View
+            (it.parent.parent.parent as android.view.View).visibility == android.view.View.VISIBLE
+        }.parent.parent.parent as android.view.View
         val selectA = frame().findViewWithTag<android.widget.Button>("embedded-tab:A")
         assertTrue(selectA.requestFocus())
         selectA.performClick()
@@ -515,7 +554,7 @@ class EmbeddedSiteActivityTest {
         assertEquals(retainedViews, views(embedded))
         assertEquals("https://c.example.com/deep", c.url)
         assertTrue(c.canGoBack())
-        val strip = (c.parent.parent as android.view.View)
+        val strip = (c.parent.parent.parent as android.view.View)
             .findViewWithTag<android.widget.HorizontalScrollView>("embedded-tabs")
         val row = strip.getChildAt(0) as android.widget.LinearLayout
         assertEquals(listOf("A", "B", "C"), (0 until row.childCount).map {
@@ -548,7 +587,7 @@ class EmbeddedSiteActivityTest {
         assertEquals("https://media.example.com/second", original.url)
         assertTrue(original.canGoBack())
         assertEquals("https://media.example.com/first", other.url)
-        assertEquals("Retained title", (original.parent.parent as android.view.View)
+        assertEquals("Retained title", (original.parent.parent.parent as android.view.View)
             .findViewWithTag<TextView>("embedded-page-title").text)
         assertEquals(android.view.View.VISIBLE, original.visibility)
         assertEquals(android.view.View.INVISIBLE, other.visibility)

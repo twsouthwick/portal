@@ -182,8 +182,9 @@ class EmbeddedSiteActivity : AppCompatActivity() {
                 }
 
                 override fun onPageFinished(view: WebView, url: String) {
-                    EmbeddedFrame.loadFinished(view, url)
-                    EmbeddedFrame.updateTitle(view, url, view.title)
+                    if (EmbeddedFrame.loadFinished(view, url)) {
+                        EmbeddedFrame.updateTitle(view, url, view.title)
+                    }
                 }
 
                 // @spec CLIENT-087
@@ -223,7 +224,7 @@ class EmbeddedSiteActivity : AppCompatActivity() {
                 closeTab = { userMutation { closeTab(id) } },
                 closeAllTabs = { userMutation { close() } },
             )
-            tab.frame = view.parent.parent as View
+            tab.frame = view.parent.parent.parent as View
             EmbeddedFrame.setTabWarning(view, tabWarning)
             view.loadUrl(entry.url)
             openTabs[id] = tab
