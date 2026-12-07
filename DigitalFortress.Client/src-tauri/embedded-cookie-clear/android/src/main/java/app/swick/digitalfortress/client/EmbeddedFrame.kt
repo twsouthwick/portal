@@ -149,8 +149,8 @@ object EmbeddedFrame {
 
         fun navigate() {
             try {
-                if (frame.resetHistoryOnFinish) return
-                if (webView.canGoBack()) webView.goBack()
+                if (frame.resetHistoryOnFinish) returnToDigitalFortress()
+                else if (webView.canGoBack()) webView.goBack()
                 else returnToDigitalFortress()
             } catch (error: Exception) {
                 android.util.Log.e("DigitalFortressEmbeddedFrame", "Embedded navigation failed", error)
@@ -202,9 +202,7 @@ object EmbeddedFrame {
     @JvmStatic
     fun loadStarted(webView: WebView, url: String? = null) {
         val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
-        if (frame.resetHistoryOnFinish && url != null &&
-            (frame.homeNavigationUrl != null || url == frame.siteUrl)
-        ) {
+        if (frame.resetHistoryOnFinish && url != null) {
             frame.homeNavigationUrl = url
         }
         frame.titlePending = true

@@ -1044,11 +1044,15 @@ Home and Close actions, aligned to the right of the header. Close exits the
 embedded view and restores the screen that launched it, regardless of remote
 history.
 
-**[inferred; issue #202]** Home clears the embedded webview's navigation
+**[owner-approved; issues #202, #205]** Home clears the embedded webview's navigation
 history and loads the original site URL resolved from the active manifest. A
 site redirect may determine the final displayed page, but Home leaves no
 earlier embedded page reachable with Back and does not clear the embedded
-cookie session.
+cookie session. While Home is loading, Back returns to the launching Digital
+Fortress screen instead of traversing the discarded history. Android tracks
+the actual main-frame load URL, including platform normalization and
+redirects, so completion releases the history reset and subsequent browsing
+uses normal Back behavior.
 
 The page title is shown only for the authorized site's origin. A redirect to
 the configured identity provider is represented by the generic label
