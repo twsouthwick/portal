@@ -935,8 +935,8 @@ While a signed-in catalog or Settings is displayed, five activations
 mode. On Windows and Linux, `Ctrl+Shift+N` also toggles it. Each toggle is
 announced through a polite live region (`Private mode on` / `Private mode
 off`). The gesture is ignored while the sign-in panel, onboarding, or the
-embedded website viewer is displayed; it remains available on the catalog
-while its open-tabs strip is shown.
+embedded website viewer or a tab overview is displayed; it remains available
+on the catalog while its tab-switcher button is shown.
 
 **Indicator.** While private mode is active, the header shows a `Private`
 label beside the Digital Fortress name and uses a distinct, theme-matched
@@ -950,7 +950,7 @@ outside private mode, in addition to the existing role, availability, and
 platform checks. Website tabs are source-qualified (`managed:<id>`), so a tab
 is private when its managed manifest site is private. Outside private mode the
 host also refuses to select or restore such a tab and omits it from the open-
-tab snapshot. In either mode, tab persistence writes the restoration list
+tab snapshot and tab overview. In either mode, tab persistence writes the restoration list
 without private-site tabs; a private selected tab is saved as no selection.
 
 **Exiting resets the app, not the embedded session.** Exiting performs the
@@ -972,9 +972,10 @@ minutes without pointer, touch, or keyboard input in the Digital Fortress UI.
 The timer pauses while the embedded viewer is in the foreground, because
 input inside remote content cannot be observed, and restarts when the viewer
 returns to the catalog. The client uses the host's viewer-visibility state
-(the desktop frame webview or the Android viewer activity) rather than
+(the desktop frame webview or the Android native viewer overlay) rather than
 document visibility, because the catalog document stays visible beneath the
-desktop viewer. Time spent in the background or with the window
+viewer in the same window or activity. The catalog's own tab overview is
+Digital Fortress UI, so its input resets the timer. Time spent in the background or with the window
 hidden counts as idle, including while a tab is selected, and is checked when
 the app resumes. Sign-out ends private mode. Private mode is never persisted,
 so closing or restarting the app always starts in normal mode.
