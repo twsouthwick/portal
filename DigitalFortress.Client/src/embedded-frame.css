@@ -1,4 +1,5 @@
 @import "./theme.css";
+@import "./open-tabs.css";
 
 /* @spec CLIENT-063 CLIENT-097 */
 * { box-sizing: border-box; }
@@ -57,6 +58,8 @@ body { display: flex; flex-direction: column; }
 #frame-back:focus-visible, #frame-actions button:focus-visible { outline: 3px solid var(--focus); outline-offset: 0; }
 #frame-back:disabled, #frame-actions button:disabled { cursor: wait; opacity: .6; }
 #frame-error { grid-column: 1 / -1; margin: 4px 0; color: var(--error); }
+#frame-tabs { grid-column: 1 / -1; margin: 4px 0; }
+#frame-close-all { min-height: 44px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
 
 /* @spec CLIENT-096 */
 #frame-progress {

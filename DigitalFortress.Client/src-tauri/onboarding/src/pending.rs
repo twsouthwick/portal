@@ -12,6 +12,15 @@ struct PendingState {
     origin: Option<DigitalFortressOrigin>,
 }
 
+impl PendingState {
+    fn confirmed(&self, expected_origin: &str) -> Result<DigitalFortressOrigin, String> {
+        match self.origin.as_ref() {
+            Some(checked) if checked.as_str() == expected_origin => Ok(checked.clone()),
+            _ => Err("Check this Digital Fortress address before saving it.".into()),
+        }
+    }
+}
+
 impl PendingOrigin {
     pub fn begin_check(&self) -> u64 {
         let mut pending = self.0.lock().unwrap();
@@ -31,16 +40,18 @@ impl PendingOrigin {
     }
 
     /// @spec CLIENT-013 CLIENT-029
+    pub fn confirmed_origin(&self, expected_origin: &str) -> Result<DigitalFortressOrigin, String> {
+        self.0.lock().unwrap().confirmed(expected_origin)
+    }
+
+    /// @spec CLIENT-013 CLIENT-029
     pub fn save_if_confirmed(
         &self,
         path: &Path,
         expected_origin: &str,
     ) -> Result<DigitalFortressOrigin, String> {
         let mut pending = self.0.lock().unwrap();
-        let confirmed = match pending.origin.as_ref() {
-            Some(checked) if checked.as_str() == expected_origin => checked.clone(),
-            _ => return Err("Check this Digital Fortress address before saving it.".into()),
-        };
+        let confirmed = pending.confirmed(expected_origin)?;
         save_origin(path, &confirmed).map_err(|error| error.to_string())?;
         pending.origin = None;
         Ok(confirmed)

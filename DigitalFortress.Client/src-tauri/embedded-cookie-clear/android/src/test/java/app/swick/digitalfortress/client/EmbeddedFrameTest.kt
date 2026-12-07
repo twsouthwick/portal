@@ -33,6 +33,41 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE)
 class EmbeddedFrameTest {
+    // @spec CLIENT-126 CLIENT-127 CLIENT-128 CLIENT-129
+    @Test
+    fun nativeTabStripHasNamedSelectionCloseCatalogAndCloseAllControls() {
+        val embedded = activity()
+        val view = WebView(embedded)
+        embedded.setContentView(view)
+        var catalog = 0
+        var closed = 0
+        var all = 0
+        var selected: String? = null
+        var closedId: String? = null
+        EmbeddedFrame.attach(
+            embedded, view, "Media", "https://media.example.com", "https://identity.example.com",
+            returnToDigitalFortress = { catalog++ }, closeTab = { closed++ }, closeAllTabs = { all++ },
+        )
+        EmbeddedFrame.updateTabs(view, listOf(TabInfo("managed:media", "Media"), TabInfo("personal:media", "Personal media")),
+            "managed:media", { selected = it }, { closedId = it })
+        val strip = (view.parent.parent.parent as View).findViewWithTag<android.widget.HorizontalScrollView>("embedded-tabs")
+        assertNotNull(strip)
+        assertTrue(button(view, "Select Media").isSelected)
+        assertFalse(button(view, "Select Personal media").isSelected)
+        assertTrue(button(view, "Select Personal media").isFocusable)
+        assertTrue(button(view, "Close Media").isFocusable)
+        button(view, "Select Personal media").performClick()
+        assertEquals("personal:media", selected)
+        button(view, "Close Media").performClick()
+        assertEquals("managed:media", closedId)
+        button(view, "Catalog").performClick()
+        assertEquals(1, catalog)
+        button(view, "Close").performClick()
+        assertEquals(1, closed)
+        button(view, "Close all").performClick()
+        assertEquals(1, all)
+    }
+
     private fun activity(): AppCompatActivity {
         val controller = Robolectric.buildActivity(AppCompatActivity::class.java)
         controller.get().setTheme(androidx.appcompat.R.style.Theme_AppCompat)
@@ -44,7 +79,10 @@ class EmbeddedFrameTest {
         (view.parent.parent.parent as View).findViewsWithText(
             matches, text, View.FIND_VIEWS_WITH_TEXT or View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION,
         )
-        return matches.single { (it is Button && it.text == text) || (it is ImageButton && it.contentDescription == text) }
+        return matches.single {
+            (it is Button && (it.text == text || it.contentDescription == text)) ||
+                (it is ImageButton && it.contentDescription == text)
+        }
     }
 
     // @spec CLIENT-064
@@ -204,6 +242,75 @@ class EmbeddedFrameTest {
             EmbeddedFrame.loadFinished(view)
             assertFalse(pull.isRefreshing)
         }
+    }
+
+    // @spec CLIENT-124
+    @Test
+    fun pendingPullIsCancelledIfItsTabOrEligibilityChangesBeforeTheIndicatorSettles() {
+        for (change in listOf("loading", "scrolled", "hidden")) {
+            val embedded = activity()
+            var scrolled = false
+            val view = object : WebView(embedded) {
+                override fun canScrollVertically(direction: Int) = scrolled && direction < 0
+            }
+            embedded.setContentView(view)
+            EmbeddedFrame.attach(embedded, view, "Media", "https://media.example.com")
+            shadowOf(view).pushEntryToHistory("https://media.example.com/current")
+            EmbeddedFrame.loadFinished(view)
+            val frame = view.parent.parent.parent as View
+            val pull = frame.findViewWithTag<SwipeRefreshLayout>("embedded-pull-refresh")
+            pull.measure(
+                View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+            )
+            pull.layout(0, 0, 400, 800)
+            val time = android.os.SystemClock.uptimeMillis()
+            fun touch(action: Int, y: Float, offset: Long) {
+                val event = MotionEvent.obtain(time, time + offset, action, 20f, y, 0)
+                pull.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            touch(MotionEvent.ACTION_DOWN, 20f, 0)
+            touch(MotionEvent.ACTION_MOVE, 40f, 20)
+            touch(MotionEvent.ACTION_MOVE, 700f, 40)
+            touch(MotionEvent.ACTION_UP, 700f, 60)
+            assertTrue(pull.isRefreshing)
+            when (change) {
+                "loading" -> EmbeddedFrame.loadStarted(view, "https://media.example.com/next")
+                "scrolled" -> scrolled = true
+                "hidden" -> frame.visibility = View.GONE
+            }
+            val indicator = (0 until pull.childCount).map { pull.getChildAt(it) }.single { it.animation != null }
+            indicator.javaClass.getMethod("onAnimationEnd").apply { isAccessible = true }.invoke(indicator)
+            assertEquals(change, 0, shadowOf(view).reloadInvocations)
+            assertFalse(change, pull.isRefreshing)
+        }
+    }
+
+    // @spec CLIENT-096 CLIENT-124
+    @Test
+    fun stalePageCompletionDoesNotFinishTheCurrentNavigation() {
+        val embedded = activity()
+        val view = WebView(embedded)
+        embedded.setContentView(view)
+        EmbeddedFrame.attach(embedded, view, "Media", "https://media.example.com")
+        EmbeddedFrame.loadFinished(view)
+        val frame = view.parent.parent.parent as View
+        val pull = frame.findViewWithTag<SwipeRefreshLayout>("embedded-pull-refresh")
+        val progress = frame.findViewWithTag<ProgressBar>("embedded-progress")
+        val first = "https://media.example.com/home"
+        val next = "https://media.example.com/redirect"
+        EmbeddedFrame.loadStarted(view, first)
+        EmbeddedFrame.loadStarted(view, next)
+        pull.isRefreshing = true
+        EmbeddedFrame.loadFinished(view, first)
+        assertTrue(pull.isRefreshing)
+        assertEquals(View.VISIBLE, progress.visibility)
+        assertTrue(pull.canChildScrollUp())
+        EmbeddedFrame.loadFinished(view, next)
+        assertFalse(pull.isRefreshing)
+        assertNotEquals(View.VISIBLE, progress.visibility)
+        assertFalse(pull.canChildScrollUp())
     }
 
     // @spec CLIENT-123 CLIENT-066

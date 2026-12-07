@@ -171,6 +171,35 @@ including during managed-catalog `503` responses, and have no health probes or
 managed authorization/content. HTTPS embedded launches retain the existing
 isolated webview and origin policy.
 
+Native open website tabs are tracked by the trusted Rust host, using
+source-qualified site IDs rather than frontend-supplied URLs. Desktop tabs own
+separate remote child webviews beneath one trusted frame; Android's dedicated
+viewer retains separate native WebViews above the original catalog activity.
+Both catalog and frame tab strips support selecting a tab, closing one, and
+closing all. Catalog and empty-history Back retain live page/history state.
+Strip updates retain keyboard focus by tab identity and action, falling back
+to a neighboring tab or the catalog control when a focused tab closes.
+Android retains trusted tab identities across viewer activity recreation and
+rebuilds lost WebViews only from their validated entry URLs. Native user
+mutations notify Rust directly, independently of hidden catalog polling; the
+host reads the latest native snapshot under its lifecycle lock and forwards
+storage warnings to the foreground viewer.
+Live catalog/profile updates also reconcile tab scope without waiting for UI
+polling. Restoration pins its original account/instance and validates the
+current catalog/profile before each destination lookup and retry. Unreadable
+saved-tab storage is reported without hiding live controls; Close all can
+explicitly discard the saved list, including when no live tabs remain.
+
+Restart restoration uses a separate `open-tabs` encrypted file scoped to origin,
+server instance, issuer, and subject, protected by the existing secure profile
+cache key. It stores ordered site identities and the selected identity only.
+Restoration waits for current catalog and profile validation and resolves each
+identity again; only valid, launchable HTTPS destinations reopen. No visited URL,
+remote title, history, cookie, or token is serialized. The tab list is removed
+on explicit sign-out and account/instance changes. Without secure storage, tabs
+remain in memory with an explicit restoration warning. Failed persistence and
+restoration offer explicit retry controls.
+
 Run migration storage tests with
 `node --test DigitalFortress.Web/ts/preference-migration.test.mjs` (Node.js 24),
 and account behavior with

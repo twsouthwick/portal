@@ -66,6 +66,8 @@ async function catalogPage(manifest: any, {
         if (name === 'disabled') this.disabled = true;
         if (name.startsWith('data-')) this.dataset[name.slice(5).replace(/-([a-z])/g, (_: string, c: string) => c.toUpperCase())] = value;
       },
+      getAttribute(name: string) { return this.attributes[name] ?? null; },
+      contains(other: unknown): boolean { return other === this || this.children.some((child: any) => child?.contains?.(other)); },
       addEventListener(name: string, handler: unknown) { this.listeners[name] = handler; },
       append(...children: unknown[]) { this.children.push(...children); },
       replaceChildren(...children: unknown[]) { this.children = []; this.append(...children); },
@@ -96,7 +98,7 @@ async function catalogPage(manifest: any, {
   }
   const ids = [
     'onboarding-view', 'digital-fortress-view', 'digital-fortress-banner', 'digital-fortress-banner-text', 'digital-fortress-banner-cancel',
-    'signin-panel', 'signin-title', 'signin-origin', 'signin-button', 'change-address', 'sites-panel',
+    'signin-panel', 'signin-title', 'signin-origin', 'signin-button', 'change-address', 'sites-panel', 'catalog-tabs',
     'manifest-name', 'manifest-description', 'catalog-header-controls', 'refresh-status', 'refresh-button', 'header-signin',
     'signout-button', 'site-groups', 'site-details', 'network-status', 'bootstrap-view', 'digital-fortress-status',
     'hide-offline-apps', 'offline-filter-status', 'offline-filter-retry', 'settings-button', 'settings-panel', 'settings-back', 'settings-origin', 'app-chooser',
@@ -176,6 +178,7 @@ async function catalogPage(manifest: any, {
     }
     if (command === 'launch_site_app' || command === 'open_site_in_browser') return undefined;
     if (command === 'open_site_in_app') return undefined;
+    if (command === 'get_embedded_tabs') return { tabs: [], selectedId: null };
     if (command === 'home_network_status') {
       networkRequests.push(args);
       if (homeNetwork instanceof Error) throw homeNetwork;
@@ -188,7 +191,8 @@ async function catalogPage(manifest: any, {
   } }, event: { listen: async (name: string, handler: unknown) => { hostListeners[name] = handler; return () => {}; } } } };
   if (!nativeHost) delete window.__TAURI__;
   const source = await readScript('../src/digital-fortress.ts');
-  const script = (windowsLineEndings ? source.replace(/\r?\n/g, '\r\n') : source).replace(/^import .*;\r?\n/gm, '');
+  const helper = (await readScript('../src/open-tabs.ts')).replace(/^import .*;\r?\n/gm, '').replace('export function', 'function');
+  const script = helper + '\n' + (windowsLineEndings ? source.replace(/\r?\n/g, '\r\n') : source).replace(/^import .*;\r?\n/gm, '');
   const document = {
     hidden: false,
     get activeElement() { return activeElement; },
@@ -220,7 +224,7 @@ async function catalogPage(manifest: any, {
     setHomeNetwork(value: unknown) { homeNetwork = value; },
     async emit(name: string, payload?: unknown) { hostListeners[name]?.({ payload }); await settle(); },
     get networkRequests() { return networkRequests; },
-    get timers() { return timers; },
+    get timers() { return new Map([...timers].filter(([, timer]) => timer.delay === 10_000)); },
     async tickNetwork() { await Promise.all([...timers.values()].map(timer => timer.callback())); },
     async focus() { await listeners.focus?.(); },
     async foreground() { document.hidden = false; await listeners['document:visibilitychange']?.(); },
@@ -234,6 +238,97 @@ async function catalogPage(manifest: any, {
     },
   };
 }
+
+// @spec CLIENT-126 CLIENT-128 CLIENT-129
+it('switches and closes source-qualified open tabs from the catalog without confirmation', async () => {
+  let tabs = [{ id: 'managed:media', siteName: '<Media>' }, { id: 'personal:media', siteName: 'Personal' }];
+  let selectedId = 'managed:media';
+  const page = await catalogPage({ sites: [site('media', ['Media'])] }, { commands: {
+    get_embedded_tabs: () => ({ tabs, selectedId }),
+    select_embedded_tab: ({ siteId }) => { selectedId = siteId; },
+    close_embedded_tab: ({ siteId }) => { tabs = tabs.filter(tab => tab.id !== siteId); },
+    close_all_embedded_tabs: () => { tabs = []; selectedId = ''; },
+  } });
+  await page.tickNetwork();
+  const root = page.elements['catalog-tabs'];
+  assert.equal(root.hidden, false);
+  const strip = root.children[0];
+  assert.equal(strip.children[0].children[0].textContent, '<Media>');
+  assert.equal(strip.children[0].children[1].attributes['aria-label'], 'Close <Media>');
+  strip.children[1].children[0].focus();
+  await strip.children[1].children[0].click();
+  assert.equal(selectedId, 'personal:media');
+  assert.equal(root.children[0].children[1].children[0].attributes['aria-pressed'], 'true');
+  assert.equal(page.activeElement, root.children[0].children[1].children[0]);
+  root.children[0].children[0].children[1].focus();
+  await root.children[0].children[0].children[1].click();
+  assert.deepEqual(tabs.map(tab => tab.id), ['personal:media']);
+  assert.equal(page.activeElement, root.children[0].children[0].children[1]);
+  root.children[1].focus();
+  await root.children[1].click();
+  assert.equal(root.hidden, true);
+  assert.equal(page.activeElement, page.elements['settings-button']);
+  assert.equal(page.calls.filter(call => call.command === 'close_all_embedded_tabs').length, 1);
+});
+
+// @spec CLIENT-130 CLIENT-133
+it('reports failed tab persistence and offers an explicit retry without losing open tabs', async () => {
+  let warning: string | null = 'Open tabs were not saved for restart.';
+  const page = await catalogPage({ sites: [] }, { commands: {
+    get_embedded_tabs: () => ({ tabs: [{ id: 'managed:media', siteName: 'Media' }], selectedId: 'managed:media', warning }),
+    save_embedded_tabs: () => { warning = null; },
+  } });
+  await page.tickNetwork();
+  const root = page.elements['catalog-tabs'];
+  assert.match(root.textContent, /not saved/);
+  root.children[3].focus();
+  await root.children[3].click();
+  assert.doesNotMatch(root.textContent, /not saved/);
+  assert.equal(root.children[0].children.length, 1);
+  assert.equal(page.activeElement, root.children[0].children[0].children[0]);
+});
+
+// @spec CLIENT-126
+it('does not steal keyboard focus outside the tab strip when its snapshot changes', async () => {
+  let selectedId = 'managed:a';
+  const page = await catalogPage({ sites: [] }, { commands: {
+    get_embedded_tabs: () => ({ tabs: [{ id: 'managed:a', siteName: 'A' }, { id: 'managed:b', siteName: 'B' }], selectedId }),
+  } });
+  await page.tickNetwork();
+  page.elements['settings-button'].focus();
+  selectedId = 'managed:b';
+  await page.tickNetwork();
+  assert.equal(page.activeElement, page.elements['settings-button']);
+});
+
+// @spec CLIENT-129 CLIENT-130
+it('offers Close all to discard unreadable saved tabs even with no live tabs', async () => {
+  let warning: string | null = 'Saved website tabs could not be read. Close all discards the saved list.';
+  const page = await catalogPage({ sites: [] }, { commands: {
+    get_embedded_tabs: () => ({ tabs: [], selectedId: null, warning }),
+    close_all_embedded_tabs: () => { warning = null; },
+  } });
+  await page.tickNetwork();
+  const root = page.elements['catalog-tabs'];
+  assert.equal(root.children[1].disabled, false);
+  await root.children[1].click();
+  assert.ok(page.calls.some(call => call.command === 'close_all_embedded_tabs'));
+  assert.equal(root.hidden, true);
+});
+
+// @spec CLIENT-131 CLIENT-133
+it('keeps a restoration retry visible even after a successful save clears the storage warning', async () => {
+  const page = await catalogPage({ sites: [] }, { commands: {
+    get_embedded_tabs: () => ({ tabs: [{ id: 'managed:a', siteName: 'A' }], selectedId: 'managed:a', restorationPending: true, warning: null }),
+    restore_embedded_tabs: () => undefined,
+  } });
+  await page.tickNetwork();
+  const root = page.elements['catalog-tabs'];
+  const retry = root.children.find((child: any) => child.textContent === 'Retry restoring tabs');
+  assert.ok(retry);
+  await retry.click();
+  assert.ok(page.calls.some(call => call.command === 'restore_embedded_tabs'));
+});
 
 // @spec CLIENT-113 CLIENT-114 CLIENT-115 CLIENT-116
 it('keeps personal add reachable with no catalog and preserves a failed draft through refresh', async () => {

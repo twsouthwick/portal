@@ -15,6 +15,81 @@ const NONCE_LEN: usize = 24;
 pub const CACHE_DIR: &str = "manifest-cache";
 pub const PROFILE_CACHE_DIR: &str = "profile-cache";
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SavedTabs {
+    pub ids: Vec<String>,
+    pub selected_id: Option<String>,
+}
+
+impl SavedTabs {
+    pub fn merge_live(&self, live: &Self, closed: &[String]) -> Self {
+        let mut baseline = self.clone();
+        for id in closed { baseline.close(id); }
+        let mut ids = baseline.ids;
+        for id in &live.ids {
+            if !ids.contains(id) && !closed.contains(id) { ids.push(id.clone()); }
+        }
+        let selected_id = live.selected_id.as_ref().filter(|id| ids.contains(id))
+            .or_else(|| baseline.selected_id.as_ref().filter(|id| ids.contains(id)))
+            .cloned().or_else(|| ids.first().cloned());
+        Self { ids, selected_id }
+    }
+
+    pub fn select_or_add(&mut self, id: &str) {
+        if !self.ids.iter().any(|existing| existing == id) {
+            self.ids.push(id.to_owned());
+        }
+        self.selected_id = Some(id.to_owned());
+    }
+
+    pub fn close(&mut self, id: &str) {
+        let Some(index) = self.ids.iter().position(|existing| existing == id) else { return };
+        self.ids.remove(index);
+        if self.selected_id.as_deref() == Some(id) {
+            self.selected_id = self.ids.get(index).or_else(|| self.ids.last()).cloned();
+        }
+    }
+
+    fn valid(&self) -> bool {
+        self.ids.iter().all(|id| !id.is_empty()
+            && (id.starts_with("managed:") || id.starts_with("personal:")))
+            && self.ids.iter().enumerate().all(|(i, id)| !self.ids[..i].contains(id))
+            && match &self.selected_id {
+                Some(id) => self.ids.contains(id),
+                None => self.ids.is_empty(),
+            }
+    }
+}
+
+pub fn tabs_path(data_dir: &Path, account: &Account, instance: &str) -> PathBuf {
+    data_dir.join("open-tabs").join(format!("{}.bin", profile_scope(account, instance)))
+}
+
+// @spec CLIENT-130 CLIENT-131
+pub fn write_tabs(data_dir: &Path, key: &CacheKey, account: &Account, instance: &str, tabs: &SavedTabs) -> Result<(), CacheError> {
+    if !tabs.valid() { return Err(CacheError::Invalid) }
+    let path = tabs_path(data_dir, account, instance);
+    let name = path.file_name().and_then(|name| name.to_str()).ok_or(CacheError::Invalid)?;
+    write_value(&path, name, key, tabs)
+}
+
+pub fn read_tabs(data_dir: &Path, key: &CacheKey, account: &Account, instance: &str) -> Result<Option<SavedTabs>, CacheError> {
+    let path = tabs_path(data_dir, account, instance);
+    let name = path.file_name().and_then(|name| name.to_str()).ok_or(CacheError::Invalid)?;
+    let tabs: Option<SavedTabs> = read_value(&path, name, key)?;
+    if tabs.as_ref().is_some_and(|tabs| !tabs.valid()) { return Err(CacheError::Invalid) }
+    Ok(tabs)
+}
+
+// @spec CLIENT-132
+pub fn delete_tabs(data_dir: &Path, account: &Account, instance: &str) -> Result<(), CacheError> {
+    match fs::remove_file(tabs_path(data_dir, account, instance)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
+}
+
 /// Decrypted cache contents for one `(origin, iss, sub)` account.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -184,6 +259,57 @@ pub fn delete_cache(data_dir: &Path, account: &Account) -> Result<(), CacheError
 mod tests {
     use super::*;
     use crate::manifest::Manifest;
+
+    // @spec CLIENT-130 CLIENT-131 CLIENT-132
+    #[test]
+    fn tab_cache_is_encrypted_scoped_and_clearable() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = CacheKey::generate().unwrap();
+        let owner = account("alice");
+        let tabs = SavedTabs {
+            ids: vec!["managed:media".into(), "personal:abc".into()],
+            selected_id: Some("personal:abc".into()),
+        };
+        write_tabs(dir.path(), &key, &owner, "instance-a", &tabs).unwrap();
+        assert_eq!(read_tabs(dir.path(), &key, &owner, "instance-a").unwrap(), Some(tabs));
+        assert_eq!(read_tabs(dir.path(), &key, &owner, "instance-b").unwrap(), None);
+        assert_eq!(read_tabs(dir.path(), &key, &account("bob"), "instance-a").unwrap(), None);
+        assert!(read_tabs(dir.path(), &CacheKey::generate().unwrap(), &owner, "instance-a").is_err());
+        let path = tabs_path(dir.path(), &owner, "instance-a");
+        assert!(!fs::read(&path).unwrap().windows(7).any(|part| part == b"managed"));
+        delete_tabs(dir.path(), &owner, "instance-a").unwrap();
+        assert_eq!(read_tabs(dir.path(), &key, &owner, "instance-a").unwrap(), None);
+    }
+
+    // @spec CLIENT-125 CLIENT-128 CLIENT-130
+    #[test]
+    fn tab_list_reuses_identities_and_selects_neighbors_when_closed() {
+        let mut tabs = SavedTabs::default();
+        tabs.select_or_add("managed:a");
+        tabs.select_or_add("managed:b");
+        tabs.select_or_add("personal:a");
+        tabs.select_or_add("managed:b");
+        assert_eq!(tabs.ids, ["managed:a", "managed:b", "personal:a"]);
+        tabs.close("managed:b");
+        assert_eq!(tabs.selected_id.as_deref(), Some("personal:a"));
+        tabs.close("personal:a");
+        assert_eq!(tabs.selected_id.as_deref(), Some("managed:a"));
+        tabs.close("managed:a");
+        assert_eq!(tabs.selected_id, None);
+        assert!(tabs.ids.is_empty());
+    }
+
+    // @spec CLIENT-130 CLIENT-131
+    #[test]
+    fn live_tab_changes_preserve_unrestored_identities_until_explicitly_closed() {
+        let saved = SavedTabs { ids: vec!["managed:a".into(), "managed:b".into()], selected_id: Some("managed:b".into()) };
+        let live = SavedTabs { ids: vec!["managed:a".into(), "managed:c".into()], selected_id: Some("managed:a".into()) };
+        let merged = saved.merge_live(&live, &[]);
+        assert_eq!(merged.ids, ["managed:a", "managed:b", "managed:c"]);
+        assert_eq!(merged.selected_id.as_deref(), Some("managed:a"));
+        let closed = saved.merge_live(&live, &["managed:b".into()]);
+        assert_eq!(closed.ids, ["managed:a", "managed:c"]);
+    }
 
     fn account(subject: &str) -> Account {
         Account {

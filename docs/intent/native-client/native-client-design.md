@@ -1039,10 +1039,10 @@ behavior rather than exiting the activity or navigating the hidden Digital
 Fortress webview. Returning retains the embedded cookie session for later
 visits; Digital Fortress sign-out still clears it under CLIENT-053.
 
-**[owner-requested; issue #202]** The trusted frame also provides icon-only
-Home and Close actions, aligned to the right of the header. Close exits the
-embedded view and restores the screen that launched it, regardless of remote
-history.
+**[owner-requested; issue #202; updated by tabs in #212]** The trusted frame
+also provides icon-only Home and Close actions, aligned to the right of the
+header. Close closes the selected tab regardless of remote history; the client
+selects a neighboring tab or returns to the catalog when none remain.
 
 **[owner-approved; issues #202, #205]** Home clears the embedded webview's navigation
 history and loads the original site URL resolved from the active manifest. A
@@ -1056,10 +1056,11 @@ uses normal Back behavior.
 
 **[owner-approved; issue #204]** The frame provides an icon-only Refresh
 action immediately beside Home on Android, Windows, and Linux. Refresh reloads
-the current page in the existing remote webview, retaining its history and
-cookies rather than performing Home navigation. It uses the existing main-frame
-loading indicators and reports control failures for an explicit retry. The
-button has the accessible name “Refresh” and a 44px minimum touch target.
+the current page in the selected tab's existing remote webview, retaining its
+history and cookies rather than performing Home navigation. It uses the
+existing main-frame loading indicators and reports control failures for an
+explicit retry. The button has the accessible name “Refresh” and a 44px minimum
+touch target.
 
 Android additionally supports native pull-to-refresh in the embedded content
 area. Only a downward pull past the native refresh threshold at the top of the
@@ -1105,6 +1106,63 @@ plugin, before the existing cookie-clear operation. Opening failures are
 returned to the host; navigation failures remain visible in native chrome.
 Repeated opening and returning must preserve the Digital Fortress view and embedded
 cookies. Linux and Windows retain their existing child-webview frame.
+
+### Open website tabs (owner-approved; issue #209)
+
+Android, Windows, and Linux use one trusted embedded viewer with a horizontally
+scrollable tab strip. The catalog also exposes the open tabs, so users can
+resume a website without launching it again. Tabs use source-qualified site
+identities; managed and personal entries remain distinct even when their URLs
+match. Launching an already-open identity selects its existing tab without
+reloading it. Other launches retain the current app-protocol and external
+browser behavior and do not create tracked tabs.
+
+Each live tab owns its webview, page, Back history, loading state, and title.
+Only the selected tab is visible. Switching tabs retains those states.
+The viewer's Catalog action returns to the launching catalog screen without
+closing any tab. Back traverses the selected tab's history; at its beginning
+it returns to the catalog and retains that tab. This supersedes the close-on-
+empty-history behavior in CLIENT-064 and CLIENT-070. Home continues to reset
+only the selected tab's history and reload its entry URL.
+
+Each tab has an accessible individual close action. The frame's existing Close
+action closes the selected tab. If tabs remain, the viewer selects the next
+tab in display order, or the previous tab when closing the last tab in order.
+Closing the final tab returns to the catalog. A labeled Close all action is
+available in both viewer and catalog; it closes all tabs immediately, without
+confirmation, and returns to the catalog. Closing or returning does not clear
+cookies; sign-out continues to close all tabs and clear the shared isolated
+embedded browser profile before reporting success.
+
+Restart restoration stores only the ordered source-qualified site identities
+and selected identity, encrypted and scoped to the configured Digital Fortress
+origin, server instance, validated issuer, and subject. It does not persist
+visited URLs, remote page titles, cookies, tokens, or Back history. After a
+restart and successful current catalog/profile validation, matching authorized
+HTTPS sites reopen at their current entry URLs. Removed, offline, HTTP, or
+otherwise unlaunchable sites are omitted. Account or instance changes and
+explicit sign-out close all live tabs and clear the previous restoration list.
+Without secure storage, tabs remain available in memory and the client reports
+that restart restoration is unavailable. Storage, restoration, creation, and
+control failures are surfaced for retry, never represented as completed work.
+
+Remote tabs retain the existing exact site/issuer-origin navigation policy and
+have no Tauri IPC or Digital Fortress tokens. Only trusted local chrome and
+the catalog can enumerate, select, or close tabs. Desktop child webviews remain
+under trusted app-owned chrome; Android retains the original catalog activity
+and uses its native trusted viewer to manage separate remote WebViews. Closing
+a tab releases its webview and callbacks; returning to the catalog retains them.
+Android activity recreation retains trusted tab metadata and recreates lost
+WebViews from validated entry URLs, never from Bundle navigation data. Native
+user mutations notify the Rust host independently of catalog visibility.
+The host serializes reconciliation with tab commands, reads the latest native
+snapshot, and reports persistence warnings in the foreground native frame.
+Live catalog/profile updates reconcile scope independently of UI polling.
+Restoration carries its original scope through destination resolution and
+awaited operations; retries require current catalog/profile validation.
+Obsolete results are discarded rather than retained for another account.
+Unreadable restoration storage does not prevent live-tab enumeration. Its
+warning exposes retry and explicit Close all recovery of the saved list.
 
 ## Decisions & Alternatives
 

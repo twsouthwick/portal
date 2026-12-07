@@ -97,7 +97,10 @@ impl LiveSubscription {
                     return;
                 }
                 let _ = match update {
-                    LiveUpdate::View(view) => app.emit("session-view", view),
+                    LiveUpdate::View(view) => {
+                        embedded::session_tabs_changed(&app);
+                        app.emit("session-view", view)
+                    },
                     LiveUpdate::Connection(state) => app.emit("session-connection", state),
                 };
             })
@@ -112,7 +115,10 @@ impl LiveSubscription {
                     return;
                 }
                 let _ = match update {
-                    ProfileLiveUpdate::View(view) => app.emit("profile-view", view),
+                    ProfileLiveUpdate::View(view) => {
+                        embedded::session_tabs_changed(&app);
+                        app.emit("profile-view", view)
+                    },
                     ProfileLiveUpdate::Connection(state) => app.emit("profile-connection", state),
                 };
             })
@@ -129,16 +135,36 @@ async fn start_live(app: &AppHandle, session: &SessionManager, live: &LiveSubscr
     }
 }
 
-/// @spec CLIENT-013 CLIENT-081
+/// @spec CLIENT-013 CLIENT-081 CLIENT-132
+async fn save_confirmed_origin<F, Fut>(
+    path: &std::path::Path, expected: &str, pending: &PendingOrigin, cleanup: F,
+) -> Result<DigitalFortressOrigin, String>
+where F: FnOnce() -> Fut, Fut: std::future::Future<Output = Result<(), String>> {
+    let confirmed = pending.confirmed_origin(expected)?;
+    let previous = digital_fortress_onboarding::load_origin(path, ORIGIN_POLICY)
+        .map_err(|error| error.to_string())?;
+    if previous.as_ref().is_some_and(|origin| origin != &confirmed) {
+        cleanup().await?;
+    }
+    pending.save_if_confirmed(path, expected)
+}
+
+/// @spec CLIENT-013 CLIENT-081 CLIENT-132
 #[tauri::command]
-fn save_digital_fortress_url(
+async fn save_digital_fortress_url(
     origin: String,
     app: AppHandle,
     pending: State<'_, PendingOrigin>,
     live: State<'_, LiveSubscription>,
+    session: State<'_, SessionManager>,
+    embedded: State<'_, embedded::EmbeddedViewState>,
 ) -> Result<String, String> {
+    let _lifecycle = embedded.lifecycle.lock().await;
+    let confirmed = save_confirmed_origin(&config_path(&app)?, &origin, &pending, || async {
+        session.clear_saved_tabs().await?;
+        embedded::close_tabs_for_origin_change_unlocked(&app, &embedded).await
+    }).await?;
     live.stop();
-    let confirmed = pending.save_if_confirmed(&config_path(&app)?, &origin)?;
     Ok(confirmed.to_string())
 }
 
@@ -204,6 +230,7 @@ async fn session_startup(
 ) -> Result<SessionView, String> {
     let origin = saved_origin(&app)?;
     let view = session.startup(&origin).await;
+    embedded::session_tabs_changed(&app);
     if view.status == SessionStatus::SignedOut {
         live.stop();
     } else {
@@ -215,19 +242,25 @@ async fn session_startup(
 /// @spec CLIENT-016 CLIENT-018 CLIENT-019 CLIENT-020 CLIENT-040
 #[tauri::command]
 async fn refresh_manifest(app: AppHandle, session: State<'_, SessionManager>) -> Result<SessionView, String> {
-    Ok(session.refresh(&saved_origin(&app)?).await)
+    let view = session.refresh(&saved_origin(&app)?).await;
+    embedded::session_tabs_changed(&app);
+    Ok(view)
 }
 
 /// @spec CLIENT-100 CLIENT-110 CLIENT-108
 #[tauri::command]
 async fn profile_startup(app: AppHandle, session: State<'_, SessionManager>) -> Result<ProfileView, String> {
-    Ok(session.profile_startup(&saved_origin(&app)?).await)
+    let view = session.profile_startup(&saved_origin(&app)?).await;
+    embedded::session_tabs_changed(&app);
+    Ok(view)
 }
 
 /// @spec CLIENT-099 CLIENT-108 CLIENT-109
 #[tauri::command]
 async fn refresh_profile(app: AppHandle, session: State<'_, SessionManager>) -> Result<ProfileView, String> {
-    Ok(session.refresh_profile(&saved_origin(&app)?).await)
+    let view = session.refresh_profile(&saved_origin(&app)?).await;
+    embedded::session_tabs_changed(&app);
+    Ok(view)
 }
 
 /// @spec CLIENT-113 CLIENT-114 CLIENT-108 CLIENT-121
@@ -236,7 +269,9 @@ async fn save_personal_site(
     app: AppHandle, session: State<'_, SessionManager>, scope: String,
     id: Option<String>, expected: Option<serde_json::Value>, fields: Option<serde_json::Value>,
 ) -> Result<ProfileView, String> {
-    Ok(session.save_personal_site(&saved_origin(&app)?, &scope, id.as_deref(), expected.as_ref(), fields).await)
+    let view = session.save_personal_site(&saved_origin(&app)?, &scope, id.as_deref(), expected.as_ref(), fields).await;
+    embedded::session_tabs_changed(&app);
+    Ok(view)
 }
 
 /// @spec CLIENT-107 CLIENT-108
@@ -244,7 +279,9 @@ async fn save_personal_site(
 async fn save_hide_offline_apps(
     app: AppHandle, session: State<'_, SessionManager>, scope: String, value: bool,
 ) -> Result<ProfileView, String> {
-    Ok(session.save_hide_offline_apps(&saved_origin(&app)?, &scope, value).await)
+    let view = session.save_hide_offline_apps(&saved_origin(&app)?, &scope, value).await;
+    embedded::session_tabs_changed(&app);
+    Ok(view)
 }
 
 /// @spec CLIENT-111 CLIENT-108
@@ -252,7 +289,9 @@ async fn save_hide_offline_apps(
 async fn migrate_hide_offline_apps(
     app: AppHandle, session: State<'_, SessionManager>, scope: String, id: String, value: bool,
 ) -> Result<ProfileView, String> {
-    Ok(session.migrate_hide_offline_apps(&saved_origin(&app)?, &scope, &id, value).await)
+    let view = session.migrate_hide_offline_apps(&saved_origin(&app)?, &scope, &id, value).await;
+    embedded::session_tabs_changed(&app);
+    Ok(view)
 }
 
 /// Opens the system browser and waits for the redirect, cancellation, or timeout.
@@ -297,6 +336,7 @@ async fn sign_in(
     slot.cancel.lock().unwrap().take();
     match outcome {
         Ok(view) => {
+            embedded::session_tabs_changed(&app);
             start_live(&app, &session, &live, &origin).await;
             Ok(view)
         }
@@ -479,6 +519,7 @@ pub fn run() {
             // @spec CLIENT-035
             #[cfg(target_os = "android")]
             {
+                embedded::install_native_tab_listener(app.handle());
                 use tauri_plugin_deep_link::DeepLinkExt;
                 let handle = app.handle().clone();
                 app.deep_link().on_open_url(move |event| {
@@ -524,7 +565,14 @@ pub fn run() {
             embedded::embedded_site_back,
             embedded::embedded_site_home,
             embedded::embedded_site_refresh,
-            embedded::close_embedded_site
+            embedded::close_embedded_site,
+            embedded::get_embedded_tabs,
+            embedded::select_embedded_tab,
+            embedded::close_embedded_tab,
+            embedded::close_all_embedded_tabs,
+            embedded::embedded_site_catalog,
+            embedded::save_embedded_tabs,
+            embedded::restore_embedded_tabs
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
