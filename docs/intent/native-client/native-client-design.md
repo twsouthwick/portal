@@ -1091,6 +1091,63 @@ returned to the host; navigation failures remain visible in native chrome.
 Repeated opening and returning must preserve the Digital Fortress view and embedded
 cookies. Linux and Windows retain their existing child-webview frame.
 
+### Open website tabs (owner-approved; issue #209)
+
+Android, Windows, and Linux use one trusted embedded viewer with a horizontally
+scrollable tab strip. The catalog also exposes the open tabs, so users can
+resume a website without launching it again. Tabs use source-qualified site
+identities; managed and personal entries remain distinct even when their URLs
+match. Launching an already-open identity selects its existing tab without
+reloading it. Other launches retain the current app-protocol and external
+browser behavior and do not create tracked tabs.
+
+Each live tab owns its webview, page, Back history, loading state, and title.
+Only the selected tab is visible. Switching tabs retains those states.
+The viewer's Catalog action returns to the launching catalog screen without
+closing any tab. Back traverses the selected tab's history; at its beginning
+it returns to the catalog and retains that tab. This supersedes the close-on-
+empty-history behavior in CLIENT-064 and CLIENT-070. Home continues to reset
+only the selected tab's history and reload its entry URL.
+
+Each tab has an accessible individual close action. The frame's existing Close
+action closes the selected tab. If tabs remain, the viewer selects the next
+tab in display order, or the previous tab when closing the last tab in order.
+Closing the final tab returns to the catalog. A labeled Close all action is
+available in both viewer and catalog; it closes all tabs immediately, without
+confirmation, and returns to the catalog. Closing or returning does not clear
+cookies; sign-out continues to close all tabs and clear the shared isolated
+embedded browser profile before reporting success.
+
+Restart restoration stores only the ordered source-qualified site identities
+and selected identity, encrypted and scoped to the configured Digital Fortress
+origin, server instance, validated issuer, and subject. It does not persist
+visited URLs, remote page titles, cookies, tokens, or Back history. After a
+restart and successful current catalog/profile validation, matching authorized
+HTTPS sites reopen at their current entry URLs. Removed, offline, HTTP, or
+otherwise unlaunchable sites are omitted. Account or instance changes and
+explicit sign-out close all live tabs and clear the previous restoration list.
+Without secure storage, tabs remain available in memory and the client reports
+that restart restoration is unavailable. Storage, restoration, creation, and
+control failures are surfaced for retry, never represented as completed work.
+
+Remote tabs retain the existing exact site/issuer-origin navigation policy and
+have no Tauri IPC or Digital Fortress tokens. Only trusted local chrome and
+the catalog can enumerate, select, or close tabs. Desktop child webviews remain
+under trusted app-owned chrome; Android retains the original catalog activity
+and uses its native trusted viewer to manage separate remote WebViews. Closing
+a tab releases its webview and callbacks; returning to the catalog retains them.
+Android activity recreation retains trusted tab metadata and recreates lost
+WebViews from validated entry URLs, never from Bundle navigation data. Native
+user mutations notify the Rust host independently of catalog visibility.
+The host serializes reconciliation with tab commands, reads the latest native
+snapshot, and reports persistence warnings in the foreground native frame.
+Live catalog/profile updates reconcile scope independently of UI polling.
+Restoration carries its original scope through destination resolution and
+awaited operations; retries require current catalog/profile validation.
+Obsolete results are discarded rather than retained for another account.
+Unreadable restoration storage does not prevent live-tab enumeration. Its
+warning exposes retry and explicit Close all recovery of the saved list.
+
 ## Decisions & Alternatives
 
 | Decision | Current approach | Alternatives considered | Rationale |

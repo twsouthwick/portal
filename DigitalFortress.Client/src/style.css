@@ -1,4 +1,5 @@
 @import "./theme.css";
+@import "./open-tabs.css";
 
 /* @spec CLIENT-056: category tones 1–6 assigned by sites.ts categoryTone. */
 [data-tone="1"] { --tone: #ff8a65; --tone-rgb: 255 138 101; }

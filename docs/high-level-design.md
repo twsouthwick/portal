@@ -55,6 +55,14 @@ for HTTP. Details and usage guidance remain separately accessible. The native
 client continues to use the authorized manifest and retains the existing
 offline and embedded-browser security boundaries.
 
+**Native website tabs (owner-approved; issue #209):** Android, Windows, and
+Linux clients retain multiple embedded websites in a trusted tabbed viewer.
+Users can switch tabs from the viewer or catalog, close one tab, or immediately
+close all tabs. Returning to the catalog does not close tabs. Restart restores
+an encrypted account/instance-scoped list of site identities at their currently
+validated entry URLs, not visited pages or navigation histories. The Native
+Client LLD defines tab lifecycle and the unchanged embedded security boundary.
+
 **Live Kubernetes catalog (owner-approved design, 2026-11-30; implemented)**
 
 The owner selected a .NET `BackgroundService` that watches Kubernetes

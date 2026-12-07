@@ -60,6 +60,8 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Client/embedded-frame.html`
 - `DigitalFortress.Client/src/embedded-frame.ts`
 - `DigitalFortress.Client/src/embedded-frame.css`
+- `DigitalFortress.Client/src/open-tabs.ts` — shared trusted tab-strip controls
+- `DigitalFortress.Client/src/open-tabs.css`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/main/java/app/swick/digitalfortress/client/EmbeddedFrame.kt`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/main/java/app/swick/digitalfortress/client/EmbeddedSiteActivity.kt`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/main/AndroidManifest.xml`
@@ -103,6 +105,7 @@ smoke scripts.
 | Category navigation | CLIENT-041, CLIENT-048, CLIENT-049 |
 | Adaptive browsing layout and preference | CLIENT-093, CLIENT-094 |
 | Embedded site browsing | CLIENT-050 to CLIENT-054 |
+| Open website tabs and restart restoration | CLIENT-125 to CLIENT-133 |
 | Embedded navigation frame | CLIENT-063 to CLIENT-066, CLIENT-087 to CLIENT-088, CLIENT-095 to CLIENT-097, CLIENT-122 |
 | Android embedded return lifecycle | CLIENT-070 |
 | Visual identity | CLIENT-055 to CLIENT-058 |

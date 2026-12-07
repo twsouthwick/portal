@@ -21,6 +21,11 @@
         <span id="page-title" aria-live="polite" hidden></span>
       </div>
       <div id="frame-actions">
+        <button id="frame-catalog" type="button" aria-label="Catalog" title="Catalog">
+          <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
+            <path d="M3 3h5v5H3zm9 0h5v5h-5zM3 12h5v5H3zm9 0h5v5h-5z" fill="none" stroke="currentColor" stroke-width="1.5" />
+          </svg>
+        </button>
         <button id="frame-home" type="button" aria-label="Home" title="Home">
           <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
             <path d="m2.5 9 7.5-6 7.5 6M4.5 7.5V17h4v-5h3v5h4V7.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
@@ -32,6 +37,7 @@
           </svg>
         </button>
       </div>
+      <div id="frame-tabs" class="open-tabs" hidden></div>
       <p id="frame-error" role="alert" hidden></p>
       <div id="frame-progress" role="progressbar" aria-label="Loading page" hidden></div>
     </header>

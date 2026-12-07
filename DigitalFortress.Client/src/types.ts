@@ -114,3 +114,10 @@ export interface FrameInfo extends LoadState {
   siteName: string;
   pageTitle?: string | null;
 }
+
+export interface TabSnapshot {
+  tabs: { id: string; siteName: string }[];
+  selectedId: string | null;
+  warning?: string | null;
+  restorationPending?: boolean;
+}

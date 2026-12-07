@@ -1,0 +1,11 @@
+/* @spec CLIENT-126 */
+.open-tabs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; margin-bottom: 12px; }
+.open-tab-strip { display: flex; flex: 1 1 180px; overflow-x: auto; gap: 6px; min-width: 0; }
+.open-tab { display: flex; flex: none; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.open-tabs button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+.open-tab button { border: 0; }
+.open-tab button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.open-tab button:first-child { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.open-tab-close { min-width: 44px; }
+.open-tabs button:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+.open-tabs p { flex-basis: 100%; margin: 0; color: var(--error); }
