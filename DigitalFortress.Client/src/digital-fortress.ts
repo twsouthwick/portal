@@ -41,7 +41,7 @@ async function refreshOpenTabs() {
     if (epoch !== preferenceEpoch || view?.status === 'signedOut' || digitalFortressView.hidden || sitesPanel.hidden) return;
     const serialized = JSON.stringify(snapshot);
     if (serialized !== lastTabs) {
-      renderTabStrip($('catalog-tabs'), snapshot, controlOpenTab);
+      renderTabStrip($('catalog-tabs'), snapshot, controlOpenTab, $('settings-button'));
       lastTabs = serialized;
     }
   } catch (cause) {

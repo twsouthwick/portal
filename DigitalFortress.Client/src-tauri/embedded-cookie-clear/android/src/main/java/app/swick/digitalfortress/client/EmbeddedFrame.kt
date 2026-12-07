@@ -118,6 +118,14 @@ object EmbeddedFrame {
             addView(closeButton, LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt()))
         }
         frame.addView(header)
+        frame.addView(TextView(activity).apply {
+            tag = "embedded-tab-warning"
+            textSize = 14f
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE
+            val padding = (12 * density).toInt()
+            setPadding(padding, (4 * density).toInt(), padding, (4 * density).toInt())
+            visibility = View.GONE
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // @spec CLIENT-126 CLIENT-127 CLIENT-129
         if (closeAllTabs != null) {
             frame.addView(LinearLayout(activity).apply {
@@ -218,7 +226,10 @@ object EmbeddedFrame {
         val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
         val strip = frame.findViewWithTag<HorizontalScrollView>("embedded-tabs")
         val row = strip.getChildAt(0) as LinearLayout
-        val focusedTag = row.findFocus()?.tag
+        val focusedTag = row.findFocus()?.tag as? String
+        val previousIds = (0 until row.childCount).mapNotNull { index ->
+            ((row.getChildAt(index) as? ViewGroup)?.getChildAt(0)?.tag as? String)?.removePrefix("embedded-tab:")
+        }
         row.removeAllViews()
         strip.visibility = if (tabs.isEmpty()) View.GONE else View.VISIBLE
         val density = frame.resources.displayMetrics.density
@@ -248,11 +259,44 @@ object EmbeddedFrame {
             })
             row.addView(group)
             if (selected) strip.post {
-                if (group.parent === row) strip.smoothScrollTo(group.left, 0)
+                if (group.parent === row && row.findFocus() == null) strip.smoothScrollTo(group.left, 0)
             }
         }
         frame.applyTheme()
-        if (focusedTag != null) row.findViewWithTag<View>(focusedTag)?.requestFocus()
+        restoreTabControlFocus(webView, focusedTag, previousIds)
+    }
+
+    @JvmStatic
+    fun focusedTabControl(webView: WebView): String? {
+        val frame = webView.parent?.parent as? DigitalFortressFrame ?: return null
+        return frame.findViewWithTag<HorizontalScrollView>("embedded-tabs").findFocus()?.tag as? String
+    }
+
+    // @spec CLIENT-126 CLIENT-128
+    @JvmStatic
+    fun restoreTabControlFocus(webView: WebView, tag: String?, previousIds: List<String>) {
+        if (tag == null) return
+        val prefix = when {
+            tag.startsWith("embedded-tab-close:") -> "embedded-tab-close:"
+            tag.startsWith("embedded-tab:") -> "embedded-tab:"
+            else -> return
+        }
+        val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
+        val strip = frame.findViewWithTag<HorizontalScrollView>("embedded-tabs")
+        val index = previousIds.indexOf(tag.removePrefix(prefix))
+        val candidates = listOf(tag) + if (index >= 0) {
+            (previousIds.drop(index + 1) + previousIds.take(index).asReversed()).map { "$prefix$it" }
+        } else emptyList()
+        candidates.firstNotNullOfOrNull { strip.findViewWithTag<View>(it) }?.requestFocus()
+    }
+
+    // @spec CLIENT-130 CLIENT-133
+    @JvmStatic
+    fun setTabWarning(webView: WebView, warning: String?) {
+        val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
+        val banner = frame.findViewWithTag<TextView>("embedded-tab-warning")
+        banner.text = warning.orEmpty()
+        banner.visibility = if (warning.isNullOrBlank()) View.GONE else View.VISIBLE
     }
 
     // @spec CLIENT-122

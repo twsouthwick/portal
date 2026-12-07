@@ -10,6 +10,8 @@ test('Android bridge exposes identity-qualified controls and metadata-only snaps
     ['open_tab', 'openTab'], ['select_tab', 'selectTab'], ['close_tab', 'closeTab'],
     ['close_all_tabs', 'closeAllTabs'], ['show_catalog', 'showCatalog'], ['tabs', 'tabs'],
     ['reorder_tabs', 'reorderTabs'],
+    ['register_tab_listener', 'registerTabListener'],
+    ['set_tab_warning', 'setTabWarning'],
   ]) {
     assert.match(rust, new RegExp(`pub async fn ${api}\\b`), api);
     assert.ok(rust.includes(`"${command}"`), command);
@@ -21,6 +23,15 @@ test('Android bridge exposes identity-qualified controls and metadata-only snaps
   assert.ok(snapshot);
   assert.deepEqual([...info.matchAll(/pub (\w+):/g)].map(m => m[1]), ['id', 'site_name']);
   assert.deepEqual([...snapshot.matchAll(/pub (\w+):/g)].map(m => m[1]), ['tabs', 'selected_id', 'close_all_revision', 'viewer_visible']);
+});
+
+// @spec CLIENT-126 CLIENT-128 CLIENT-129 CLIENT-130 CLIENT-133
+test('native mutations use a generic Rust metadata channel independent of frontend polling', () => {
+  const rust = readFileSync(new URL('./src/lib.rs', import.meta.url), 'utf8');
+  assert.match(rust, /pub async fn register_tab_listener<R: Runtime, F>/);
+  assert.match(rust, /F: Fn\(TabSnapshot\) \+ Send \+ Sync \+ 'static/);
+  assert.match(rust, /Channel::<TabSnapshot>::new/);
+  assert.match(rust, /body\.deserialize/);
 });
 
 // @spec CLIENT-129 CLIENT-130 CLIENT-132

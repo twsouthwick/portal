@@ -17,6 +17,7 @@ import android.widget.Toast
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import app.tauri.plugin.Channel
 import java.io.ByteArrayInputStream
 import java.lang.ref.WeakReference
 import java.net.URI
@@ -49,26 +50,59 @@ class EmbeddedSiteActivity : AppCompatActivity() {
     private lateinit var content: FrameLayout
     private var portal: WeakReference<Activity>? = null
 
+    // @spec CLIENT-125 CLIENT-126 CLIENT-130 CLIENT-131 CLIENT-133
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(androidx.appcompat.R.style.Theme_AppCompat_DayNight_NoActionBar)
         super.onCreate(savedInstanceState)
-        val request = pending.firstOrNull()?.takeIf { pendingLaunchId == intent.getStringExtra("requestId") }
-        if (request == null) {
+        val acceptsPending = pending.isNotEmpty() && pendingLaunchId == intent.getStringExtra("requestId")
+        if (!acceptsPending && retained.isEmpty()) {
             finish()
             return
         }
         content = FrameLayout(this)
         setContentView(content)
-        portal = request.portal
-        pendingLaunchId = null
+        portal = if (acceptsPending) pending.first().portal else retainedPortal
         active = WeakReference(this)
+        // Rebuild only host-approved entry URLs held in this process. Framework
+        // bundles are never a source of URLs, identities, or WebView history.
+        val previousSelection = retainedSelectedId
+        var recoveryFailed = false
+        retained.values.toList().forEach { entry ->
+            try {
+                addTab(entry.id, entry.url, entry.issuer, entry.name)
+            } catch (error: Exception) {
+                recoveryFailed = true
+                android.util.Log.e("DigitalFortressEmbedded", "Could not recover embedded tab", error)
+            }
+        }
+        retainedSelectedId = previousSelection
+        if (previousSelection != null && openTabs.containsKey(previousSelection)) select(previousSelection)
+        else if (previousSelection != null) selectedId = null
+        if (recoveryFailed) {
+            setTabWarning("Some website tabs could not be recovered. Select them from the catalog to try again.")
+        }
+        if (acceptsPending) drainPending()
+        if (openTabs.isEmpty() || selectedId == null) {
+            viewerVisible = false
+            active = null
+            if (recoveryFailed) Toast.makeText(this, tabWarning, Toast.LENGTH_LONG).show()
+            finish()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (pending.isNotEmpty() && pendingLaunchId == intent.getStringExtra("requestId")) drainPending()
+    }
+
+    private fun drainPending() {
+        portal = pending.firstOrNull()?.portal ?: portal
+        retainedPortal = portal
+        pendingLaunchId = null
         while (pending.isNotEmpty() && !isFinishing) {
             val next = pending.removeAt(0)
             completeOpen(next)
-        }
-        if (openTabs.isEmpty()) {
-            active = null
-            finish()
         }
     }
 
@@ -90,13 +124,18 @@ class EmbeddedSiteActivity : AppCompatActivity() {
         }
         var created: Tab? = null
         val previousSelection = selectedId
+        val previousRetainedSelection = retainedSelectedId
+        val previouslyRetained = retained.containsKey(id)
+        val entry = retained[id] ?: RetainedTab(id, siteUrl, issuer, name)
         try {
-            val siteOrigin = requireNotNull(origin(siteUrl))
-            val issuerOrigin = requireNotNull(origin(issuer))
+            val siteOrigin = requireNotNull(origin(entry.url))
+            val issuerOrigin = requireNotNull(origin(entry.issuer))
             val view = WebView(this)
             val popups = mutableSetOf<WebView>()
-            val tab = Tab(id, name, siteUrl, view, popups)
+            val tab = Tab(id, entry.name, entry.url, view, popups)
             created = tab
+            view.isSaveEnabled = false
+            view.isSaveFromParentEnabled = false
             view.settings.javaScriptEnabled = true
             view.settings.domStorageEnabled = true
             view.settings.allowFileAccess = false
@@ -158,6 +197,8 @@ class EmbeddedSiteActivity : AppCompatActivity() {
 
                 override fun onCreateWindow(view: WebView, dialog: Boolean, gesture: Boolean, result: Message): Boolean {
                     val popup = WebView(this@EmbeddedSiteActivity)
+                    popup.isSaveEnabled = false
+                    popup.isSaveFromParentEnabled = false
                     popups.add(popup)
                     popup.webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
@@ -175,13 +216,16 @@ class EmbeddedSiteActivity : AppCompatActivity() {
             }
             content.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             tab.back = EmbeddedFrame.attach(
-                this, view, name, siteUrl, issuer,
+                this, view, entry.name, entry.url, entry.issuer,
                 returnToDigitalFortress = { showCatalog() },
-                closeTab = { closeTab(id) }, closeAllTabs = { close() },
+                closeTab = { userMutation { closeTab(id) } },
+                closeAllTabs = { userMutation { close() } },
             )
             tab.frame = view.parent.parent as View
-            view.loadUrl(siteUrl)
+            EmbeddedFrame.setTabWarning(view, tabWarning)
+            view.loadUrl(entry.url)
             openTabs[id] = tab
+            retained.putIfAbsent(id, entry)
             select(id)
         } catch (error: Exception) {
             created?.let { tab ->
@@ -196,14 +240,23 @@ class EmbeddedSiteActivity : AppCompatActivity() {
                 }
             }
             selectedId = previousSelection
+            if (!previouslyRetained) retained.remove(id)
+            retainedSelectedId = previousRetainedSelection
             previousSelection?.takeIf { openTabs.containsKey(it) }?.let { select(it) }
             throw error
         }
     }
 
     private fun select(id: String) {
-        require(openTabs.containsKey(id)) { "This website tab is no longer open." }
+        if (!openTabs.containsKey(id)) {
+            val entry = retained[id] ?: error("This website tab is no longer open.")
+            addTab(entry.id, entry.url, entry.issuer, entry.name)
+            return
+        }
+        val focus = focusedTabControl()
+        val previousIds = retained.keys.toList()
         selectedId = id
+        retainedSelectedId = id
         openTabs.values.forEach { tab ->
             val selected = tab.id == id
             tab.frame.visibility = if (selected) View.VISIBLE else View.GONE
@@ -212,12 +265,21 @@ class EmbeddedSiteActivity : AppCompatActivity() {
             else tab.view.onPause()
         }
         refreshTabs()
+        restoreTabControlFocus(focus, previousIds)
+    }
+
+    private fun focusedTabControl(): String? =
+        openTabs.values.firstNotNullOfOrNull { EmbeddedFrame.focusedTabControl(it.view) }
+
+    private fun restoreTabControlFocus(tag: String?, previousIds: List<String>) {
+        openTabs[selectedId]?.let { EmbeddedFrame.restoreTabControlFocus(it.view, tag, previousIds) }
     }
 
     private fun refreshTabs() {
-        val info = openTabs.values.map { TabInfo(it.id, it.name) }
+        val info = retained.values.map { TabInfo(it.id, it.name) }
         openTabs.values.forEach { tab ->
-            EmbeddedFrame.updateTabs(tab.view, info, selectedId, { select(it) }, { closeTab(it) })
+            EmbeddedFrame.updateTabs(tab.view, info, selectedId,
+                { userMutation { select(it) } }, { userMutation { closeTab(it) } })
         }
     }
 
@@ -270,37 +332,60 @@ class EmbeddedSiteActivity : AppCompatActivity() {
 
     // @spec CLIENT-128
     private fun removeTab(id: String) {
-        val ids = openTabs.keys.toList()
-        val tab = openTabs[id] ?: error("This website tab is no longer open.")
+        val ids = retained.keys.toList()
+        require(retained.containsKey(id)) { "This website tab is no longer open." }
+        val focus = focusedTabControl()
+        val tab = openTabs[id]
         val neighbor = ids.getOrNull(ids.indexOf(id) + 1) ?: ids.getOrNull(ids.indexOf(id) - 1)
-        if (openTabs.size == 1) returnToCatalog()
-        release(tab)
+        if (retained.size == 1) returnToCatalog()
+        if (tab != null) release(tab)
         openTabs.remove(id)
-        if (openTabs.isEmpty()) {
+        retained.remove(id)
+        if (retained.isEmpty()) {
             selectedId = null
+            retainedSelectedId = null
+            viewerVisible = false
             if (active?.get() === this) active = null
             finish()
-        } else if (selectedId == id) {
-            select(requireNotNull(neighbor))
+        } else if (retainedSelectedId == id) {
+            retainedSelectedId = neighbor
+            try {
+                select(requireNotNull(neighbor))
+            } catch (error: Exception) {
+                selectedId = null
+                viewerVisible = false
+                if (active?.get() === this) active = null
+                try {
+                    returnToCatalog()
+                } catch (catalogError: Exception) {
+                    error.addSuppressed(catalogError)
+                }
+                finish()
+                throw error
+            }
         } else {
             refreshTabs()
         }
+        restoreTabControlFocus(focus, ids)
     }
 
     // @spec CLIENT-129 CLIENT-132
     private fun removeAllTabs() {
         returnToCatalog()
         var failure: Exception? = null
-        openTabs.values.toList().forEach { tab ->
+        retained.keys.toList().forEach { id ->
             try {
-                release(tab)
-                openTabs.remove(tab.id)
+                openTabs[id]?.let { release(it) }
+                openTabs.remove(id)
+                retained.remove(id)
             } catch (error: Exception) {
                 if (failure == null) failure = error else failure!!.addSuppressed(error)
             }
         }
-        if (openTabs.isEmpty()) {
+        if (retained.isEmpty()) {
             selectedId = null
+            retainedSelectedId = null
+            viewerVisible = false
             if (active?.get() === this) active = null
             finish()
         } else {
@@ -325,6 +410,7 @@ class EmbeddedSiteActivity : AppCompatActivity() {
         openTabs[selectedId]?.view?.onResume()
     }
 
+    // @spec CLIENT-126 CLIENT-130 CLIENT-131 CLIENT-133
     override fun onDestroy() {
         openTabs.values.toList().forEach { tab ->
             try {
@@ -350,6 +436,46 @@ class EmbeddedSiteActivity : AppCompatActivity() {
         private var pendingLaunchId: String? = null
         private var active: WeakReference<EmbeddedSiteActivity>? = null
         private var closeAllRevision = 0L
+        private data class RetainedTab(val id: String, val url: String, val issuer: String, val name: String)
+        private val retained = linkedMapOf<String, RetainedTab>()
+        private var retainedSelectedId: String? = null
+        private var retainedPortal: WeakReference<Activity>? = null
+        private var mutationChannel: WeakReference<Channel>? = null
+        private var tabWarning: String? = null
+
+        fun setMutationChannel(channel: Channel?) {
+            mutationChannel = channel?.let { WeakReference(it) }
+        }
+
+        fun clearMutationChannel(channel: Channel) {
+            if (mutationChannel?.get() === channel) mutationChannel = null
+        }
+
+        // @spec CLIENT-130 CLIENT-133
+        fun setTabWarning(warning: String?) {
+            tabWarning = warning
+            active?.get()?.openTabs?.values?.forEach { EmbeddedFrame.setTabWarning(it.view, warning) }
+        }
+
+        private fun userMutation(action: () -> Unit) {
+            val before = tabs()
+            var failure: Exception? = null
+            try {
+                action()
+            } catch (error: Exception) {
+                failure = error
+            }
+            val after = tabs()
+            if (before.tabs != after.tabs || before.selectedId != after.selectedId ||
+                before.closeAllRevision != after.closeAllRevision) {
+                try {
+                    mutationChannel?.get()?.sendObject(after)
+                } catch (error: Exception) {
+                    if (failure == null) failure = error else failure!!.addSuppressed(error)
+                }
+            }
+            failure?.let { throw it }
+        }
 
         private fun origin(value: String): String? {
             val uri = try { URI(value) } catch (_: java.net.URISyntaxException) { return null }
@@ -379,7 +505,9 @@ class EmbeddedSiteActivity : AppCompatActivity() {
             }
             val request = OpenRequest(UUID.randomUUID().toString(), siteId, url, issuerOrigin, siteName,
                 WeakReference(portal), opened, failed)
+            retainedPortal = request.portal
             active?.get()?.takeUnless { it.isFinishing || it.isDestroyed }?.let { activity ->
+                activity.portal = request.portal
                 try {
                     activity.bringToFront(portal)
                     activity.completeOpen(request)
@@ -413,18 +541,29 @@ class EmbeddedSiteActivity : AppCompatActivity() {
             pending.clear()
             pendingLaunchId = null
             cancelled.forEach { it.failed("Opening the embedded site was cancelled.") }
-            active?.get()?.removeAllTabs()
+            tabWarning = null
+            val activity = active?.get()
+            if (activity != null) activity.removeAllTabs()
+            else {
+                retained.clear()
+                retainedSelectedId = null
+            }
+            if (retained.isEmpty()) retainedPortal = null
         }
 
         // @spec CLIENT-126 CLIENT-127 CLIENT-130 CLIENT-131 CLIENT-133
         fun tabs(): TabSnapshot {
-            val activity = active?.get() ?: return TabSnapshot(emptyList(), null, closeAllRevision)
-            return TabSnapshot(activity.openTabs.values.map { TabInfo(it.id, it.name) }, activity.selectedId,
-                closeAllRevision, activity.viewerVisible)
+            return TabSnapshot(retained.values.map { TabInfo(it.id, it.name) }, retainedSelectedId,
+                closeAllRevision, active?.get()?.viewerVisible ?: false)
         }
 
         // @spec CLIENT-125 CLIENT-126 CLIENT-128 CLIENT-131
         fun reorderTabs(ids: List<String>) {
+            val orderedEntries = linkedMapOf<String, RetainedTab>()
+            ids.forEach { id -> retained[id]?.let { orderedEntries[id] = it } }
+            retained.forEach { (id, entry) -> orderedEntries.putIfAbsent(id, entry) }
+            retained.clear()
+            retained.putAll(orderedEntries)
             val activity = active?.get() ?: return
             val ordered = linkedMapOf<String, Tab>()
             ids.forEach { id -> activity.openTabs[id]?.let { ordered[id] = it } }
@@ -435,11 +574,16 @@ class EmbeddedSiteActivity : AppCompatActivity() {
         }
 
         // @spec CLIENT-126 CLIENT-133
-        fun selectTab(portal: Activity, siteId: String) {
-            val activity = active?.get() ?: error("No website tabs are open.")
-            require(activity.openTabs.containsKey(siteId)) { "This website tab is no longer open." }
-            activity.bringToFront(portal)
-            activity.select(siteId)
+        fun selectTab(
+            portal: Activity, siteId: String,
+            selected: () -> Unit = {}, failed: (String) -> Unit = { error(it) },
+        ) {
+            val entry = retained[siteId]
+            if (entry == null) {
+                failed("This website tab is no longer open.")
+                return
+            }
+            openTab(portal, siteId, entry.url, entry.issuer, entry.name, selected, failed)
         }
 
         // @spec CLIENT-128 CLIENT-133
@@ -449,8 +593,16 @@ class EmbeddedSiteActivity : AppCompatActivity() {
             if (pending.isEmpty()) pendingLaunchId = null
             cancelled.forEach { it.failed("Opening the embedded site was cancelled.") }
             val activity = active?.get()
-            if (activity?.openTabs?.containsKey(siteId) == true) activity.removeTab(siteId)
-            else require(cancelled.isNotEmpty()) { "This website tab is no longer open." }
+            if (activity != null && retained.containsKey(siteId)) activity.removeTab(siteId)
+            else if (retained.containsKey(siteId)) {
+                val ids = retained.keys.toList()
+                val index = ids.indexOf(siteId)
+                retained.remove(siteId)
+                if (retainedSelectedId == siteId) {
+                    retainedSelectedId = ids.getOrNull(index + 1) ?: ids.getOrNull(index - 1)
+                }
+                if (retained.isEmpty()) retainedPortal = null
+            } else require(cancelled.isNotEmpty()) { "This website tab is no longer open." }
         }
 
         // @spec CLIENT-127

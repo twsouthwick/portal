@@ -1,6 +1,7 @@
 package app.swick.digitalfortress.client
 
 import android.os.Looper
+import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.widget.TextView
@@ -16,14 +17,26 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowWebView
+import app.tauri.plugin.Channel
+import com.fasterxml.jackson.databind.ObjectMapper
+import org.json.JSONObject
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], manifest = Config.NONE)
 class EmbeddedSiteActivityTest {
+    private var mutationChannel: Channel? = null
+
+    private fun listen(messages: MutableList<JSONObject>) {
+        val channel = Channel(1, { messages.add(JSONObject(it)) }, ObjectMapper())
+        EmbeddedSiteActivity.setMutationChannel(channel)
+        mutationChannel = channel
+    }
+
     @Implements(WebView::class)
     class RetryableWebViewShadow : ShadowWebView() {
         companion object {
             var failDestroy = false
+            var failedEntries = emptySet<String>()
         }
 
         @Implementation
@@ -31,11 +44,21 @@ class EmbeddedSiteActivityTest {
             check(!failDestroy) { "WebView destruction failed." }
             super.destroy()
         }
+
+        @Implementation
+        override fun loadUrl(url: String) {
+            check(url !in failedEntries) { "The website entry could not be recovered." }
+            super.loadUrl(url)
+        }
     }
 
     @After
     fun cleanup() {
         EmbeddedSiteActivity.close()
+        if (mutationChannel != null) {
+            EmbeddedSiteActivity.setMutationChannel(null)
+            mutationChannel = null
+        }
     }
 
     private fun views(activity: EmbeddedSiteActivity): List<WebView> =
@@ -47,6 +70,203 @@ class EmbeddedSiteActivityTest {
 
     private fun openTab(portal: AppCompatActivity, id: String, url: String = "https://media.example.com/first") {
         EmbeddedSiteActivity.openTab(portal, id, url, "https://identity.example.com", id, {}, { fail(it) })
+    }
+
+    // @spec CLIENT-125 CLIENT-126 CLIENT-127 CLIENT-130 CLIENT-131 CLIENT-133
+    @Test
+    fun recreationRetainsApprovedIdentitiesAndSelectionWithoutTrustingBundleUrlsOrSavingHistory() {
+        val portal = portal()
+        openTab(portal, "managed:A")
+        val intent = shadowOf(portal).nextStartedActivity
+        val old = Robolectric.buildActivity(EmbeddedSiteActivity::class.java, intent).setup()
+        val a = views(old.get()).single()
+        openTab(portal, "personal:B", "https://other.example.com/entry")
+        EmbeddedSiteActivity.selectTab(portal, "managed:A")
+        shadowOf(a).pushEntryToHistory("https://media.example.com/first")
+        shadowOf(a).pushEntryToHistory("https://media.example.com/deep?token=must-not-save")
+        val revision = EmbeddedSiteActivity.tabs().closeAllRevision
+        val bundle = Bundle()
+        old.saveInstanceState(bundle).pause().stop().destroy()
+        assertEquals(listOf("managed:A", "personal:B"), EmbeddedSiteActivity.tabs().tabs.map { it.id })
+        assertEquals("managed:A", EmbeddedSiteActivity.tabs().selectedId)
+        assertFalse(EmbeddedSiteActivity.tabs().viewerVisible)
+        assertEquals(revision, EmbeddedSiteActivity.tabs().closeAllRevision)
+        assertFalse(bundle.toString().contains("must-not-save"))
+        bundle.putString("siteUrl", "https://evil.example.com/untrusted")
+        bundle.putString("issuerOrigin", "https://evil.example.com")
+        bundle.putString("selectedId", "evil")
+        val recreated = Robolectric.buildActivity(EmbeddedSiteActivity::class.java, intent)
+            .create(bundle).start().resume().visible().get()
+        assertFalse(recreated.isFinishing)
+        val restored = views(recreated)
+        assertEquals(listOf("https://media.example.com/first", "https://other.example.com/entry"), restored.map { it.url })
+        assertNotSame(a, restored.first())
+        assertFalse(restored.first().canGoBack())
+        assertEquals("managed:A", EmbeddedSiteActivity.tabs().selectedId)
+        assertEquals(revision, EmbeddedSiteActivity.tabs().closeAllRevision)
+    }
+
+    // @spec CLIENT-128 CLIENT-129 CLIENT-132 CLIENT-133
+    @Test
+    fun explicitCloseDuringLifecycleLossPreventsLateBundleRecovery() {
+        val portal = portal()
+        openTab(portal, "managed:A")
+        val intent = shadowOf(portal).nextStartedActivity
+        val controller = Robolectric.buildActivity(EmbeddedSiteActivity::class.java, intent).setup()
+        val bundle = Bundle()
+        controller.saveInstanceState(bundle).pause().stop().destroy()
+        assertEquals(listOf("managed:A"), EmbeddedSiteActivity.tabs().tabs.map { it.id })
+        EmbeddedSiteActivity.close()
+        bundle.putString("siteUrl", "https://media.example.com/first")
+        val late = Robolectric.buildActivity(EmbeddedSiteActivity::class.java, intent)
+            .create(bundle).start().resume().get()
+        assertTrue(late.isFinishing)
+        assertTrue(EmbeddedSiteActivity.tabs().tabs.isEmpty())
+    }
+
+    // @spec CLIENT-126 CLIENT-127 CLIENT-128 CLIENT-130 CLIENT-133
+    @Test
+    @Config(shadows = [RetryableWebViewShadow::class])
+    fun failedEntryRecoveryRetainsIdentityAndClosingItsNeighborReturnsCatalogInsteadOfAnEmptyViewer() {
+        val portal = portal()
+        openTab(portal, "A")
+        val intent = shadowOf(portal).nextStartedActivity
+        val controller = Robolectric.buildActivity(EmbeddedSiteActivity::class.java, intent).setup()
+        openTab(portal, "B", "https://b.example.com/entry")
+        EmbeddedSiteActivity.selectTab(portal, "A")
+        controller.pause().stop().destroy()
+        RetryableWebViewShadow.failedEntries = setOf("https://b.example.com/entry")
+        try {
+            val embedded = Robolectric.buildActivity(EmbeddedSiteActivity::class.java, intent).setup().get()
+            assertEquals(listOf("A", "B"), EmbeddedSiteActivity.tabs().tabs.map { it.id })
+            assertEquals("A", EmbeddedSiteActivity.tabs().selectedId)
+            assertEquals(1, views(embedded).size)
+            assertEquals(android.view.View.VISIBLE,
+                embedded.window.decorView.findViewWithTag<TextView>("embedded-tab-warning").visibility)
+            val messages = mutableListOf<JSONObject>()
+            listen(messages)
+            val revision = EmbeddedSiteActivity.tabs().closeAllRevision
+            embedded.window.decorView.findViewWithTag<android.widget.ImageButton>("embedded-tab-close:A").performClick()
+            assertTrue(embedded.isFinishing)
+            assertEquals(listOf("B"), EmbeddedSiteActivity.tabs().tabs.map { it.id })
+            assertEquals("B", EmbeddedSiteActivity.tabs().selectedId)
+            assertFalse(EmbeddedSiteActivity.tabs().viewerVisible)
+            assertEquals(revision, EmbeddedSiteActivity.tabs().closeAllRevision)
+            assertEquals(1, messages.size)
+            assertFalse(messages.single().getBoolean("viewerVisible"))
+            EmbeddedSiteActivity.closeTab("B")
+            assertTrue(EmbeddedSiteActivity.tabs().tabs.isEmpty())
+        } finally {
+            RetryableWebViewShadow.failedEntries = emptySet()
+        }
+    }
+
+    // @spec CLIENT-126 CLIENT-128 CLIENT-129 CLIENT-130 CLIENT-133
+    @Test
+    fun nativeUserMutationsNotifyRustWithMetadataWhileCatalogIsHiddenAndHostControlsStayQuiet() {
+        val portal = portal()
+        portal.window.decorView.visibility = android.view.View.GONE
+        val messages = mutableListOf<JSONObject>()
+        listen(messages)
+        openTab(portal, "A")
+        val embedded = Robolectric.buildActivity(EmbeddedSiteActivity::class.java, shadowOf(portal).nextStartedActivity).setup().get()
+        val a = views(embedded).single()
+        openTab(portal, "B", "https://other.example.com/entry")
+        val b = views(embedded).last()
+        EmbeddedSiteActivity.selectTab(portal, "B")
+        EmbeddedSiteActivity.reorderTabs(listOf("A", "B"))
+        assertTrue(messages.isEmpty())
+        (b.parent.parent as android.view.View).findViewWithTag<android.widget.Button>("embedded-tab:A").performClick()
+        assertEquals("A", messages.single().getString("selectedId"))
+        (a.parent.parent as android.view.View).findViewWithTag<android.widget.ImageButton>("embedded-tab-close:B").performClick()
+        assertEquals(2, messages.size)
+        assertEquals("A", messages.last().getString("selectedId"))
+        assertEquals(1, messages.last().getJSONArray("tabs").length())
+        val revision = messages.last().getLong("closeAllRevision")
+        (a.parent.parent as android.view.View).findViewWithTag<android.widget.ImageButton>("embedded-close").performClick()
+        assertEquals(3, messages.size)
+        assertEquals(0, messages.last().getJSONArray("tabs").length())
+        assertTrue(messages.last().isNull("selectedId"))
+        assertEquals(revision, messages.last().getLong("closeAllRevision"))
+        while (shadowOf(portal).nextStartedActivity != null) { }
+        openTab(portal, "C")
+        val next = Robolectric.buildActivity(EmbeddedSiteActivity::class.java, shadowOf(portal).nextStartedActivity).setup()
+        next.pause().resume()
+        assertEquals(3, messages.size)
+        next.get().window.decorView.findViewWithTag<android.widget.Button>("embedded-close-all").performClick()
+        assertEquals(4, messages.size)
+        assertEquals(revision + 1, messages.last().getLong("closeAllRevision"))
+        assertFalse(messages.last().getBoolean("viewerVisible"))
+        assertEquals(setOf("tabs", "selectedId", "closeAllRevision", "viewerVisible"), messages.last().keys().asSequence().toSet())
+        EmbeddedSiteActivity.close()
+        assertEquals(4, messages.size)
+        val oldChannel = requireNotNull(mutationChannel)
+        val replacementMessages = mutableListOf<JSONObject>()
+        listen(replacementMessages)
+        EmbeddedSiteActivity.clearMutationChannel(oldChannel)
+        assertTrue(replacementMessages.isEmpty())
+        openTab(portal, "D")
+        val replacementViewer = Robolectric.buildActivity(EmbeddedSiteActivity::class.java,
+            shadowOf(portal).nextStartedActivity).setup().get()
+        replacementViewer.window.decorView.findViewWithTag<android.widget.ImageButton>("embedded-close").performClick()
+        assertEquals(1, replacementMessages.size)
+        assertEquals(4, messages.size)
+        assertTrue(replacementMessages.single().isNull("selectedId"))
+    }
+
+    // @spec CLIENT-130 CLIENT-133
+    @Test
+    fun asynchronousSaveWarningsStayVisibleInNativeChromeAndCanBeClearedWithoutMutations() {
+        val portal = portal()
+        portal.window.decorView.visibility = android.view.View.GONE
+        openTab(portal, "A")
+        val embedded = Robolectric.buildActivity(EmbeddedSiteActivity::class.java, shadowOf(portal).nextStartedActivity).setup().get()
+        val messages = mutableListOf<JSONObject>()
+        listen(messages)
+        EmbeddedSiteActivity.setTabWarning("Restart restoration was not saved.")
+        val banner = embedded.window.decorView.findViewWithTag<TextView>("embedded-tab-warning")
+        assertNotNull(banner)
+        assertEquals(android.view.View.VISIBLE, banner.visibility)
+        assertEquals("Restart restoration was not saved.", banner.text)
+        assertEquals(android.view.View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE, banner.accessibilityLiveRegion)
+        EmbeddedSiteActivity.setTabWarning(null)
+        assertEquals(android.view.View.GONE, banner.visibility)
+        assertTrue(messages.isEmpty())
+        assertEquals("A", EmbeddedSiteActivity.tabs().selectedId)
+    }
+
+    // @spec CLIENT-126 CLIENT-128
+    @Test
+    fun tabControlFocusFollowsIdentityActionAndNextThenPreviousCloseNeighbor() {
+        val portal = portal()
+        openTab(portal, "A")
+        val embedded = Robolectric.buildActivity(EmbeddedSiteActivity::class.java, shadowOf(portal).nextStartedActivity).setup().get()
+        openTab(portal, "B")
+        openTab(portal, "C")
+        fun frame(): android.view.View = views(embedded).single {
+            (it.parent.parent as android.view.View).visibility == android.view.View.VISIBLE
+        }.parent.parent as android.view.View
+        val selectA = frame().findViewWithTag<android.widget.Button>("embedded-tab:A")
+        assertTrue(selectA.requestFocus())
+        selectA.performClick()
+        assertEquals("embedded-tab:A", frame().findFocus()?.tag)
+        EmbeddedSiteActivity.reorderTabs(listOf("A", "B", "C"))
+        assertEquals("embedded-tab:A", frame().findFocus()?.tag)
+        val closeB = frame().findViewWithTag<android.widget.ImageButton>("embedded-tab-close:B")
+        assertTrue(closeB.requestFocus())
+        closeB.performClick()
+        assertEquals("embedded-tab-close:C", frame().findFocus()?.tag)
+        openTab(portal, "B")
+        EmbeddedSiteActivity.reorderTabs(listOf("A", "B", "C"))
+        val closeActiveB = frame().findViewWithTag<android.widget.ImageButton>("embedded-tab-close:B")
+        assertTrue(closeActiveB.requestFocus())
+        closeActiveB.performClick()
+        assertEquals("embedded-tab-close:C", frame().findFocus()?.tag)
+        frame().findViewWithTag<android.widget.ImageButton>("embedded-tab-close:C").performClick()
+        assertEquals("embedded-tab-close:A", frame().findFocus()?.tag)
+        frame().findViewWithTag<android.widget.ImageButton>("embedded-tab-close:A").performClick()
+        assertTrue(embedded.isFinishing)
+        assertTrue(EmbeddedSiteActivity.tabs().tabs.isEmpty())
     }
 
     // @spec CLIENT-127 CLIENT-128 CLIENT-129 CLIENT-130 CLIENT-132
@@ -266,7 +486,9 @@ class EmbeddedSiteActivityTest {
         assertEquals("https://admin.example.com/deep", admin.url)
         assertTrue(admin.canGoBack())
         controller.pause().stop().destroy()
-        assertTrue(EmbeddedSiteActivity.tabs().tabs.isEmpty())
+        assertEquals(listOf("admin"), EmbeddedSiteActivity.tabs().tabs.map { it.id })
+        assertEquals("admin", EmbeddedSiteActivity.tabs().selectedId)
+        assertFalse(EmbeddedSiteActivity.tabs().viewerVisible)
         assertFalse(portal.isFinishing)
     }
 

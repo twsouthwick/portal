@@ -1136,6 +1136,11 @@ the catalog can enumerate, select, or close tabs. Desktop child webviews remain
 under trusted app-owned chrome; Android retains the original catalog activity
 and uses its native trusted viewer to manage separate remote WebViews. Closing
 a tab releases its webview and callbacks; returning to the catalog retains them.
+Android activity recreation retains trusted tab metadata and recreates lost
+WebViews from validated entry URLs, never from Bundle navigation data. Native
+user mutations notify the Rust host independently of catalog visibility.
+The host serializes reconciliation with tab commands, reads the latest native
+snapshot, and reports persistence warnings in the foreground native frame.
 
 ## Decisions & Alternatives
 

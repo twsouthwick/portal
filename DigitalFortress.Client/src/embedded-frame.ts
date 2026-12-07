@@ -15,7 +15,7 @@ async function refreshTabs() {
   const snapshot = await invoke<TabSnapshot>('get_embedded_tabs');
   const serialized = JSON.stringify(snapshot);
   if (serialized !== lastTabs) {
-    renderTabStrip($('frame-tabs'), snapshot, controlTab);
+    renderTabStrip($('frame-tabs'), snapshot, controlTab, $('frame-catalog'));
     if (lastTabs) await resize();
     lastTabs = serialized;
   }

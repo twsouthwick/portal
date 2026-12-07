@@ -8,6 +8,8 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.Plugin
 import app.tauri.plugin.JSObject
+import app.tauri.plugin.Channel
+import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -41,8 +43,43 @@ class ReorderTabsArgs {
     lateinit var ids: List<String>
 }
 
+@InvokeArg
+class RegisterTabListenerArgs {
+    lateinit var channel: Channel
+}
+
+@InvokeArg
+class TabWarningArgs {
+    var warning: String? = null
+}
+
 @TauriPlugin
 class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activity) {
+    private var mutationChannel: Channel? = null
+
+    // @spec CLIENT-126 CLIENT-128 CLIENT-129 CLIENT-130 CLIENT-133
+    @Command
+    fun registerTabListener(invoke: Invoke) {
+        val args = invoke.parseArgs(RegisterTabListenerArgs::class.java)
+        control(invoke) {
+            mutationChannel = args.channel
+            EmbeddedSiteActivity.setMutationChannel(args.channel)
+        }
+    }
+
+    // @spec CLIENT-130 CLIENT-133
+    @Command
+    fun setTabWarning(invoke: Invoke) {
+        val args = invoke.parseArgs(TabWarningArgs::class.java)
+        control(invoke) { EmbeddedSiteActivity.setTabWarning(args.warning) }
+    }
+
+    override fun onDestroy(activity: AppCompatActivity) {
+        mutationChannel?.let { EmbeddedSiteActivity.clearMutationChannel(it) }
+        mutationChannel = null
+        super.onDestroy(activity)
+    }
+
     // @spec CLIENT-125 CLIENT-133
     @Command
     fun openTab(invoke: Invoke) {
@@ -57,7 +94,9 @@ class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activit
     @Command
     fun selectTab(invoke: Invoke) {
         val args = invoke.parseArgs(TabArgs::class.java)
-        control(invoke) { EmbeddedSiteActivity.selectTab(activity, args.siteId) }
+        activity.runOnUiThread {
+            EmbeddedSiteActivity.selectTab(activity, args.siteId, { invoke.resolve() }, { invoke.reject(it) })
+        }
     }
 
     // @spec CLIENT-128 CLIENT-133

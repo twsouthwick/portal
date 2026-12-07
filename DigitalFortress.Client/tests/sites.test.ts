@@ -66,6 +66,8 @@ async function catalogPage(manifest: any, {
         if (name === 'disabled') this.disabled = true;
         if (name.startsWith('data-')) this.dataset[name.slice(5).replace(/-([a-z])/g, (_: string, c: string) => c.toUpperCase())] = value;
       },
+      getAttribute(name: string) { return this.attributes[name] ?? null; },
+      contains(other: unknown): boolean { return other === this || this.children.some((child: any) => child?.contains?.(other)); },
       addEventListener(name: string, handler: unknown) { this.listeners[name] = handler; },
       append(...children: unknown[]) { this.children.push(...children); },
       replaceChildren(...children: unknown[]) { this.children = []; this.append(...children); },
@@ -253,13 +255,19 @@ it('switches and closes source-qualified open tabs from the catalog without conf
   const strip = root.children[0];
   assert.equal(strip.children[0].children[0].textContent, '<Media>');
   assert.equal(strip.children[0].children[1].attributes['aria-label'], 'Close <Media>');
+  strip.children[1].children[0].focus();
   await strip.children[1].children[0].click();
   assert.equal(selectedId, 'personal:media');
   assert.equal(root.children[0].children[1].children[0].attributes['aria-pressed'], 'true');
+  assert.equal(page.activeElement, root.children[0].children[1].children[0]);
+  root.children[0].children[0].children[1].focus();
   await root.children[0].children[0].children[1].click();
   assert.deepEqual(tabs.map(tab => tab.id), ['personal:media']);
+  assert.equal(page.activeElement, root.children[0].children[0].children[1]);
+  root.children[1].focus();
   await root.children[1].click();
   assert.equal(root.hidden, true);
+  assert.equal(page.activeElement, page.elements['settings-button']);
   assert.equal(page.calls.filter(call => call.command === 'close_all_embedded_tabs').length, 1);
 });
 
@@ -273,9 +281,24 @@ it('reports failed tab persistence and offers an explicit retry without losing o
   await page.tickNetwork();
   const root = page.elements['catalog-tabs'];
   assert.match(root.textContent, /not saved/);
+  root.children[3].focus();
   await root.children[3].click();
   assert.doesNotMatch(root.textContent, /not saved/);
   assert.equal(root.children[0].children.length, 1);
+  assert.equal(page.activeElement, root.children[0].children[0].children[0]);
+});
+
+// @spec CLIENT-126
+it('does not steal keyboard focus outside the tab strip when its snapshot changes', async () => {
+  let selectedId = 'managed:a';
+  const page = await catalogPage({ sites: [] }, { commands: {
+    get_embedded_tabs: () => ({ tabs: [{ id: 'managed:a', siteName: 'A' }, { id: 'managed:b', siteName: 'B' }], selectedId }),
+  } });
+  await page.tickNetwork();
+  page.elements['settings-button'].focus();
+  selectedId = 'managed:b';
+  await page.tickNetwork();
+  assert.equal(page.activeElement, page.elements['settings-button']);
 });
 
 // @spec CLIENT-131 CLIENT-133

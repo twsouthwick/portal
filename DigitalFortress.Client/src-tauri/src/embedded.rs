@@ -176,7 +176,7 @@ impl LoadState {
 pub struct EmbeddedViewState {
     #[cfg(not(target_os = "android"))]
     navigation: Arc<Mutex<Option<NavigationPolicy>>>,
-    lifecycle: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) lifecycle: Arc<tokio::sync::Mutex<()>>,
     tabs: Arc<Mutex<Vec<OpenTab>>>,
     selected: Arc<Mutex<Option<String>>>,
     scope: Arc<Mutex<Option<String>>>,
@@ -185,7 +185,7 @@ pub struct EmbeddedViewState {
     warning: Arc<Mutex<Option<String>>>,
     pending_restore: Arc<Mutex<Option<SavedTabs>>>,
     closed_before_restore: Arc<Mutex<Vec<String>>>,
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", test))]
     native_close_all_revision: Arc<Mutex<Option<u64>>>,
 }
 
@@ -331,7 +331,13 @@ fn build_frame(app: &AppHandle, tab: &OpenTab) -> Result<(), String> {
                     }
                 }
                 if visible.load(Ordering::SeqCst) {
-                    emit_title(&load_app, &load_navigation, &load_title, payload.url());
+                    emit_title(
+                        &load_app,
+                        &load_navigation,
+                        &load_title,
+                        payload.url(),
+                        &visible,
+                    );
                 }
             })
             // @spec CLIENT-087 CLIENT-088
@@ -345,7 +351,7 @@ fn build_frame(app: &AppHandle, tab: &OpenTab) -> Result<(), String> {
                 if title_visible.load(Ordering::SeqCst)
                     && let Ok(url) = view.url()
                 {
-                    emit_title(&title_app, &title_navigation, &title, &url);
+                    emit_title(&title_app, &title_navigation, &title, &url, &title_visible);
                 }
             })
             .on_new_window(move |url, _| {
@@ -390,7 +396,7 @@ fn build_frame(app: &AppHandle, tab: &OpenTab) -> Result<(), String> {
                         }
                     }
                     if let Ok(mut state) = title.lock() {
-                        if finished && native_visible.load(Ordering::SeqCst) {
+                        if finished {
                             state.load_finished();
                         } else {
                             state.load_started();
@@ -398,7 +404,7 @@ fn build_frame(app: &AppHandle, tab: &OpenTab) -> Result<(), String> {
                     }
                     if finished {
                         if let Some(url) = view.uri().and_then(|uri| Url::parse(&uri).ok()) {
-                            emit_title(&title_app, &navigation, &title, &url);
+                            emit_title(&title_app, &navigation, &title, &url, &native_visible);
                         }
                     }
                 });
@@ -432,14 +438,17 @@ fn current_title(
 }
 
 #[cfg(not(target_os = "android"))]
-fn emit_title(
-    app: &AppHandle,
+fn emit_title<R: tauri::Runtime>(
+    app: &AppHandle<R>,
     navigation: &Mutex<Option<NavigationPolicy>>,
     title: &Mutex<TitleState>,
     url: &Url,
+    visible: &AtomicBool,
 ) {
-    let shown = current_title(navigation, title, url);
-    let _ = app.emit_to(FRAME_LABEL, "embedded-title", shown);
+    if visible.load(Ordering::SeqCst) {
+        let shown = current_title(navigation, title, url);
+        let _ = app.emit_to(FRAME_LABEL, "embedded-title", shown);
+    }
 }
 
 #[cfg(not(target_os = "android"))]
@@ -531,6 +540,56 @@ mod load_tests {
 mod frame_tests {
     use super::*;
     use tauri::test::{mock_builder, mock_context, noop_assets};
+
+    // @spec CLIENT-087 CLIENT-126
+    #[test]
+    fn background_tab_titles_do_not_replace_the_selected_breadcrumb() {
+        use tauri::Listener;
+        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+        let events = Arc::new(Mutex::new(Vec::<Option<String>>::new()));
+        let captured = events.clone();
+        app.listen_any("embedded-title", move |event| {
+            captured
+                .lock()
+                .unwrap()
+                .push(serde_json::from_str(event.payload()).unwrap());
+        });
+        let tab = test_tab("managed:a");
+        *tab.navigation.lock().unwrap() = Some(
+            NavigationPolicy::new(tab.site.site_url.as_str(), &tab.site.issuer_origin).unwrap(),
+        );
+        tab.title.lock().unwrap().changed("Background title".into());
+        emit_title(
+            app.handle(),
+            &tab.navigation,
+            &tab.title,
+            &tab.site.site_url,
+            &tab.visible,
+        );
+        assert!(events.lock().unwrap().is_empty());
+        tab.visible.store(true, Ordering::SeqCst);
+        emit_title(
+            app.handle(),
+            &tab.navigation,
+            &tab.title,
+            &tab.site.site_url,
+            &tab.visible,
+        );
+        assert_eq!(*events.lock().unwrap(), [Some("Background title".into())]);
+    }
+
+    // @spec CLIENT-066 CLIENT-122
+    #[test]
+    fn home_can_prepare_a_retry_after_the_old_webview_was_already_closed() {
+        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+        let tab = test_tab("managed:a");
+        tab.title.lock().unwrap().changed("Old title".into());
+        prepare_tab_home(app.handle(), &tab).unwrap();
+        assert!(tab.load.lock().unwrap().loading);
+        assert!(!tab.load.lock().unwrap().loaded);
+        assert!(tab.title.lock().unwrap().current().is_none());
+        assert!(tab.navigation.lock().unwrap().is_some());
+    }
 
     fn test_tab(id: &str) -> OpenTab {
         OpenTab {
@@ -696,7 +755,7 @@ mod frame_tests {
             digital_fortress_session::http_client().unwrap(),
             OriginPolicy::HttpsOnly,
             dir.clone(),
-            store,
+            store.clone(),
         );
         let origin =
             DigitalFortressOrigin::parse(&account.origin, OriginPolicy::HttpsOnly).unwrap();
@@ -813,6 +872,67 @@ mod frame_tests {
                 .as_deref(),
             Some("managed:c")
         );
+        // Native mutations persist without any catalog polling.
+        reconcile_native_record(&session, &origin, &embedded, &SavedTabs::default(), 0)
+            .await
+            .unwrap();
+        let saved = read_tabs(&dir, &key, &account, "instance-a")
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.ids, ["managed:b"]);
+        assert_eq!(saved.selected_id.as_deref(), Some("managed:b"));
+        reconcile_native_record(&session, &origin, &embedded, &SavedTabs::default(), 1)
+            .await
+            .unwrap();
+        assert!(
+            read_tabs(&dir, &key, &account, "instance-a")
+                .unwrap()
+                .unwrap()
+                .ids
+                .is_empty()
+        );
+        let config = dir.join("onboarding.json");
+        digital_fortress_onboarding::save_origin(&config, &origin).unwrap();
+        let next =
+            DigitalFortressOrigin::parse("https://next.example.com", OriginPolicy::HttpsOnly)
+                .unwrap();
+        let pending = digital_fortress_onboarding::PendingOrigin::default();
+        pending.publish_if_current(pending.begin_check(), next.clone());
+        let restarted = SessionManager::new(
+            digital_fortress_session::http_client().unwrap(),
+            OriginPolicy::HttpsOnly,
+            dir.clone(),
+            store,
+        );
+        let tabs_path = digital_fortress_session::cache::tabs_path(&dir, &account, "instance-a");
+        let saved = read_tabs(&dir, &key, &account, "instance-a")
+            .unwrap()
+            .unwrap();
+        std::fs::remove_file(&tabs_path).unwrap();
+        std::fs::create_dir(&tabs_path).unwrap();
+        let blocked = crate::save_confirmed_origin(&config, next.as_str(), &pending, || {
+            restarted.clear_saved_tabs()
+        })
+        .await
+        .unwrap_err();
+        assert!(blocked.contains("Could not clear"));
+        assert_eq!(
+            digital_fortress_onboarding::load_origin(&config, OriginPolicy::HttpsOnly).unwrap(),
+            Some(origin.clone())
+        );
+        assert!(tabs_path.is_dir());
+        std::fs::remove_dir(&tabs_path).unwrap();
+        write_tabs(&dir, &key, &account, "instance-a", &saved).unwrap();
+        crate::save_confirmed_origin(&config, next.as_str(), &pending, || {
+            restarted.clear_saved_tabs()
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            digital_fortress_onboarding::load_origin(&config, OriginPolicy::HttpsOnly).unwrap(),
+            Some(next)
+        );
+        assert!(!digital_fortress_session::cache::tabs_path(&dir, &account, "instance-a").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1125,25 +1245,12 @@ pub async fn embedded_site_home(
     require_frame(&caller)?;
     let _lifecycle = embedded.lifecycle.lock().await;
     let tab = selected_tab(&embedded)?;
+    #[cfg(target_os = "android")]
     let site = &tab.site;
 
     #[cfg(not(target_os = "android"))]
     {
-        let view = app
-            .get_webview(&tab.label)
-            .ok_or("No embedded site is open.")?;
-        view.close()
-            .map_err(|error| format!("Could not reset the site: {error}"))?;
-        let navigation = NavigationPolicy::new(site.site_url.as_str(), &site.issuer_origin)?;
-        *tab.navigation
-            .lock()
-            .map_err(|_| "The embedded navigation policy is unavailable.")? = Some(navigation);
-        *tab.load
-            .lock()
-            .map_err(|_| "The embedded load state is unavailable.")? = LoadState::opening();
-        *tab.title
-            .lock()
-            .map_err(|_| "The embedded page title is unavailable.")? = TitleState::default();
+        prepare_tab_home(&app, &tab)?;
         if let Err(error) = build_frame(&app, &tab) {
             if let Err(restore) = show_catalog_unlocked(&app).await {
                 report_open_error(&app, &restore);
@@ -1158,6 +1265,26 @@ pub async fn embedded_site_home(
     {
         tauri_plugin_embedded_cookie_clear::home_site(&app, site.site_url.as_str()).await
     }
+}
+
+#[cfg(not(target_os = "android"))]
+fn prepare_tab_home<R: tauri::Runtime>(app: &AppHandle<R>, tab: &OpenTab) -> Result<(), String> {
+    if let Some(view) = app.get_webview(&tab.label) {
+        view.close()
+            .map_err(|error| format!("Could not reset the site: {error}"))?;
+    }
+    *tab.navigation
+        .lock()
+        .map_err(|_| "The embedded navigation policy is unavailable.")? = Some(
+        NavigationPolicy::new(tab.site.site_url.as_str(), &tab.site.issuer_origin)?,
+    );
+    *tab.load
+        .lock()
+        .map_err(|_| "The embedded load state is unavailable.")? = LoadState::opening();
+    *tab.title
+        .lock()
+        .map_err(|_| "The embedded page title is unavailable.")? = TitleState::default();
+    Ok(())
 }
 
 /// @spec CLIENT-064 CLIENT-066 CLIENT-127
@@ -1622,6 +1749,13 @@ async fn close_all_unlocked<R: tauri::Runtime>(
     Ok(())
 }
 
+pub(crate) async fn close_tabs_for_origin_change_unlocked(
+    app: &AppHandle,
+    embedded: &EmbeddedViewState,
+) -> Result<(), String> {
+    close_all_unlocked(app, embedded).await
+}
+
 fn tab_list(embedded: &EmbeddedViewState) -> Result<SavedTabs, String> {
     Ok(SavedTabs {
         ids: embedded
@@ -1884,14 +2018,103 @@ pub async fn get_embedded_tabs(
 }
 
 #[cfg(target_os = "android")]
+// @spec CLIENT-130 CLIENT-133
+pub fn install_native_tab_listener(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let listener_app = app.clone();
+        let result = tauri_plugin_embedded_cookie_clear::register_tab_listener(&app, move |_| {
+            let app = listener_app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = refresh_native_tabs(&app).await {
+                    report_native_tab_failure(&app, error).await;
+                }
+            });
+        })
+        .await;
+        if let Err(error) = result {
+            report_native_tab_failure(&app, error).await;
+        } else if let Err(error) = refresh_native_tabs(&app).await {
+            report_native_tab_failure(&app, error).await;
+        }
+    });
+}
+
+#[cfg(target_os = "android")]
+async fn refresh_native_tabs(app: &AppHandle) -> Result<(), String> {
+    let embedded = app.state::<EmbeddedViewState>();
+    let _lifecycle = embedded.lifecycle.lock().await;
+    if embedded
+        .scope
+        .lock()
+        .map_err(|_| "The tab account is unavailable.")?
+        .is_none()
+    {
+        return Ok(());
+    }
+    reconcile_scope(app, &app.state::<SessionManager>(), &embedded).await?;
+    if embedded
+        .scope
+        .lock()
+        .map_err(|_| "The tab account is unavailable.")?
+        .is_some()
+    {
+        // Read the latest native state after host commands have completed.
+        sync_native_tabs(app, &embedded).await?;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "android")]
+async fn report_native_tab_failure(app: &AppHandle, error: String) {
+    eprintln!("Could not synchronize native website tabs: {error}");
+    match app.state::<EmbeddedViewState>().warning.lock() {
+        Ok(mut warning) => *warning = Some(error.clone()),
+        Err(_) => eprintln!("The native website tab warning state is unavailable."),
+    }
+    if let Err(error) = tauri_plugin_embedded_cookie_clear::set_tab_warning(app, Some(&error)).await
+    {
+        eprintln!("Could not display the native website tab warning: {error}");
+    }
+}
+
+#[cfg(target_os = "android")]
 async fn sync_native_tabs(app: &AppHandle, embedded: &EmbeddedViewState) -> Result<bool, String> {
     let native = tauri_plugin_embedded_cookie_clear::tabs(app).await?;
+    reconcile_native_record(
+        &app.state::<SessionManager>(),
+        &crate::saved_origin(app)?,
+        embedded,
+        &SavedTabs {
+            ids: native.tabs.iter().map(|tab| tab.id.clone()).collect(),
+            selected_id: native.selected_id,
+        },
+        native.close_all_revision,
+    )
+    .await?;
+    let warning = embedded
+        .warning
+        .lock()
+        .map_err(|_| "Open tabs are unavailable.")?
+        .clone();
+    tauri_plugin_embedded_cookie_clear::set_tab_warning(app, warning.as_deref()).await?;
+    Ok(native.viewer_visible)
+}
+
+#[cfg(any(target_os = "android", test))]
+async fn reconcile_native_record(
+    session: &SessionManager,
+    origin: &DigitalFortressOrigin,
+    embedded: &EmbeddedViewState,
+    native: &SavedTabs,
+    close_all_revision: u64,
+) -> Result<(), String> {
     let previous_revision = embedded
         .native_close_all_revision
         .lock()
         .map_err(|_| "Open tabs are unavailable.")?
-        .replace(native.close_all_revision);
-    if previous_revision.is_some_and(|revision| revision != native.close_all_revision) {
+        .replace(close_all_revision);
+    if previous_revision.is_some_and(|revision| revision != close_all_revision) {
         *embedded
             .pending_restore
             .lock()
@@ -1915,7 +2138,7 @@ async fn sync_native_tabs(app: &AppHandle, embedded: &EmbeddedViewState) -> Resu
             .lock()
             .map_err(|_| "Open tabs are unavailable.")?
             .iter()
-            .filter(|tab| !native.tabs.iter().any(|item| item.id == tab.id))
+            .filter(|tab| !native.ids.contains(&tab.id))
             .map(|tab| tab.id.clone())
             .collect();
         embedded
@@ -1938,7 +2161,7 @@ async fn sync_native_tabs(app: &AppHandle, embedded: &EmbeddedViewState) -> Resu
         .tabs
         .lock()
         .map_err(|_| "Open tabs are unavailable.")?
-        .retain(|tab| native.tabs.iter().any(|item| item.id == tab.id));
+        .retain(|tab| native.ids.contains(&tab.id));
     let selection_changed = embedded
         .selected
         .lock()
@@ -1951,19 +2174,23 @@ async fn sync_native_tabs(app: &AppHandle, embedded: &EmbeddedViewState) -> Resu
     *embedded
         .selected
         .lock()
-        .map_err(|_| "Open tabs are unavailable.")? = native.selected_id;
+        .map_err(|_| "Open tabs are unavailable.")? = native.selected_id.clone();
     let saved = embedded
         .saved
         .lock()
         .map_err(|_| "Open tabs are unavailable.")?
         .clone();
     let live = tab_list(embedded)?;
-    let closed_all =
-        previous_revision.is_some_and(|revision| revision != native.close_all_revision);
-    if (saved.is_some() || !live.ids.is_empty() || closed_all) && saved.as_ref() != Some(&live) {
-        let _ = persist_tabs(app, embedded).await; // Storage failures remain in the trusted snapshot.
+    let closed_all = previous_revision.is_some_and(|revision| revision != close_all_revision);
+    if closed_all || ((saved.is_some() || !live.ids.is_empty()) && saved.as_ref() != Some(&live)) {
+        if let Err(error) = persist_tab_record(session, origin, embedded).await {
+            *embedded
+                .warning
+                .lock()
+                .map_err(|_| "Open tabs are unavailable.")? = Some(error);
+        }
     }
-    Ok(native.viewer_visible)
+    Ok(())
 }
 
 fn restoration_plan(embedded: &EmbeddedViewState, list: &SavedTabs) -> Result<SavedTabs, String> {

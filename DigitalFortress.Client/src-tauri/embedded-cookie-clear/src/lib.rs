@@ -1,15 +1,36 @@
 #[cfg(target_os = "android")]
-use std::time::Duration;
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 #[cfg(target_os = "android")]
 use tauri::{
     AppHandle, Manager, Runtime,
+    ipc::Channel,
     plugin::{Builder, PluginHandle, TauriPlugin},
 };
 
 #[cfg(target_os = "android")]
 struct CookieClearer<R: Runtime> {
     handle: PluginHandle<R>,
+    channel: Channel<TabSnapshot>,
+    listener: Arc<Mutex<Option<Arc<TabListener>>>>,
+}
+
+#[cfg(target_os = "android")]
+type TabListener = dyn Fn(TabSnapshot) + Send + Sync + 'static;
+
+#[cfg(target_os = "android")]
+#[derive(serde::Serialize)]
+struct RegisterTabListenerArgs {
+    channel: Channel<TabSnapshot>,
+}
+
+#[cfg(target_os = "android")]
+#[derive(serde::Serialize)]
+struct TabWarningArgs<'a> {
+    warning: Option<&'a str>,
 }
 
 #[cfg(target_os = "android")]
@@ -146,6 +167,45 @@ pub async fn reorder_tabs<R: Runtime>(app: &AppHandle<R>, ids: &[String]) -> Res
 }
 
 #[cfg(target_os = "android")]
+/// @spec CLIENT-126 CLIENT-128 CLIENT-129 CLIENT-130 CLIENT-133
+/// Native user mutations wake the host independently of the catalog document.
+/// Register once, then read `tabs` to cover mutations preceding registration.
+/// Re-read `tabs` under the host lifecycle lock before persisting a notification.
+pub async fn register_tab_listener<R: Runtime, F>(
+    app: &AppHandle<R>,
+    listener: F,
+) -> Result<(), String>
+where
+    F: Fn(TabSnapshot) + Send + Sync + 'static,
+{
+    let plugin = app.state::<CookieClearer<R>>();
+    tab_command::<R, ()>(
+        app,
+        "registerTabListener",
+        RegisterTabListenerArgs {
+            channel: plugin.channel.clone(),
+        },
+    )
+    .await?;
+    let previous = plugin
+        .listener
+        .lock()
+        .map_err(|_| "The embedded tab listener lock is poisoned.".to_owned())?
+        .replace(Arc::new(listener));
+    drop(previous);
+    Ok(())
+}
+
+#[cfg(target_os = "android")]
+/// @spec CLIENT-130 CLIENT-133
+pub async fn set_tab_warning<R: Runtime>(
+    app: &AppHandle<R>,
+    warning: Option<&str>,
+) -> Result<(), String> {
+    tab_command(app, "setTabWarning", TabWarningArgs { warning }).await
+}
+
+#[cfg(target_os = "android")]
 /// @spec CLIENT-051 CLIENT-066 CLIENT-070
 pub async fn open_site<R: Runtime>(
     app: &AppHandle<R>,
@@ -206,8 +266,43 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                 "app.swick.digitalfortress.client",
                 "EmbeddedCookieClearPlugin",
             )?;
-            app.manage(CookieClearer { handle });
+            let listener: Arc<Mutex<Option<Arc<TabListener>>>> = Arc::new(Mutex::new(None));
+            let weak_listener = Arc::downgrade(&listener);
+            // Mobile channels live in Tauri's global channel map. Keep one stable
+            // channel whose forwarding closure cannot retain the application.
+            let channel = Channel::<TabSnapshot>::new(move |body| {
+                let Some(listeners) = weak_listener.upgrade() else {
+                    return Ok(());
+                };
+                let snapshot = body.deserialize::<TabSnapshot>()?;
+                let callback = listeners
+                    .lock()
+                    .map_err(|_| {
+                        std::io::Error::other("The embedded tab listener lock is poisoned.")
+                    })?
+                    .clone();
+                if let Some(callback) = callback {
+                    callback(snapshot);
+                }
+                Ok(())
+            });
+            app.manage(CookieClearer {
+                handle,
+                channel,
+                listener,
+            });
             Ok(())
+        })
+        .on_event(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                let plugin = app.state::<CookieClearer<R>>();
+                let previous = plugin
+                    .listener
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take();
+                drop(previous);
+            }
         })
         .build()
 }

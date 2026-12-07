@@ -129,16 +129,36 @@ async fn start_live(app: &AppHandle, session: &SessionManager, live: &LiveSubscr
     }
 }
 
-/// @spec CLIENT-013 CLIENT-081
+/// @spec CLIENT-013 CLIENT-081 CLIENT-132
+async fn save_confirmed_origin<F, Fut>(
+    path: &std::path::Path, expected: &str, pending: &PendingOrigin, cleanup: F,
+) -> Result<DigitalFortressOrigin, String>
+where F: FnOnce() -> Fut, Fut: std::future::Future<Output = Result<(), String>> {
+    let confirmed = pending.confirmed_origin(expected)?;
+    let previous = digital_fortress_onboarding::load_origin(path, ORIGIN_POLICY)
+        .map_err(|error| error.to_string())?;
+    if previous.as_ref().is_some_and(|origin| origin != &confirmed) {
+        cleanup().await?;
+    }
+    pending.save_if_confirmed(path, expected)
+}
+
+/// @spec CLIENT-013 CLIENT-081 CLIENT-132
 #[tauri::command]
-fn save_digital_fortress_url(
+async fn save_digital_fortress_url(
     origin: String,
     app: AppHandle,
     pending: State<'_, PendingOrigin>,
     live: State<'_, LiveSubscription>,
+    session: State<'_, SessionManager>,
+    embedded: State<'_, embedded::EmbeddedViewState>,
 ) -> Result<String, String> {
+    let _lifecycle = embedded.lifecycle.lock().await;
+    let confirmed = save_confirmed_origin(&config_path(&app)?, &origin, &pending, || async {
+        session.clear_saved_tabs().await?;
+        embedded::close_tabs_for_origin_change_unlocked(&app, &embedded).await
+    }).await?;
     live.stop();
-    let confirmed = pending.save_if_confirmed(&config_path(&app)?, &origin)?;
     Ok(confirmed.to_string())
 }
 
@@ -479,6 +499,7 @@ pub fn run() {
             // @spec CLIENT-035
             #[cfg(target_os = "android")]
             {
+                embedded::install_native_tab_listener(app.handle());
                 use tauri_plugin_deep_link::DeepLinkExt;
                 let handle = app.handle().clone();
                 app.deep_link().on_open_url(move |event| {

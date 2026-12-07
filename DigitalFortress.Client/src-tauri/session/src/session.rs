@@ -1143,9 +1143,13 @@ impl SessionManager {
 
     pub async fn clear_saved_tabs(&self) -> Result<(), String> {
         let state = self.state.lock().await;
-        if let Some(active) = state.active.as_ref()
-            && let Some(instance) = active.stored.profile_instance_id.as_deref() {
-            crate::cache::delete_tabs(&self.data_dir, &active.stored.account, instance)
+        let stored = match state.active.as_ref() {
+            Some(active) => Some(active.stored.clone()),
+            None => self.store.load().map_err(|error| format!("Could not read the saved tab account: {error}"))?,
+        };
+        if let Some(stored) = stored
+            && let Some(instance) = stored.profile_instance_id.as_deref() {
+            crate::cache::delete_tabs(&self.data_dir, &stored.account, instance)
                 .map_err(|error| format!("Could not clear saved tabs: {error}"))?;
         }
         Ok(())
