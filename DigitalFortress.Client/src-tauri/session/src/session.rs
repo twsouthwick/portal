@@ -447,8 +447,13 @@ impl SessionManager {
         let old_instance = active.stored.profile_instance_id.clone();
         let changed_instance = old_instance.as_deref().is_some_and(|previous| previous != instance);
         if changed_instance && let Some(previous) = old_instance.as_deref() {
-            crate::cache::delete_tabs(&self.data_dir, &active.stored.account, previous)
-                .map_err(|error| format!("Could not clear the previous instance's saved tabs: {error}. Refresh to retry."))?;
+            if let Err(error) = crate::cache::delete_tabs(&self.data_dir, &active.stored.account, previous) {
+                let message = format!("Could not clear the previous instance's saved tabs: {error}. Refresh to retry.");
+                active.cached_profile = None;
+                active.profile_ready = false;
+                active.profile_cache_error = Some(message.clone());
+                return Err(message);
+            }
         }
         let mut warning = (!active.persisted).then(|| "Secure storage is unavailable; the account profile is kept in memory only.".to_owned());
         if active.persisted {
@@ -1743,6 +1748,45 @@ mod tests {
         sign_in(&memory, &origin).await;
         let profile = memory.refresh_profile(&origin).await;
         assert!(memory.save_tabs(&origin, profile.scope.as_deref().unwrap(), &tabs).await.unwrap_err().contains("memory only"));
+    }
+
+    // @spec CLIENT-100 CLIENT-110 CLIENT-108 CLIENT-109
+    // @spec CLIENT-131 CLIENT-132
+    #[tokio::test]
+    async fn failed_previous_instance_tab_cleanup_invalidates_old_profile_until_retry() {
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"p0\"", profile_json("instance-a", None)),
+            profile_response(200, "\"p1\"", profile_json("instance-b", None)),
+            profile_response(200, "\"p1\"", profile_json("instance-b", None)),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(MemoryCredentialStore::default());
+        let session = manager(dir.path(), store.clone());
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+        let first = session.refresh_profile(&origin).await;
+        let stored = store.load().unwrap().unwrap();
+        let path = crate::cache::tabs_path(dir.path(), &stored.account, "instance-a");
+        std::fs::create_dir_all(&path).unwrap();
+        let failed = session.refresh_profile(&origin).await;
+        assert!(failed.error.as_ref().unwrap().contains("previous instance"));
+        assert_ne!(session.tab_scope(&origin).await, first.scope);
+        assert!(session.saved_tabs(&origin).await.unwrap().is_none());
+        assert!(session.restoration_site(&origin, first.scope.as_deref().unwrap(), "managed:media").await.is_err());
+        {
+            let state = session.state.lock().await;
+            let active = state.active.as_ref().unwrap();
+            assert!(active.cached_profile.is_none());
+            assert!(!active.profile_ready);
+            assert_eq!(active.stored.profile_instance_id.as_deref(), Some("instance-a"));
+        }
+        std::fs::remove_dir(&path).unwrap();
+        let retried = session.refresh_profile(&origin).await;
+        assert!(retried.error.is_none());
+        assert_ne!(retried.scope, first.scope);
+        assert_eq!(store.load().unwrap().unwrap().profile_instance_id.as_deref(), Some("instance-b"));
     }
 
     // @spec CLIENT-100 CLIENT-110 CLIENT-108 CLIENT-109

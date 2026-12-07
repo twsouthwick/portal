@@ -570,6 +570,58 @@ mod frame_tests {
     use super::*;
     use tauri::test::{mock_builder, mock_context, noop_assets};
 
+    // @spec CLIENT-125 CLIENT-129 CLIENT-133
+    #[tokio::test]
+    async fn failed_native_open_confirmation_rolls_back_or_keeps_the_tab_retryable() {
+        let embedded = EmbeddedViewState::default();
+        let tab = test_tab("managed:new");
+        let rolled_back = Arc::new(AtomicBool::new(false));
+        let called = rolled_back.clone();
+        let error = confirm_native_open(
+            &embedded,
+            &tab,
+            Some(0),
+            Err("Snapshot timed out.".into()),
+            || async move {
+                called.store(true, Ordering::SeqCst);
+                Ok(())
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("Snapshot timed out"));
+        assert!(rolled_back.load(Ordering::SeqCst));
+        assert!(tab_list(&embedded).unwrap().ids.is_empty());
+        let error = confirm_native_open(
+            &embedded,
+            &tab,
+            Some(0),
+            Err("Snapshot rejected.".into()),
+            || async { Err("Native close failed.".into()) },
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("Native close failed"));
+        assert_eq!(tab_list(&embedded).unwrap().ids, ["managed:new"]);
+        assert_eq!(
+            tab_list(&embedded).unwrap().selected_id.as_deref(),
+            Some("managed:new")
+        );
+        assert_eq!(
+            embedded.warning.lock().unwrap().as_deref(),
+            Some(error.as_str())
+        );
+        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+        close_all_unlocked(app.handle(), &embedded).await.unwrap();
+        assert!(tab_list(&embedded).unwrap().ids.is_empty());
+        assert!(
+            confirm_native_open(&embedded, &tab, Some(0), Ok(1), || async { Ok(()) })
+                .await
+                .is_err()
+        );
+        assert!(tab_list(&embedded).unwrap().ids.is_empty());
+    }
+
     // @spec CLIENT-125 CLIENT-133
     #[test]
     fn failed_frame_creation_discards_only_partial_resources() {
@@ -1639,17 +1691,16 @@ async fn open_tab_unlocked(
     result?;
     #[cfg(target_os = "android")]
     {
-        let native = tauri_plugin_embedded_cookie_clear::tabs(app).await?;
-        if native_revision.is_some_and(|revision| revision != native.close_all_revision) {
-            tauri_plugin_embedded_cookie_clear::close_tab(app, &id).await?;
-            return Err("Close all was selected while website tabs were opening.".into());
-        }
-        if native_revision.is_none() {
-            *embedded
-                .native_close_all_revision
-                .lock()
-                .map_err(|_| "Open tabs are unavailable.")? = Some(native.close_all_revision);
-        }
+        confirm_native_open(
+            embedded,
+            &tab,
+            native_revision,
+            tauri_plugin_embedded_cookie_clear::tabs(app)
+                .await
+                .map(|native| native.close_all_revision),
+            || tauri_plugin_embedded_cookie_clear::close_tab(app, &id),
+        )
+        .await?;
     }
     if session.tab_scope(&origin).await != opening_scope
         || (restoration_scope.is_some()
@@ -1675,6 +1726,51 @@ async fn open_tab_unlocked(
         .map_err(|_| "Open tabs are unavailable.")?
         .push(tab);
     select_tab_unlocked(app, embedded, &id).await
+}
+
+#[cfg(any(target_os = "android", test))]
+async fn confirm_native_open<F, Fut>(
+    embedded: &EmbeddedViewState,
+    tab: &OpenTab,
+    previous_revision: Option<u64>,
+    snapshot: Result<u64, String>,
+    rollback: F,
+) -> Result<(), String>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<(), String>>,
+{
+    let error = match snapshot {
+        Ok(revision) if previous_revision.is_none_or(|previous| previous == revision) => {
+            *embedded
+                .native_close_all_revision
+                .lock()
+                .map_err(|_| "Open tabs are unavailable.")? = Some(revision);
+            return Ok(());
+        }
+        Ok(_) => "Close all was selected while website tabs were opening.".to_owned(),
+        Err(error) => format!("Could not confirm the opened website tab: {error}"),
+    };
+    if let Err(cleanup) = rollback().await {
+        let error =
+            format!("{error}; could not close the opened tab: {cleanup}. Close the tab to retry.");
+        tab.visible.store(true, Ordering::SeqCst);
+        embedded
+            .tabs
+            .lock()
+            .map_err(|_| "Open tabs are unavailable.")?
+            .push(tab.clone());
+        *embedded
+            .selected
+            .lock()
+            .map_err(|_| "Open tabs are unavailable.")? = Some(tab.id.clone());
+        *embedded
+            .warning
+            .lock()
+            .map_err(|_| "Open tabs are unavailable.")? = Some(error.clone());
+        return Err(error);
+    }
+    Err(error)
 }
 
 fn require_trusted<R: tauri::Runtime>(caller: &tauri::Webview<R>) -> Result<(), String> {
