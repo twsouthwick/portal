@@ -681,11 +681,16 @@ A native app needs a separate public client; it must not use the confidential
 ```yaml
 identity_providers:
   oidc:
+    lifespans:
+      custom:
+        digital-fortress-native:
+          refresh_token: '30d'
     clients:
       - client_id: 'digital-fortress-native'
         client_name: 'Digital Fortress Native'
         client_secret: ''
         public: true
+        lifespan: 'digital-fortress-native'
         claims_policy: 'digital-fortress'
         authorization_policy: 'one_factor'
         redirect_uris:
@@ -701,6 +706,12 @@ identity_providers:
         requested_audience_mode: 'explicit'
         access_token_signed_response_alg: 'RS256'
 ```
+
+The `digital-fortress-native` lifespan keeps the app signed in across restarts
+and updates. Without it, Authelia's default 90-minute refresh-token lifespan
+applies, and the app asks for sign-in again once it has been closed longer than
+that. Each refresh issues a new refresh token, so the 30 days count from the
+app's last refresh.
 
 The `access_token: ['groups']` entry in the `digital-fortress` claims policy places the
 user's groups in the RS256 access JWT, which `/api/manifest` requires; Digital Fortress

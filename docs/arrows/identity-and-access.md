@@ -56,7 +56,7 @@ endpoint in `SiteDetailsExtensions.cs`; role-aware UI filtering in
 | Category | Spec IDs |
 |---|---|
 | Authentication, role policy, logout, content access | AUTH-001, AUTH-002, AUTH-003, AUTH-004, AUTH-005, AUTH-006 |
-| Local identity token claims | AUTH-007 |
+| Local identity token claims and native refresh lifetime | AUTH-007, AUTH-042 |
 | Client manifest endpoint (#7) | AUTH-008, AUTH-009, AUTH-010, AUTH-011, AUTH-012, AUTH-013, AUTH-014, AUTH-015, AUTH-016 |
 | Manifest version header | AUTH-023 |
 | Development OpenAPI (#7) | AUTH-017, AUTH-018, AUTH-019 |

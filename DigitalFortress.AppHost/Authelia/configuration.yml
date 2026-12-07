@@ -29,6 +29,11 @@ identity_providers:
     jwks:
       - key: {{ secret "/secrets/oidc.pem" | mindent 10 "|" | msquote }}
     enforce_pkce: 'always'
+    # @spec AUTH-042
+    lifespans:
+      custom:
+        digital-fortress-native:
+          refresh_token: '30d'
     # @spec AUTH-007
     claims_policies:
       digital-fortress:
@@ -52,6 +57,7 @@ identity_providers:
         client_name: 'Digital Fortress Native (local development only)'
         client_secret: ''
         public: true
+        lifespan: 'digital-fortress-native'
         claims_policy: 'digital-fortress'
         authorization_policy: 'one_factor'
         redirect_uris:
