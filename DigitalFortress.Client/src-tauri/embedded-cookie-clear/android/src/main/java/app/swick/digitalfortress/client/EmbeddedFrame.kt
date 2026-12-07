@@ -25,6 +25,7 @@ import android.webkit.WebView
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -39,12 +40,14 @@ import java.net.URI
 // Called only by the dedicated embedded activity, never the Digital Fortress activity.
 @Keep
 object EmbeddedFrame {
-    // @spec CLIENT-055 CLIENT-063 CLIENT-064 CLIENT-065 CLIENT-066 CLIENT-087 CLIENT-088 CLIENT-095 CLIENT-096 CLIENT-097 CLIENT-122
+    // @spec CLIENT-055 CLIENT-063 CLIENT-064 CLIENT-065 CLIENT-066 CLIENT-087 CLIENT-088 CLIENT-095 CLIENT-096 CLIENT-097 CLIENT-122 CLIENT-126 CLIENT-127 CLIENT-128 CLIENT-129
     @JvmStatic
     fun attach(
         activity: Activity, webView: WebView, siteName: String,
         siteUrl: String = "", issuerOrigin: String = "",
         returnToDigitalFortress: () -> Unit = { activity.finish() },
+        closeTab: () -> Unit = returnToDigitalFortress,
+        closeAllTabs: (() -> Unit)? = null,
     ): OnBackPressedCallback {
         val host = activity as AppCompatActivity
         val parent = webView.parent as ViewGroup
@@ -115,6 +118,28 @@ object EmbeddedFrame {
             addView(closeButton, LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt()))
         }
         frame.addView(header)
+        // @spec CLIENT-126 CLIENT-127 CLIENT-129
+        if (closeAllTabs != null) {
+            frame.addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(Button(activity).apply {
+                    tag = "embedded-catalog"
+                    text = "Catalog"
+                    setOnClickListener { control(activity, returnToDigitalFortress) }
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(Button(activity).apply {
+                    tag = "embedded-close-all"
+                    text = "Close all"
+                    setOnClickListener { control(activity, closeAllTabs) }
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            })
+        }
+        frame.addView(HorizontalScrollView(activity).apply {
+            tag = "embedded-tabs"
+            isFillViewport = true
+            visibility = View.GONE
+            addView(LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // @spec CLIENT-096
         val progress = HeaderProgress(activity).apply {
             tag = "embedded-progress"
@@ -165,7 +190,7 @@ object EmbeddedFrame {
                 Toast.makeText(activity, "Could not return to the site's home page. Please try again.", Toast.LENGTH_LONG).show()
             }
         }
-        closeButton.setOnClickListener { returnToDigitalFortress() }
+        closeButton.setOnClickListener { control(activity, closeTab) }
         back.setOnClickListener { navigate() }
         val callback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { navigate() }
@@ -173,6 +198,61 @@ object EmbeddedFrame {
         host.onBackPressedDispatcher.addCallback(host, callback)
         updateTitle(webView, webView.url.orEmpty(), null)
         return callback
+    }
+
+    private fun control(activity: Activity, action: () -> Unit) {
+        try {
+            action()
+        } catch (error: Exception) {
+            android.util.Log.e("DigitalFortressEmbeddedFrame", "Embedded tab control failed", error)
+            Toast.makeText(activity, error.message ?: "Could not control the website tabs. Please try again.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // @spec CLIENT-126 CLIENT-128
+    @JvmStatic
+    fun updateTabs(
+        webView: WebView, tabs: List<TabInfo>, selectedId: String?,
+        select: (String) -> Unit, close: (String) -> Unit,
+    ) {
+        val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
+        val strip = frame.findViewWithTag<HorizontalScrollView>("embedded-tabs")
+        val row = strip.getChildAt(0) as LinearLayout
+        val focusedTag = row.findFocus()?.tag
+        row.removeAllViews()
+        strip.visibility = if (tabs.isEmpty()) View.GONE else View.VISIBLE
+        val density = frame.resources.displayMetrics.density
+        tabs.forEach { tab ->
+            val group = LinearLayout(frame.context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val selected = tab.id == selectedId
+            val label = Button(frame.context).apply {
+                tag = "embedded-tab:${tab.id}"
+                text = tab.siteName
+                contentDescription = "Select ${tab.siteName}"
+                isSelected = selected
+                ViewCompat.setStateDescription(this, if (selected) "Selected" else "Not selected")
+                setTypeface(typeface, if (selected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                setOnClickListener { control(frame.context as Activity) { select(tab.id) } }
+            }
+            group.addView(label)
+            group.addView(ImageButton(frame.context).apply {
+                tag = "embedded-tab-close:${tab.id}"
+                contentDescription = "Close ${tab.siteName}"
+                setImageDrawable(FrameActionIcon(false))
+                minimumWidth = (44 * density).toInt()
+                minimumHeight = (44 * density).toInt()
+                setOnClickListener { control(frame.context as Activity) { close(tab.id) } }
+            })
+            row.addView(group)
+            if (selected) strip.post {
+                if (group.parent === row) strip.smoothScrollTo(group.left, 0)
+            }
+        }
+        frame.applyTheme()
+        if (focusedTag != null) row.findViewWithTag<View>(focusedTag)?.requestFocus()
     }
 
     // @spec CLIENT-122

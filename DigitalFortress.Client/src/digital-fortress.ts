@@ -5,6 +5,8 @@ import { marked } from 'marked';
 import { allSites, appsFor, categoriesForSave, badges, categoryTone, composeSites, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from './sites.ts';
 import type { PlatformApp } from './sites.ts';
 import type { LiveConnection, Manifest, PersonalSite, ProfileView, SessionView, Site, SiteApp } from './types.ts';
+import type { TabSnapshot } from './types.ts';
+import { renderTabStrip } from './open-tabs.ts';
 
 const invoke = window.__TAURI__?.core?.invoke;
 // Elements are present in index.html; components below rely on that.
@@ -25,6 +27,42 @@ const signinOrigin = $('signin-origin');
 const signinButton = $<HTMLButtonElement>('signin-button');
 const changeAddress = $<HTMLButtonElement>('change-address');
 const sitesPanel = $('sites-panel');
+let lastTabs = '';
+let tabsBusy = false;
+let tabsPolling = false;
+
+/** @spec CLIENT-126 CLIENT-129 CLIENT-130 CLIENT-131 */
+async function refreshOpenTabs() {
+  if (!invoke || tabsPolling || document.hidden || digitalFortressView.hidden || sitesPanel.hidden) return;
+  tabsPolling = true;
+  const epoch = preferenceEpoch;
+  try {
+    const snapshot = await invoke<TabSnapshot>('get_embedded_tabs');
+    if (epoch !== preferenceEpoch || view?.status === 'signedOut' || digitalFortressView.hidden || sitesPanel.hidden) return;
+    const serialized = JSON.stringify(snapshot);
+    if (serialized !== lastTabs) {
+      renderTabStrip($('catalog-tabs'), snapshot, controlOpenTab);
+      lastTabs = serialized;
+    }
+  } catch (cause) {
+    showBanner(String(cause), { state: 'error' });
+  } finally {
+    tabsPolling = false;
+  }
+}
+
+async function controlOpenTab(command: string, id?: string) {
+  if (!invoke || tabsBusy) return;
+  tabsBusy = true;
+  try {
+    await invoke(command, id ? { siteId: id } : undefined);
+    await refreshOpenTabs();
+  } catch (cause) {
+    showBanner(String(cause), { state: 'error' });
+  } finally {
+    tabsBusy = false;
+  }
+}
 const manifestName = $('manifest-name');
 const manifestDescription = $('manifest-description');
 const catalogHeaderControls = $('catalog-header-controls');
@@ -1219,7 +1257,10 @@ window.addEventListener('popstate', event => {
   if (selectedCategory !== null && open > navDepth) closeCategory();
 });
 
-window.addEventListener('focus', checkHomeNetwork);
+window.addEventListener('focus', async () => {
+  await checkHomeNetwork();
+  await refreshOpenTabs();
+});
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return checkHomeNetwork();
 });
@@ -1291,6 +1332,7 @@ function showOnboarding(error?: unknown) {
 }
 
 if (invoke) {
+  window.setInterval(refreshOpenTabs, 500);
   invoke<string | null>('saved_digital_fortress_url').then(origin => {
     if (origin) return showDigitalFortress(origin);
     showOnboarding();

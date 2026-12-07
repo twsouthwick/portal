@@ -171,6 +171,23 @@ including during managed-catalog `503` responses, and have no health probes or
 managed authorization/content. HTTPS embedded launches retain the existing
 isolated webview and origin policy.
 
+Native open website tabs are tracked by the trusted Rust host, using
+source-qualified site IDs rather than frontend-supplied URLs. Desktop tabs own
+separate remote child webviews beneath one trusted frame; Android's dedicated
+viewer retains separate native WebViews above the original catalog activity.
+Both catalog and frame tab strips support selecting a tab, closing one, and
+closing all. Catalog and empty-history Back retain live page/history state.
+
+Restart restoration uses a separate `open-tabs` encrypted file scoped to origin,
+server instance, issuer, and subject, protected by the existing secure profile
+cache key. It stores ordered site identities and the selected identity only.
+Restoration waits for current catalog and profile validation and resolves each
+identity again; only valid, launchable HTTPS destinations reopen. No visited URL,
+remote title, history, cookie, or token is serialized. The tab list is removed
+on explicit sign-out and account/instance changes. Without secure storage, tabs
+remain in memory with an explicit restoration warning. Failed persistence and
+restoration offer explicit retry controls.
+
 Run migration storage tests with
 `node --test DigitalFortress.Web/ts/preference-migration.test.mjs` (Node.js 24),
 and account behavior with

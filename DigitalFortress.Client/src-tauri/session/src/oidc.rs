@@ -44,6 +44,8 @@ pub enum SignInError {
     CredentialStore,
     #[error("Could not remove the saved sign-in. Try again.")]
     CredentialDelete,
+    #[error("Could not remove saved website tabs: {0}. Try again.")]
+    TabCleanup(String),
     #[error("Could not reach the identity provider.")]
     Unreachable,
     #[error("The identity provider returned an invalid sign-in.")]

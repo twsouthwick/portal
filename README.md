@@ -23,7 +23,15 @@ access control.
 - **Native embedded-site frame** showing Back, the site name, and the page title;
   Back follows site history before returning to Digital Fortress. Home resets
   site history to the entry page; on Android, Back during Home loading returns
-  to Digital Fortress. Close returns to Digital Fortress regardless of history.
+  to Digital Fortress.
+- **Native website tabs** on Android, Windows, and Linux: keep multiple websites
+  open, switch from the viewer or catalog, close one tab, or immediately
+  **Close all**. Opening a site again resumes its existing tab. Catalog and
+  Back at the start of history keep tabs open; Close removes only the selected
+  tab. Closing the final tab or Close all returns to the catalog without
+  clearing website cookies. After restart, encrypted account-scoped tabs reopen
+  at their current entry pages once the catalog and profile are validated;
+  previous page/history state is not restored. Sign-out clears tabs and cookies.
 
 ## Getting started
 

@@ -7,6 +7,9 @@ import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.Plugin
+import app.tauri.plugin.JSObject
+import org.json.JSONArray
+import org.json.JSONObject
 
 @InvokeArg
 class OpenSiteArgs {
@@ -20,8 +23,102 @@ class HomeSiteArgs {
     lateinit var siteUrl: String
 }
 
+@InvokeArg
+class OpenTabArgs {
+    lateinit var siteId: String
+    lateinit var siteUrl: String
+    lateinit var issuerOrigin: String
+    lateinit var siteName: String
+}
+
+@InvokeArg
+class TabArgs {
+    lateinit var siteId: String
+}
+
+@InvokeArg
+class ReorderTabsArgs {
+    lateinit var ids: List<String>
+}
+
 @TauriPlugin
 class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activity) {
+    // @spec CLIENT-125 CLIENT-133
+    @Command
+    fun openTab(invoke: Invoke) {
+        val args = invoke.parseArgs(OpenTabArgs::class.java)
+        activity.runOnUiThread {
+            EmbeddedSiteActivity.openTab(activity, args.siteId, args.siteUrl, args.issuerOrigin, args.siteName,
+                { invoke.resolve() }, { invoke.reject(it) })
+        }
+    }
+
+    // @spec CLIENT-126 CLIENT-133
+    @Command
+    fun selectTab(invoke: Invoke) {
+        val args = invoke.parseArgs(TabArgs::class.java)
+        control(invoke) { EmbeddedSiteActivity.selectTab(activity, args.siteId) }
+    }
+
+    // @spec CLIENT-128 CLIENT-133
+    @Command
+    fun closeTab(invoke: Invoke) {
+        val args = invoke.parseArgs(TabArgs::class.java)
+        control(invoke) { EmbeddedSiteActivity.closeTab(args.siteId) }
+    }
+
+    // @spec CLIENT-129 CLIENT-132
+    @Command
+    fun closeAllTabs(invoke: Invoke) {
+        control(invoke) { EmbeddedSiteActivity.close() }
+    }
+
+    // @spec CLIENT-127
+    @Command
+    fun showCatalog(invoke: Invoke) {
+        control(invoke) { EmbeddedSiteActivity.showCatalog() }
+    }
+
+    // @spec CLIENT-125 CLIENT-126 CLIENT-128 CLIENT-131
+    @Command
+    fun reorderTabs(invoke: Invoke) {
+        val args = invoke.parseArgs(ReorderTabsArgs::class.java)
+        control(invoke) { EmbeddedSiteActivity.reorderTabs(args.ids) }
+    }
+
+    // @spec CLIENT-126 CLIENT-130 CLIENT-133
+    @Command
+    fun tabs(invoke: Invoke) {
+        activity.runOnUiThread {
+            try {
+                val snapshot = EmbeddedSiteActivity.tabs()
+                val result = JSObject()
+                result.put("tabs", JSONArray().apply {
+                    snapshot.tabs.forEach { tab ->
+                        put(JSONObject().put("id", tab.id).put("siteName", tab.siteName))
+                    }
+                })
+                result.put("selectedId", snapshot.selectedId ?: JSONObject.NULL)
+                result.put("closeAllRevision", snapshot.closeAllRevision)
+                result.put("viewerVisible", snapshot.viewerVisible)
+                invoke.resolve(result)
+            } catch (error: Exception) {
+                invoke.reject(error.message ?: "Could not read embedded website tabs.")
+            }
+        }
+    }
+
+    private fun control(invoke: Invoke, action: () -> Unit) {
+        activity.runOnUiThread {
+            try {
+                action()
+                invoke.resolve()
+            } catch (error: Exception) {
+                invoke.reject(error.message ?: "Could not control the embedded website tabs.")
+            }
+        }
+    }
+
     // @spec CLIENT-051 CLIENT-066 CLIENT-070
     @Command
     fun openSite(invoke: Invoke) {

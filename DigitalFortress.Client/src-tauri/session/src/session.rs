@@ -67,6 +67,7 @@ struct Active {
     persisted: bool,
     credential_entry_may_exist: bool,
     cached_manifest: Option<CachedManifest>,
+    manifest_ready: bool,
     cached_profile: Option<CachedProfile>,
     profile_ready: bool,
     profile_persisted: bool,
@@ -296,6 +297,7 @@ impl SessionManager {
                 persisted: true,
                 credential_entry_may_exist: true,
                 cached_manifest,
+                manifest_ready: false,
                 cached_profile,
                 profile_ready: false,
                 profile_persisted,
@@ -444,6 +446,10 @@ impl SessionManager {
         let instance = snapshot.profile.instance_id().to_owned();
         let old_instance = active.stored.profile_instance_id.clone();
         let changed_instance = old_instance.as_deref().is_some_and(|previous| previous != instance);
+        if changed_instance && let Some(previous) = old_instance.as_deref() {
+            crate::cache::delete_tabs(&self.data_dir, &active.stored.account, previous)
+                .map_err(|error| format!("Could not clear the previous instance's saved tabs: {error}. Refresh to retry."))?;
+        }
         let mut warning = (!active.persisted).then(|| "Secure storage is unavailable; the account profile is kept in memory only.".to_owned());
         if active.persisted {
             let mut stored = active.stored.clone();
@@ -865,6 +871,7 @@ impl SessionManager {
 
     fn store_and_view(&self, active: &mut Active, cached: CachedManifest) -> SessionView {
         active.cached_manifest = Some(cached.clone());
+        active.manifest_ready = true;
         active.invalidated = false;
         let mut view = self.view(active, SessionStatus::UpToDate, Some(cached.clone()));
         // Without a persisted cache key the ciphertext could never be read again.
@@ -982,6 +989,12 @@ impl SessionManager {
             account: account.clone(), refresh_token: tokens.refresh_token, cache_key,
             profile_cache_key, profile_instance_id,
         };
+        if let Some(previous) = state.active.as_ref()
+            && previous.stored.account != account
+            && let Some(instance) = previous.stored.profile_instance_id.as_deref() {
+            crate::cache::delete_tabs(&self.data_dir, &previous.stored.account, instance)
+                .map_err(|error| SignInError::TabCleanup(error.to_string()))?;
+        }
         let (persisted, credential_entry_may_exist) = match self.store.save(&stored) {
             Ok(()) => (true, true),
             Err(_) => {
@@ -1016,6 +1029,7 @@ impl SessionManager {
             persisted,
             credential_entry_may_exist,
             cached_manifest,
+            manifest_ready: false,
             cached_profile,
             profile_ready: false,
             profile_persisted: persisted && profile_persisted,
@@ -1067,6 +1081,74 @@ impl SessionManager {
             site_url,
             issuer_origin: issuer.origin().ascii_serialization(),
         })
+    }
+
+    /// Identifies the current account/instance, including while its validated cache is offline.
+    pub async fn tab_scope(&self, origin: &DigitalFortressOrigin) -> Option<String> {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        let active = state.active.as_ref()?;
+        if active.stored.account.origin != origin.as_str() { return None }
+        Some(profile_scope(&active.stored.account, active.cached_profile.as_ref().map_or("", |profile| &profile.instance_id)))
+    }
+
+    // @spec CLIENT-130 CLIENT-131
+    pub async fn saved_tabs(&self, origin: &DigitalFortressOrigin) -> Result<Option<(String, crate::cache::SavedTabs)>, String> {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        let Some(active) = state.active.as_ref() else { return Ok(None) };
+        if active.stored.account.origin != origin.as_str() { return Ok(None) }
+        if !active.profile_ready { return Ok(None) }
+        // Restoration waits for current server validation, not a disconnected catalog cache.
+        if active.invalidated || active.access_token.is_none() || !active.manifest_ready {
+            return Ok(None);
+        }
+        self.read_tab_record(active)
+    }
+
+    /// Reads identities for reconciliation only; this does not authorize restoring their destinations.
+    pub async fn tab_record(&self, origin: &DigitalFortressOrigin) -> Result<Option<(String, crate::cache::SavedTabs)>, String> {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        let Some(active) = state.active.as_ref() else { return Ok(None) };
+        if active.stored.account.origin != origin.as_str() { return Ok(None) }
+        self.read_tab_record(active)
+    }
+
+    fn read_tab_record(&self, active: &Active) -> Result<Option<(String, crate::cache::SavedTabs)>, String> {
+        let Some(profile) = active.cached_profile.as_ref() else { return Ok(None) };
+        let scope = profile_scope(&active.stored.account, &profile.instance_id);
+        let Some(key) = active.stored.profile_cache_key.as_ref().filter(|_| active.profile_persisted) else {
+            return Ok(Some((scope, crate::cache::SavedTabs::default())));
+        };
+        let tabs = crate::cache::read_tabs(&self.data_dir, key, &active.stored.account, &profile.instance_id)
+            .map_err(|error| error.to_string())?.unwrap_or_default();
+        Ok(Some((scope, tabs)))
+    }
+
+    // @spec CLIENT-130 CLIENT-132
+    pub async fn save_tabs(&self, origin: &DigitalFortressOrigin, scope: &str, tabs: &crate::cache::SavedTabs) -> Result<(), String> {
+        let state = self.state.lock().await;
+        let active = state.active.as_ref().ok_or("Sign in before saving open tabs.")?;
+        let profile = active.cached_profile.as_ref().ok_or("Connect and refresh your profile before saving open tabs.")?;
+        if active.stored.account.origin != origin.as_str()
+            || profile_scope(&active.stored.account, &profile.instance_id) != scope {
+            return Err("The account changed before open tabs could be saved.".into());
+        }
+        let key = active.stored.profile_cache_key.as_ref().filter(|_| active.profile_persisted)
+            .ok_or("Open tabs are kept in memory only: secure restart restoration is unavailable.")?;
+        crate::cache::write_tabs(&self.data_dir, key, &active.stored.account, &profile.instance_id, tabs)
+            .map_err(|error| format!("Open tabs were not saved for restart: {error}"))
+    }
+
+    pub async fn clear_saved_tabs(&self) -> Result<(), String> {
+        let state = self.state.lock().await;
+        if let Some(active) = state.active.as_ref()
+            && let Some(instance) = active.stored.profile_instance_id.as_deref() {
+            crate::cache::delete_tabs(&self.data_dir, &active.stored.account, instance)
+                .map_err(|error| format!("Could not clear saved tabs: {error}"))?;
+        }
+        Ok(())
     }
 
     /// @spec CLIENT-112 CLIENT-113
@@ -1134,6 +1216,11 @@ impl SessionManager {
     pub async fn sign_out(&self) -> Result<SessionView, SignInError> {
         let mut state = self.state.lock().await;
         self.load(&mut state);
+        if let Some(active) = state.active.as_ref()
+            && let Some(instance) = active.stored.profile_instance_id.as_deref() {
+            crate::cache::delete_tabs(&self.data_dir, &active.stored.account, instance)
+                .map_err(|error| SignInError::TabCleanup(error.to_string()))?;
+        }
         state.pending = None;
         state.pending_id = None;
         let must_delete_credentials = state
@@ -1556,6 +1643,65 @@ mod tests {
         assert_eq!(migrated.outcome, Some(ProfileOutcome::Failed));
         assert_ne!(migrated.scope, loaded.scope);
         assert_eq!(fortress.profile_requests().len(), 3);
+    }
+
+    // @spec CLIENT-130 CLIENT-131 CLIENT-132
+    #[tokio::test]
+    async fn saved_tabs_wait_for_current_validation_and_clear_on_sign_out() {
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"p0\"", profile_json("instance-a", None)),
+            profile_response(200, "\"p0\"", profile_json("instance-a", None)),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(MemoryCredentialStore::default());
+        let session = manager(dir.path(), store.clone());
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+        let profile = session.refresh_profile(&origin).await;
+        let mut tabs = crate::cache::SavedTabs::default();
+        tabs.select_or_add("managed:media");
+        session.save_tabs(&origin, profile.scope.as_deref().unwrap(), &tabs).await.unwrap();
+        assert!(session.save_tabs(&origin, "wrong-scope", &tabs).await.is_err());
+        let restarted = manager(dir.path(), store.clone());
+        restarted.startup(&origin).await;
+        assert_eq!(restarted.saved_tabs(&origin).await.unwrap(), None);
+        restarted.refresh(&origin).await;
+        assert_eq!(restarted.saved_tabs(&origin).await.unwrap(), None);
+        restarted.refresh_profile(&origin).await;
+        assert_eq!(restarted.saved_tabs(&origin).await.unwrap().unwrap().1, tabs);
+        let owner = store.load().unwrap().unwrap().account;
+        restarted.sign_out().await.unwrap();
+        assert!(!crate::cache::tabs_path(dir.path(), &owner, "instance-a").exists());
+    }
+
+    // @spec CLIENT-130 CLIENT-132
+    #[tokio::test]
+    async fn tab_saving_reports_memory_only_storage_and_instance_changes_clear_old_tabs() {
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![]).await;
+        fortress.profiles.lock().unwrap().extend([
+            profile_response(200, "\"p0\"", profile_json("instance-a", None)),
+            profile_response(200, "\"p1\"", profile_json("instance-b", None)),
+            profile_response(200, "\"p1\"", profile_json("instance-b", None)),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(MemoryCredentialStore::default());
+        let session = manager(dir.path(), store.clone());
+        let origin = fortress.server.origin();
+        sign_in(&session, &origin).await;
+        let first = session.refresh_profile(&origin).await;
+        let mut tabs = crate::cache::SavedTabs::default();
+        tabs.select_or_add("managed:media");
+        session.save_tabs(&origin, first.scope.as_deref().unwrap(), &tabs).await.unwrap();
+        let owner = store.load().unwrap().unwrap().account;
+        session.refresh_profile(&origin).await;
+        assert!(!crate::cache::tabs_path(dir.path(), &owner, "instance-a").exists());
+        let memory = manager(dir.path(), Arc::new(MemoryCredentialStore::unavailable()));
+        sign_in(&memory, &origin).await;
+        let profile = memory.refresh_profile(&origin).await;
+        assert!(memory.save_tabs(&origin, profile.scope.as_deref().unwrap(), &tabs).await.unwrap_err().contains("memory only"));
     }
 
     // @spec CLIENT-100 CLIENT-110 CLIENT-108 CLIENT-109

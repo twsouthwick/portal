@@ -10,9 +10,21 @@ interface FramePageOptions {
   loadState?: { loading: boolean; loaded: boolean };
 }
 
+// @spec CLIENT-126 CLIENT-127 CLIENT-129
+it('offers trusted tab switching, Catalog, and immediate Close all in the viewer', async () => {
+  const html = await readFile(new URL('../embedded-frame.html', import.meta.url), 'utf8');
+  assert.match(html, /id="frame-tabs"/);
+  assert.match(html, /id="frame-catalog"[^>]*aria-label="Catalog"/);
+  const page = await framePage();
+  const closeAll = page.nodes['frame-tabs'].children[1];
+  assert.equal(closeAll.textContent, 'Close all');
+  await closeAll.listeners.click();
+  assert.ok(page.calls.some(call => call.command === 'close_all_embedded_tabs'));
+});
+
 async function framePage({ failure = null, listenFailure = false, loadState = { loading: true, loaded: false } }: FramePageOptions = {}) {
   const calls: { command: string; args: any }[] = [];
-  const nodes: Record<string, any> = Object.fromEntries(['site-name', 'frame-divider', 'page-title', 'frame-back', 'frame-home', 'frame-close', 'frame-error', 'frame-header', 'frame-loading', 'frame-progress']
+  const nodes: Record<string, any> = Object.fromEntries(['site-name', 'frame-divider', 'page-title', 'frame-back', 'frame-home', 'frame-close', 'frame-catalog', 'frame-tabs', 'frame-error', 'frame-header', 'frame-loading', 'frame-progress']
     .map(id => [id, {
       textContent: '', hidden: true, disabled: false, listeners: {} as Record<string, any>, children: [] as unknown[],
       addEventListener(event: string, handler: unknown) { this.listeners[event] = handler; },
@@ -26,13 +38,17 @@ async function framePage({ failure = null, listenFailure = false, loadState = { 
   const timers: any[] = [];
   const unload: any[] = [];
   let info: unknown = { siteName: '<Remote site>', pageTitle: '<b>Library</b>', ...loadState };
-  const source = await readScript('../src/embedded-frame.ts');
+  const helper = (await readScript('../src/open-tabs.ts')).replace(/^import .*;\r?\n/gm, '').replace('export function', 'function');
+  const source = helper + '\n' + (await readScript('../src/embedded-frame.ts')).replace(/^import .*;\r?\n/gm, '');
   runInNewContext(source, {
     document: {
       getElementById: (id: string) => nodes[id],
       createElement: (tagName: string) => ({
-        tagName, textContent: '', className: '', listeners: {}, attributes: {} as Record<string, string>,
+        tagName, textContent: '', className: '', listeners: {} as Record<string, unknown>, attributes: {} as Record<string, string>,
         setAttribute(name: string, value: string) { this.attributes[name] = value; },
+        children: [] as unknown[],
+        append(...children: unknown[]) { this.children.push(...children); },
+        addEventListener(name: string, handler: unknown) { this.listeners[name] = handler; },
       }),
       documentElement: {},
     },
@@ -42,6 +58,7 @@ async function framePage({ failure = null, listenFailure = false, loadState = { 
           calls.push({ command, args });
           if (command === failure) throw new Error('Navigation unavailable');
           if (command === 'embedded_frame_info') return info;
+          if (command === 'get_embedded_tabs') return { tabs: [{ id: 'managed:media', siteName: 'Media' }], selectedId: 'managed:media' };
         } },
         event: { listen: async (name: string, callback: unknown) => {
           assert.ok(['embedded-title', 'embedded-loading'].includes(name));
@@ -105,7 +122,7 @@ it('shows the host-resolved name and sends Back to the host history action', asy
   assert.equal(shownTitle(page), '<b>Library</b>');
   await page.nodes['frame-back'].click();
   assert.deepEqual(page.calls.map(call => call.command), [
-    'embedded_frame_info', 'resize_embedded_site', 'embedded_site_back',
+    'embedded_frame_info', 'get_embedded_tabs', 'resize_embedded_site', 'embedded_site_back',
   ]);
   assert.ok(page.calls.every(call => call.command === 'resize_embedded_site' || call.args === undefined));
 });
@@ -115,9 +132,17 @@ it('sends Home and Close to their host actions', async () => {
   const page = await framePage();
   await page.nodes['frame-home'].click();
   await page.nodes['frame-close'].click();
-  assert.deepEqual(page.calls.slice(-2).map(call => call.command), [
+  assert.deepEqual(page.calls.filter(call => call.command !== 'resize_embedded_site').slice(-2).map(call => call.command), [
     'embedded_site_home', 'close_embedded_site',
   ]);
+});
+
+// @spec CLIENT-063 CLIENT-127
+it('reapplies the measured viewer bounds after Home recreates the remote webview', async () => {
+  const page = await framePage();
+  page.nodes['frame-header'].getBoundingClientRect = () => ({ bottom: 240 });
+  await page.nodes['frame-home'].click();
+  assert.equal(page.calls.filter(call => call.command === 'resize_embedded_site').at(-1)!.args.top, 240);
 });
 
 // @spec CLIENT-087 CLIENT-088 CLIENT-097

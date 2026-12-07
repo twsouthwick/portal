@@ -523,7 +523,14 @@ pub fn run() {
             embedded::resize_embedded_site,
             embedded::embedded_site_back,
             embedded::embedded_site_home,
-            embedded::close_embedded_site
+            embedded::close_embedded_site,
+            embedded::get_embedded_tabs,
+            embedded::select_embedded_tab,
+            embedded::close_embedded_tab,
+            embedded::close_all_embedded_tabs,
+            embedded::embedded_site_catalog,
+            embedded::save_embedded_tabs,
+            embedded::restore_embedded_tabs
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
