@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { readScript } from './source.ts';
+import { readScriptBundle } from './source.ts';
 import { runInNewContext } from 'node:vm';
 import { it } from 'node:test';
 
-const script = await readScript('../src/main.ts');
+const script = await readScriptBundle('../src/native-host.ts', '../src/main.ts');
 
 function element() {
   const listeners: Record<string, any> = {};

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { readScript } from './source.ts';
+import { readScriptBundle } from './source.ts';
 import { it } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
@@ -167,8 +167,11 @@ async function framePage({ failure = null, listenFailure = false, loadState = { 
   const windowEvents: Record<string, any> = {};
   let info: unknown = { siteName: '<Remote site>', pageTitle: '<b>Library</b>', ...loadState };
   let tabs: unknown = { tabs: [{ id: 'managed:media', siteName: 'Media' }], selectedId: 'managed:media' };
-  const helper = (await readScript('../src/open-tabs.ts')).replace(/^import .*;\r?\n/gm, '').replace('export function', 'function');
-  const source = helper + '\n' + (await readScript('../src/embedded-frame.ts')).replace(/^import .*;\r?\n/gm, '');
+  const source = await readScriptBundle(
+    '../src/native-host.ts',
+    '../src/open-tabs.ts',
+    '../src/embedded-frame.ts',
+  );
   runInNewContext(source, {
     document: {
       getElementById: (id: string) => nodes[id],

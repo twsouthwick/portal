@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { readScript } from './source.ts';
+import { readScript, readScriptBundle } from './source.ts';
 import { runInNewContext } from 'node:vm';
 import { allSites, appsFor, categoriesForSave, badges, categoryTone, composeSites, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories } from '../src/sites.ts';
 
@@ -203,7 +203,15 @@ async function catalogPage(manifest: any, {
   } }, event: { listen: async (name: string, handler: unknown) => { hostListeners[name] = handler; return () => {}; } } } };
   if (!nativeHost) delete window.__TAURI__;
   const source = await readScript('../src/digital-fortress.ts');
-  const helper = (await readScript('../src/open-tabs.ts')).replace(/^import .*;\r?\n/gm, '').replace('export function', 'function');
+  const helper = await readScriptBundle(
+    '../src/native-host.ts',
+    '../src/dom.ts',
+    '../src/catalog-focus.ts',
+    '../src/catalog-navigation.ts',
+    '../src/profile-controller.ts',
+    '../src/catalog-renderer.ts',
+    '../src/open-tabs.ts',
+  );
   const script = helper + '\n' + (windowsLineEndings ? source.replace(/\r?\n/g, '\r\n') : source).replace(/^import .*;\r?\n/gm, '');
   const document = {
     hidden: false,
@@ -227,7 +235,7 @@ async function catalogPage(manifest: any, {
   });
   const page_click = async (node: any) => { await node.click(); await settle(); };
   if (withOnboarding) {
-    const onboarding = await readScript('../src/main.ts');
+    const onboarding = await readScriptBundle('../src/native-host.ts', '../src/main.ts');
     runInNewContext(onboarding, { document, window });
   }
   await settle();
@@ -923,6 +931,43 @@ it('retains the focused personal-site action across live profile and catalog upd
     await page.emit(event, payload);
     assert.equal(page.activeElement, elements['personal-site-list'].querySelectorAll(selector)[0]);
   }
+});
+
+// @spec CLIENT-143
+it('preserves catalog focus across live updates and moves it when the focused site disappears', async () => {
+  const manifest = { name: 'Fortress', sites: [site('photos'), site('films')] };
+  const page = await catalogPage(manifest, { browse: 'all' });
+  const groups = page.elements['site-groups'];
+  const focused = groups.querySelectorAll('.site-card')[0];
+  focused.focus();
+
+  await page.emit('session-view', { revision: 100, status: 'upToDate', manifest });
+  const refreshed = groups.querySelectorAll('.site-card');
+  assert.equal(page.activeElement, refreshed[0]);
+
+  await page.emit('session-view', {
+    revision: 101, status: 'upToDate', manifest: { ...manifest, sites: [site('films')] },
+  });
+  const remaining = groups.querySelectorAll('.site-card');
+  assert.equal(remaining.length, 1);
+  assert.equal(page.activeElement, remaining[0]);
+  assert.equal(page.activeElement.dataset.siteId, 'managed:films');
+
+  const categoryManifest = {
+    name: 'Fortress',
+    sites: [site('photos', ['Media']), site('films', ['Media'])],
+  };
+  const categoryPage = await catalogPage(categoryManifest, { browse: 'categories' });
+  const categoryGroups = categoryPage.elements['site-groups'];
+  await categoryGroups.querySelectorAll('.category-card')[0].click();
+  const categorySite = categoryGroups.querySelectorAll('.site-card')[0];
+  categorySite.focus();
+  await categoryPage.emit('session-view', {
+    revision: 100,
+    status: 'upToDate',
+    manifest: { ...categoryManifest, sites: [site('films', ['Media'])] },
+  });
+  assert.equal(categoryPage.activeElement.className, 'back-button');
 });
 
 // @spec CLIENT-040 CLIENT-086

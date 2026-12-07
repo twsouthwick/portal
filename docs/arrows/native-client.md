@@ -26,7 +26,7 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Client/tests/adapters/types.ts` — shared adapter interface
 - `DigitalFortress.Client/tests/source.ts` — loads frontend TypeScript sources as JavaScript for VM-based tests
 - `DigitalFortress.Client/tests/onboarding.test.ts`
-- `DigitalFortress.Client/tests/sites.test.ts`
+- `DigitalFortress.Client/tests/sites.test.ts` — catalog focus and live-update behavior
 - `DigitalFortress.Client/tests/embedded-frame.test.ts`
 - `DigitalFortress.Client/tests/theme.test.ts`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/test/java/app/swick/digitalfortress/client/EmbeddedFrameTest.kt`
@@ -47,6 +47,12 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Client/index.html`
 - `DigitalFortress.Client/src/main.ts`
 - `DigitalFortress.Client/src/digital-fortress.ts`
+- `DigitalFortress.Client/src/native-host.ts` — typed Tauri command and event boundary
+- `DigitalFortress.Client/src/catalog-focus.ts` — preserves catalog action focus across updates
+- `DigitalFortress.Client/src/profile-controller.ts` — account preferences and personal-site state
+- `DigitalFortress.Client/src/catalog-navigation.ts` — browser-history state for catalog navigation
+- `DigitalFortress.Client/src/catalog-renderer.ts` — catalog grid and details rendering
+- `DigitalFortress.Client/src/dom.ts` — shared DOM element construction
 - `DigitalFortress.Client/src/sites.ts`
 - `DigitalFortress.Client/src/types.ts` — frontend types for host command and event payloads
 - `DigitalFortress.Client/src/globals.d.ts`
@@ -84,8 +90,9 @@ onboarding, public-client sign-in, encrypted manifest cache, and site list.
 
 **Key components:** Vite static page; Tauri v2 host and Rust bootstrap; shared
 `digital-fortress-session` crate (OIDC/PKCE, keyring credentials, XChaCha20-Poly1305
-cache); signed-in UI (`digital-fortress.js`, `sites.js`); shared Node E2E suite; Linux/Windows WebDriver and Android UI/WebView adapters; CI
-smoke scripts.
+cache); the `digital-fortress.ts` composition root with focused profile, navigation,
+rendering, DOM, focus, and typed native-host modules; shared Node E2E suite;
+Linux/Windows WebDriver and Android UI/WebView adapters; CI smoke scripts.
 
 ## Spec Coverage
 
@@ -119,6 +126,7 @@ smoke scripts.
 | Native session continuity | CLIENT-105, CLIENT-106 |
 | Server-backed user profile | CLIENT-098 to CLIENT-100, CLIENT-107 to CLIENT-116 |
 | Live profile subscription | CLIENT-117 to CLIENT-121 |
+| Catalog focus during live updates | CLIENT-143 |
 
 ## Key Findings
 
