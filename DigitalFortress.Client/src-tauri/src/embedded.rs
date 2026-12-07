@@ -243,6 +243,15 @@ fn selected_tab(embedded: &EmbeddedViewState) -> Result<OpenTab, String> {
         .ok_or_else(|| "No embedded site is selected.".into())
 }
 
+fn selected_webview<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    embedded: &EmbeddedViewState,
+) -> Result<tauri::Webview<R>, String> {
+    let tab = selected_tab(embedded)?;
+    app.get_webview(&tab.label)
+        .ok_or_else(|| "No embedded site is open.".into())
+}
+
 // @spec CLIENT-135
 #[cfg(not(target_os = "android"))]
 fn build_frame(app: &AppHandle, tab: &OpenTab) -> Result<(), String> {
@@ -1186,6 +1195,21 @@ mod frame_tests {
         select_tab_unlocked(app.handle(), &embedded, "managed:b")
             .await
             .unwrap();
+        // @spec CLIENT-123 CLIENT-126
+        assert_eq!(
+            selected_webview(app.handle(), &embedded).unwrap().label(),
+            "embedded-tab-test-managed-b"
+        );
+        select_tab_unlocked(app.handle(), &embedded, "personal:a")
+            .await
+            .unwrap();
+        assert_eq!(
+            selected_webview(app.handle(), &embedded).unwrap().label(),
+            "embedded-tab-test-personal-a"
+        );
+        select_tab_unlocked(app.handle(), &embedded, "managed:b")
+            .await
+            .unwrap();
         let a = embedded.tabs.lock().unwrap()[0].clone();
         assert!(!a.visible.load(Ordering::SeqCst));
         assert_eq!(a.title.lock().unwrap().current(), Some("managed:a page"));
@@ -1531,6 +1555,20 @@ pub async fn close_embedded_site(
     let id = selected_tab(&embedded)?.id;
     close_tab_unlocked(&app, &embedded, &id).await?;
     persist_tabs(&app, &embedded).await
+}
+
+/// @spec CLIENT-123 CLIENT-066
+#[tauri::command]
+pub async fn embedded_site_refresh(
+    caller: tauri::Webview,
+    app: AppHandle,
+    embedded: State<'_, EmbeddedViewState>,
+) -> Result<(), String> {
+    require_frame(&caller)?;
+    let _lifecycle = embedded.lifecycle.lock().await;
+    selected_webview(&app, &embedded)?
+        .reload()
+        .map_err(|error| format!("Could not refresh the embedded site: {error}"))
 }
 
 /// Recreates the embedded view at its manifest URL so the new webview has no prior history.

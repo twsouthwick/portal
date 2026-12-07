@@ -565,6 +565,7 @@ pub fn run() {
             embedded::set_embedded_overview,
             embedded::embedded_site_back,
             embedded::embedded_site_home,
+            embedded::embedded_site_refresh,
             embedded::close_embedded_site,
             embedded::get_embedded_tabs,
             embedded::select_embedded_tab,

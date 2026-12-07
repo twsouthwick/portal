@@ -6,6 +6,7 @@ const invoke = tauri.core.invoke;
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const back = $<HTMLButtonElement>('frame-back');
 const home = $<HTMLButtonElement>('frame-home');
+const refresh = $<HTMLButtonElement>('frame-refresh');
 const close = $<HTMLButtonElement>('frame-close');
 let lastTabs = '';
 let tabBusy = false;
@@ -61,7 +62,7 @@ function showTitle(title: string | null | undefined) {
   divider.hidden = !shown;
 }
 
-/** @spec CLIENT-064 CLIENT-065 CLIENT-066 CLIENT-122 */
+/** @spec CLIENT-064 CLIENT-065 CLIENT-066 CLIENT-122 CLIENT-123 */
 async function navigate(button: HTMLButtonElement, command: string) {
   button.disabled = true;
   error.hidden = true;
@@ -76,6 +77,7 @@ async function navigate(button: HTMLButtonElement, command: string) {
 }
 back.addEventListener('click', () => navigate(back, 'embedded_site_back'));
 home.addEventListener('click', () => navigate(home, 'embedded_site_home'));
+refresh.addEventListener('click', () => navigate(refresh, 'embedded_site_refresh'));
 close.addEventListener('click', () => navigate(close, 'close_embedded_site'));
 
 /** @spec CLIENT-063 CLIENT-066 */

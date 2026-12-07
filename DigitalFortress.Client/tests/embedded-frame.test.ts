@@ -157,7 +157,7 @@ async function framePage({ failure = null, listenFailure = false, loadState = { 
     append(...children: unknown[]) { this.children.push(...children); },
     replaceChildren(...children: unknown[]) { this.children = children; },
   });
-  const nodes: Record<string, any> = Object.fromEntries(['site-name', 'frame-divider', 'page-title', 'frame-back', 'frame-home', 'frame-close', 'frame-tabs', 'frame-error', 'frame-header', 'frame-loading', 'frame-progress']
+  const nodes: Record<string, any> = Object.fromEntries(['site-name', 'frame-divider', 'page-title', 'frame-back', 'frame-home', 'frame-refresh', 'frame-close', 'frame-catalog', 'frame-tabs', 'frame-error', 'frame-header', 'frame-loading', 'frame-progress']
     .map(id => [id, { ...element(), id }]));
   const observers: any[] = [];
   const events: any[] = [];
@@ -264,6 +264,25 @@ it('sends Home and Close to their host actions', async () => {
   assert.deepEqual(page.calls.filter(call => call.command !== 'resize_embedded_site').slice(-2).map(call => call.command), [
     'embedded_site_home', 'close_embedded_site',
   ]);
+});
+
+// @spec CLIENT-123
+it('reloads the current embedded page through a URL-free host action', async () => {
+  const page = await framePage();
+  await page.nodes['frame-refresh'].click();
+  assert.equal(page.calls.at(-1)!.command, 'embedded_site_refresh');
+  assert.equal(page.calls.at(-1)!.args, undefined);
+  const html = await readFile(new URL('../embedded-frame.html', import.meta.url), 'utf8');
+  assert.match(html, /id="frame-home"[\s\S]*?<button id="frame-refresh"[^>]*aria-label="Refresh"[\s\S]*?id="frame-close"/);
+});
+
+// @spec CLIENT-123 CLIENT-066
+it('reports reload failures and re-enables Refresh for retry', async () => {
+  const page = await framePage({ failure: 'embedded_site_refresh' });
+  await page.nodes['frame-refresh'].click();
+  assert.match(page.nodes['frame-error'].textContent, /Navigation unavailable/);
+  assert.equal(page.nodes['frame-error'].hidden, false);
+  assert.equal(page.nodes['frame-refresh'].disabled, false);
 });
 
 // @spec CLIENT-063 CLIENT-127

@@ -18,7 +18,9 @@ import android.os.Build
 import android.os.SystemClock
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.webkit.WebView
@@ -35,12 +37,13 @@ import androidx.annotation.Keep
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import java.net.URI
 
 // Trusted native chrome, outside the remote document and its WebView.
 @Keep
 object EmbeddedFrame {
-    // @spec CLIENT-055 CLIENT-063 CLIENT-064 CLIENT-065 CLIENT-066 CLIENT-087 CLIENT-088 CLIENT-095 CLIENT-096 CLIENT-097 CLIENT-122 CLIENT-126 CLIENT-127 CLIENT-128 CLIENT-129
+    // @spec CLIENT-055 CLIENT-063 CLIENT-064 CLIENT-065 CLIENT-066 CLIENT-087 CLIENT-088 CLIENT-095 CLIENT-096 CLIENT-097 CLIENT-122 CLIENT-123 CLIENT-124 CLIENT-126 CLIENT-127 CLIENT-128 CLIENT-129
     @JvmStatic
     fun attach(
         activity: Activity, webView: WebView, siteName: String,
@@ -90,7 +93,15 @@ object EmbeddedFrame {
         val homeButton = ImageButton(activity).apply {
             tag = "embedded-home"
             contentDescription = "Home"
-            setImageDrawable(FrameActionIcon(ActionIcon.HOME))
+            setImageDrawable(FrameActionIcon("home"))
+            val size = (44 * density).toInt()
+            minimumWidth = size
+            minimumHeight = size
+        }
+        val refreshButton = ImageButton(activity).apply {
+            tag = "embedded-refresh"
+            contentDescription = "Refresh"
+            setImageDrawable(FrameActionIcon("refresh"))
             val size = (44 * density).toInt()
             minimumWidth = size
             minimumHeight = size
@@ -98,7 +109,7 @@ object EmbeddedFrame {
         val closeButton = ImageButton(activity).apply {
             tag = "embedded-close"
             contentDescription = "Close"
-            setImageDrawable(FrameActionIcon(ActionIcon.CLOSE))
+            setImageDrawable(FrameActionIcon("close"))
             val size = (44 * density).toInt()
             minimumWidth = size
             minimumHeight = size
@@ -117,12 +128,13 @@ object EmbeddedFrame {
             if (closeAllTabs != null) addView(ImageButton(activity).apply {
                 tag = "embedded-tab-count"
                 contentDescription = "Open tabs"
-                setImageDrawable(FrameActionIcon(ActionIcon.GRID))
+                setImageDrawable(FrameActionIcon("grid"))
                 minimumWidth = (44 * density).toInt()
                 minimumHeight = (44 * density).toInt()
                 setOnClickListener { setOverview(webView, true) }
             }, LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt()))
             addView(homeButton, LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt()))
+            addView(refreshButton, LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt()))
             addView(closeButton, LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt()))
         }
         frame.addView(header)
@@ -183,7 +195,26 @@ object EmbeddedFrame {
         content.addView(spinner, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER,
         ))
-        frame.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        fun reload() {
+            try {
+                refresh(webView)
+            } catch (error: Exception) {
+                frame.pullRefresh.isRefreshing = false
+                android.util.Log.e("DigitalFortressEmbeddedFrame", "Embedded refresh failed", error)
+                Toast.makeText(activity, "Could not refresh the page. Please try again.", Toast.LENGTH_LONG).show()
+            }
+        }
+        frame.pullRefresh.apply {
+            tag = "embedded-pull-refresh"
+            addView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            setOnChildScrollUpCallback { _, _ -> frame.loading || webView.canScrollVertically(-1) }
+            setOnRefreshListener {
+                if (frame.visibility != View.VISIBLE || frame.loading || webView.canScrollVertically(-1)) isRefreshing = false
+                else reload()
+            }
+        }
+        refreshButton.setOnClickListener { reload() }
+        frame.addView(frame.pullRefresh, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         frame.addView(overview, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         parent.addView(frame, index, originalParams)
         frame.applyTheme()
@@ -228,12 +259,12 @@ object EmbeddedFrame {
     // @spec CLIENT-126 CLIENT-134
     @JvmStatic
     fun isOverviewOpen(webView: WebView): Boolean =
-        (webView.parent?.parent as? DigitalFortressFrame)
+        (webView.parent?.parent?.parent as? DigitalFortressFrame)
             ?.findViewWithTag<View>("embedded-tabs")?.visibility == View.VISIBLE
 
     @JvmStatic
     fun setOverview(webView: WebView, open: Boolean) {
-        val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
+        val frame = webView.parent?.parent?.parent as? DigitalFortressFrame ?: return
         val overview = frame.findViewWithTag<View>("embedded-tabs")
         val wasOpen = overview.visibility == View.VISIBLE
         overview.visibility = if (open) View.VISIBLE else View.GONE
@@ -261,7 +292,7 @@ object EmbeddedFrame {
         webView: WebView, tabs: List<TabInfo>, selectedId: String?,
         select: (String) -> Unit, close: (String) -> Unit,
     ) {
-        val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
+        val frame = webView.parent?.parent?.parent as? DigitalFortressFrame ?: return
         val row = frame.findViewWithTag<LinearLayout>("embedded-tab-list")
         val focusedTag = row.findFocus()?.tag as? String
         val previousIds = (0 until row.childCount).mapNotNull { index ->
@@ -291,7 +322,7 @@ object EmbeddedFrame {
             group.addView(ImageButton(frame.context).apply {
                 tag = "embedded-tab-close:${tab.id}"
                 contentDescription = "Close ${tab.siteName}"
-                setImageDrawable(FrameActionIcon(ActionIcon.CLOSE))
+                setImageDrawable(FrameActionIcon("close"))
                 minimumWidth = (44 * density).toInt()
                 minimumHeight = (44 * density).toInt()
                 setOnClickListener { control(frame.context as Activity) { close(tab.id) } }
@@ -304,7 +335,7 @@ object EmbeddedFrame {
 
     @JvmStatic
     fun focusedTabControl(webView: WebView): String? {
-        val frame = webView.parent?.parent as? DigitalFortressFrame ?: return null
+        val frame = webView.parent?.parent?.parent as? DigitalFortressFrame ?: return null
         return frame.findViewWithTag<ScrollView>("embedded-tabs").findFocus()?.tag as? String
     }
 
@@ -317,7 +348,7 @@ object EmbeddedFrame {
             tag.startsWith("embedded-tab:") -> "embedded-tab:"
             else -> return
         }
-        val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
+        val frame = webView.parent?.parent?.parent as? DigitalFortressFrame ?: return
         val strip = frame.findViewWithTag<ScrollView>("embedded-tabs")
         val index = previousIds.indexOf(tag.removePrefix(prefix))
         val candidates = listOf(tag) + if (index >= 0) {
@@ -329,7 +360,7 @@ object EmbeddedFrame {
     // @spec CLIENT-130 CLIENT-133
     @JvmStatic
     fun setTabWarning(webView: WebView, warning: String?) {
-        val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
+        val frame = webView.parent?.parent?.parent as? DigitalFortressFrame ?: return
         val banner = frame.findViewWithTag<TextView>("embedded-tab-warning")
         banner.text = warning.orEmpty()
         banner.visibility = if (warning.isNullOrBlank()) View.GONE else View.VISIBLE
@@ -338,7 +369,7 @@ object EmbeddedFrame {
     // @spec CLIENT-122
     @JvmStatic
     fun home(webView: WebView, siteUrl: String) {
-        val frame = webView.parent?.parent as? DigitalFortressFrame
+        val frame = webView.parent?.parent?.parent as? DigitalFortressFrame
             ?: error("No embedded site is open.")
         require(siteUrl == frame.siteUrl) { "The home URL does not match the embedded site." }
         try {
@@ -354,14 +385,36 @@ object EmbeddedFrame {
         }
     }
 
+    // @spec CLIENT-123 CLIENT-124
+    @JvmStatic
+    fun refresh(webView: WebView) {
+        val frame = webView.parent?.parent?.parent as? DigitalFortressFrame
+            ?: error("No embedded site is open.")
+        val wasLoading = frame.loading
+        val wasTitlePending = frame.titlePending
+        val previousLoadUrl = frame.activeLoadUrl
+        try {
+            loadStarted(webView)
+            webView.reload()
+        } catch (error: Exception) {
+            frame.loading = wasLoading
+            frame.titlePending = wasTitlePending
+            frame.activeLoadUrl = previousLoadUrl
+            if (!wasLoading) frame.findViewWithTag<ProgressBar>("embedded-progress")?.visibility = View.INVISIBLE
+            throw error
+        }
+    }
+
     @JvmStatic
     fun isHomePending(webView: WebView): Boolean =
-        (webView.parent?.parent as? DigitalFortressFrame)?.resetHistoryOnFinish == true
+        (webView.parent?.parent?.parent as? DigitalFortressFrame)?.resetHistoryOnFinish == true
 
     // @spec CLIENT-095 CLIENT-096
     @JvmStatic
     fun loadStarted(webView: WebView, url: String? = null) {
-        val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
+        val frame = webView.parent?.parent?.parent as? DigitalFortressFrame ?: return
+        frame.loading = true
+        frame.activeLoadUrl = url
         if (frame.resetHistoryOnFinish && url != null) {
             frame.homeNavigationUrl = url
         }
@@ -373,8 +426,11 @@ object EmbeddedFrame {
 
     // @spec CLIENT-095 CLIENT-096
     @JvmStatic
-    fun loadFinished(webView: WebView, url: String? = null) {
-        val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
+    fun loadFinished(webView: WebView, url: String? = null): Boolean {
+        val frame = webView.parent?.parent?.parent as? DigitalFortressFrame ?: return false
+        if (url != null && frame.activeLoadUrl != null && url != frame.activeLoadUrl) return false
+        frame.loading = false
+        frame.pullRefresh.isRefreshing = false
         if (frame.resetHistoryOnFinish && url != null &&
             url == frame.homeNavigationUrl && url == webView.url
         ) {
@@ -387,6 +443,7 @@ object EmbeddedFrame {
         frame.findViewWithTag<ProgressBar>("embedded-spinner")?.visibility = View.GONE
         frame.findViewWithTag<ProgressBar>("embedded-progress")?.visibility = View.INVISIBLE
         webView.visibility = View.VISIBLE
+        return true
     }
 
     /**
@@ -397,7 +454,7 @@ object EmbeddedFrame {
     // @spec CLIENT-087 CLIENT-088 CLIENT-097
     @JvmStatic
     fun updateTitle(webView: WebView, url: String?, title: String?) {
-        val frame = webView.parent?.parent as? DigitalFortressFrame ?: return
+        val frame = webView.parent?.parent?.parent as? DigitalFortressFrame ?: return
         if (url != null) frame.currentUrl = url
         if (title != null) {
             frame.rawTitle = title
@@ -440,9 +497,7 @@ object EmbeddedFrame {
         return "$scheme://$host:$port"
     }
 
-    private enum class ActionIcon { HOME, CLOSE, GRID }
-
-    private class FrameActionIcon(private val icon: ActionIcon) : Drawable() {
+    private class FrameActionIcon(private val action: String) : Drawable() {
         private var tint: ColorStateList? = null
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -462,7 +517,7 @@ object EmbeddedFrame {
             )
             canvas.scale(scale, scale)
             path.reset()
-            if (icon == ActionIcon.HOME) {
+            if (action == "home") {
                 path.moveTo(2.5f, 9f)
                 path.lineTo(10f, 3f)
                 path.lineTo(17.5f, 9f)
@@ -474,7 +529,12 @@ object EmbeddedFrame {
                 path.lineTo(11.5f, 17f)
                 path.lineTo(15.5f, 17f)
                 path.lineTo(15.5f, 7.5f)
-            } else if (icon == ActionIcon.CLOSE) {
+            } else if (action == "refresh") {
+                path.addArc(3f, 3f, 17f, 17f, 10f, 320f)
+                path.moveTo(16.5f, 3f)
+                path.lineTo(16.5f, 8f)
+                path.lineTo(11.5f, 8f)
+            } else if (action == "close") {
                 path.moveTo(5f, 5f)
                 path.lineTo(15f, 15f)
                 path.moveTo(15f, 5f)
@@ -518,6 +578,36 @@ object EmbeddedFrame {
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
     }
 
+    // @spec CLIENT-124
+    private class PullRefresh(context: Context) : SwipeRefreshLayout(context) {
+        private val slop = ViewConfiguration.get(context).scaledTouchSlop
+        private var startX = 0f
+        private var startY = 0f
+        private var horizontal = false
+
+        private fun isHorizontal(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = event.x
+                    startY = event.y
+                    horizontal = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = kotlin.math.abs(event.x - startX)
+                    val dy = kotlin.math.abs(event.y - startY)
+                    if (dx > slop && dx >= dy) horizontal = true
+                }
+            }
+            return horizontal
+        }
+
+        override fun onInterceptTouchEvent(event: MotionEvent): Boolean =
+            !isHorizontal(event) && super.onInterceptTouchEvent(event)
+
+        override fun onTouchEvent(event: MotionEvent): Boolean =
+            !isHorizontal(event) && super.onTouchEvent(event)
+    }
+
     private class DigitalFortressFrame(
         context: Context,
         val siteUrl: String,
@@ -528,6 +618,9 @@ object EmbeddedFrame {
         var titlePending = false
         var resetHistoryOnFinish = false
         var homeNavigationUrl: String? = null
+        var activeLoadUrl: String? = null
+        var loading = true
+        val pullRefresh = PullRefresh(context)
 
         init { orientation = VERTICAL }
 
@@ -541,6 +634,8 @@ object EmbeddedFrame {
             val muted = Color.parseColor(if (dark) "#d6d6d6" else "#616161")
             val ripple = Color.parseColor(if (dark) "#5a5a5a" else "#d1d1d1")
             val density = resources.displayMetrics.density
+            pullRefresh.setColorSchemeColors(focus)
+            pullRefresh.setProgressBackgroundColorSchemeColor(if (dark) Color.parseColor("#1f1f1f") else Color.WHITE)
             fun colorText(parent: ViewGroup) {
                 for (i in 0 until parent.childCount) {
                     val child = parent.getChildAt(i)

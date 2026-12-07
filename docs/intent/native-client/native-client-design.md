@@ -1039,10 +1039,10 @@ behavior rather than exiting the activity or navigating the hidden Digital
 Fortress webview. Returning retains the embedded cookie session for later
 visits; Digital Fortress sign-out still clears it under CLIENT-053.
 
-**[owner-requested; issue #202]** The trusted frame also provides icon-only
-Home and Close actions, aligned to the right of the header. Close exits the
-embedded view and restores the screen that launched it, regardless of remote
-history.
+**[owner-requested; issue #202; updated by tabs in #212]** The trusted frame
+also provides icon-only Home and Close actions, aligned to the right of the
+header. Close closes the selected tab regardless of remote history; the client
+selects a neighboring tab or returns to the catalog when none remain.
 
 **[owner-approved; issues #202, #205]** Home clears the embedded webview's navigation
 history and loads the original site URL resolved from the active manifest. A
@@ -1053,6 +1053,22 @@ Fortress screen instead of traversing the discarded history. Android tracks
 the actual main-frame load URL, including platform normalization and
 redirects, so completion releases the history reset and subsequent browsing
 uses normal Back behavior.
+
+**[owner-approved; issue #204]** The frame provides an icon-only Refresh
+action immediately beside Home on Android, Windows, and Linux. Refresh reloads
+the current page in the selected tab's existing remote webview, retaining its
+history and cookies rather than performing Home navigation. It uses the
+existing main-frame loading indicators and reports control failures for an
+explicit retry. The button has the accessible name “Refresh” and a 44px minimum
+touch target.
+
+Android additionally supports native pull-to-refresh in the embedded content
+area. Only a downward pull past the native refresh threshold at the top of the
+WebView, while no main-frame load is active, triggers the same reload action.
+Horizontal, cancelled, below-top, and loading-time gestures do not refresh.
+Load completion dismisses the pull indicator. The wrapper belongs to trusted
+native chrome; no script, IPC capability, or token is injected into remote
+content, and the existing origin policy remains unchanged.
 
 The page title is shown only for the authorized site's origin. A redirect to
 the configured identity provider is represented by the generic label
