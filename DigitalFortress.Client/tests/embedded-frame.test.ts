@@ -8,6 +8,7 @@ interface FramePageOptions {
   failure?: string | null;
   listenFailure?: boolean;
   loadState?: { loading: boolean; loaded: boolean };
+  visibilityChange?: (open: boolean) => Promise<void>;
 }
 
 // @spec CLIENT-126 CLIENT-127 CLIENT-129
@@ -68,7 +69,74 @@ it('keeps the overview available when selecting a tab fails', async () => {
   assert.equal(page.calls.filter(call => call.command === 'set_embedded_overview').length, 1);
 });
 
-async function framePage({ failure = null, listenFailure = false, loadState = { loading: true, loaded: false } }: FramePageOptions = {}) {
+// @spec CLIENT-126 CLIENT-130 CLIENT-134
+it('opens the current overview when the snapshot changes during native visibility IPC', async () => {
+  let release!: () => void;
+  const page = await framePage({ visibilityChange: open => open
+    ? new Promise<void>(resolve => { release = resolve; })
+    : Promise.resolve() });
+  const root = page.nodes['frame-tabs'];
+  const opening = root.children[0].click();
+  await new Promise(resolve => setTimeout(resolve));
+  page.setTabs({ tabs: [{ id: 'managed:media', siteName: 'Media' }], selectedId: 'managed:media', warning: 'Save failed' });
+  await page.timers[0]();
+  assert.equal(root.children[1].hidden, true);
+  release();
+  await opening;
+  assert.equal(root.children[1].hidden, false);
+  assert.equal(root.children[0].attributes['aria-expanded'], 'true');
+  assert.equal(page.activeElement().textContent, 'Media');
+  assert.equal(root.children[1].children[3].textContent, 'Save failed');
+});
+
+// @spec CLIENT-126 CLIENT-130 CLIENT-134
+it('coalesces repeated opening requests while native visibility is changing', async () => {
+  let release!: () => void;
+  const page = await framePage({ visibilityChange: () => new Promise<void>(resolve => { release = resolve; }) });
+  const root = page.nodes['frame-tabs'];
+  const first = root.children[0].click();
+  const second = root.children[0].click();
+  await new Promise(resolve => setTimeout(resolve));
+  assert.equal(page.calls.filter(call => call.command === 'set_embedded_overview').length, 1);
+  release();
+  await Promise.all([first, second]);
+  assert.equal(root.children[1].hidden, false);
+});
+
+// @spec CLIENT-126 CLIENT-130 CLIENT-133
+it('restores native content if all tabs disappear while the overview opens', async () => {
+  let release!: () => void;
+  const page = await framePage({ visibilityChange: open => open
+    ? new Promise<void>(resolve => { release = resolve; })
+    : Promise.resolve() });
+  const root = page.nodes['frame-tabs'];
+  const opening = root.children[0].click();
+  await new Promise(resolve => setTimeout(resolve));
+  page.setTabs({ tabs: [], selectedId: null });
+  await page.timers[0]();
+  release();
+  await opening;
+  assert.equal(root.hidden, true);
+  assert.deepEqual(page.calls.filter(call => call.command === 'set_embedded_overview').map(call => call.args.open), [true, false]);
+});
+
+// @spec CLIENT-126 CLIENT-133
+it('reports a visibility failure in the current overview after a snapshot refresh', async () => {
+  let reject!: (error: Error) => void;
+  const page = await framePage({ visibilityChange: () => new Promise<void>((_, fail) => { reject = fail; }) });
+  const root = page.nodes['frame-tabs'];
+  const opening = root.children[0].click();
+  await new Promise(resolve => setTimeout(resolve));
+  page.setTabs({ tabs: [{ id: 'managed:media', siteName: 'Media updated' }], selectedId: 'managed:media' });
+  await page.timers[0]();
+  reject(new Error('Visibility failed'));
+  await opening;
+  assert.equal(root.children[1].hidden, true);
+  assert.equal(root.children[2].hidden, false);
+  assert.match(root.children[2].textContent, /Visibility failed/);
+});
+
+async function framePage({ failure = null, listenFailure = false, loadState = { loading: true, loaded: false }, visibilityChange }: FramePageOptions = {}) {
   const calls: { command: string; args: any }[] = [];
   let activeElement: any;
   const element = (tagName = 'div'): any => ({
@@ -98,6 +166,7 @@ async function framePage({ failure = null, listenFailure = false, loadState = { 
   const unload: any[] = [];
   const windowEvents: Record<string, any> = {};
   let info: unknown = { siteName: '<Remote site>', pageTitle: '<b>Library</b>', ...loadState };
+  let tabs: unknown = { tabs: [{ id: 'managed:media', siteName: 'Media' }], selectedId: 'managed:media' };
   const helper = (await readScript('../src/open-tabs.ts')).replace(/^import .*;\r?\n/gm, '').replace('export function', 'function');
   const source = helper + '\n' + (await readScript('../src/embedded-frame.ts')).replace(/^import .*;\r?\n/gm, '');
   runInNewContext(source, {
@@ -113,7 +182,8 @@ async function framePage({ failure = null, listenFailure = false, loadState = { 
           calls.push({ command, args });
           if (command === failure) throw new Error('Navigation unavailable');
           if (command === 'embedded_frame_info') return info;
-          if (command === 'get_embedded_tabs') return { tabs: [{ id: 'managed:media', siteName: 'Media' }], selectedId: 'managed:media' };
+          if (command === 'get_embedded_tabs') return tabs;
+          if (command === 'set_embedded_overview' && visibilityChange) await visibilityChange((args as { open: boolean }).open);
         } },
         event: { listen: async (name: string, callback: unknown) => {
           assert.ok(['embedded-title', 'embedded-loading'].includes(name));
@@ -137,7 +207,7 @@ async function framePage({ failure = null, listenFailure = false, loadState = { 
   });
   await new Promise(resolve => setTimeout(resolve));
   return { calls, nodes, observers, events, handlers, timers, unload, windowEvents,
-    activeElement: () => activeElement, setInfo(value: unknown) { info = value; } };
+    activeElement: () => activeElement, setInfo(value: unknown) { info = value; }, setTabs(value: unknown) { tabs = value; } };
 }
 
 // @spec CLIENT-051 CLIENT-063

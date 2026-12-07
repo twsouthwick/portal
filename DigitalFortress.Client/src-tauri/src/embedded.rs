@@ -17,6 +17,7 @@ use tauri::{
 use tauri_plugin_opener::OpenerExt;
 use url::{Host, Url};
 
+#[cfg(not(target_os = "android"))]
 const WINDOW_LABEL: &str = "embedded-site";
 const FRAME_LABEL: &str = "embedded-frame";
 
@@ -499,12 +500,9 @@ async fn close_active_site<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<(), 
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn close_active_view<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
-    #[cfg(not(target_os = "android"))]
     let label = FRAME_LABEL;
-    #[cfg(target_os = "android")]
-    let label = WINDOW_LABEL;
-    #[cfg(not(target_os = "android"))]
     for (name, view) in app.webviews() {
         if name.starts_with("embedded-tab-") || name == WINDOW_LABEL {
             view.close()
@@ -1232,7 +1230,14 @@ mod frame_tests {
             .await
             .unwrap();
         assert_eq!(selected_tab(&embedded).unwrap().id, "managed:a");
+        select_tab_unlocked(app.handle(), &embedded, "managed:a")
+            .await
+            .unwrap();
+        assert!(embedded.viewer_visible.load(Ordering::SeqCst));
         close_all_unlocked(app.handle(), &embedded).await.unwrap();
+        assert!(!embedded.viewer_visible.load(Ordering::SeqCst));
+        assert!(!embedded.overview_open.load(Ordering::SeqCst));
+        assert!(app.get_webview("main").is_some());
         assert!(tab_list(&embedded).unwrap().ids.is_empty());
         assert!(selected_tab(&embedded).is_err());
     }
@@ -2001,8 +2006,6 @@ async fn show_catalog_unlocked<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<
     #[cfg(not(target_os = "android"))]
     {
         let embedded = app.state::<EmbeddedViewState>();
-        embedded.viewer_visible.store(false, Ordering::SeqCst);
-        embedded.overview_open.store(false, Ordering::SeqCst);
         for tab in embedded
             .tabs
             .lock()
@@ -2025,10 +2028,14 @@ async fn show_catalog_unlocked<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<
             .ok_or("The catalog is unavailable.")?;
         main.show()
             .and_then(|_| main.set_focus())
-            .map_err(|error| format!("Could not return to the catalog: {error}"))
+            .map_err(|error| format!("Could not return to the catalog: {error}"))?;
+        embedded.viewer_visible.store(false, Ordering::SeqCst);
+        embedded.overview_open.store(false, Ordering::SeqCst);
+        Ok(())
     }
 }
 
+// @spec CLIENT-128
 async fn close_tab_unlocked<R: tauri::Runtime>(
     app: &AppHandle<R>,
     embedded: &EmbeddedViewState,
@@ -2046,6 +2053,8 @@ async fn close_tab_unlocked<R: tauri::Runtime>(
         .find(|tab| tab.id == id)
         .cloned()
         .ok_or("This tab is no longer open.")?;
+    #[cfg(target_os = "android")]
+    let _ = &tab;
     #[cfg(not(target_os = "android"))]
     if let Some(view) = app.get_webview(&tab.label) {
         view.close()
@@ -2083,6 +2092,7 @@ async fn close_tab_unlocked<R: tauri::Runtime>(
         close_active_site(app).await?;
         show_catalog_unlocked(app).await?;
     } else if was_selected {
+        #[cfg(not(target_os = "android"))]
         select_tab_unlocked(
             app,
             embedded,
@@ -2100,12 +2110,17 @@ async fn close_tab_unlocked<R: tauri::Runtime>(
     Ok(())
 }
 
+// @spec CLIENT-129 CLIENT-132
 async fn close_all_unlocked<R: tauri::Runtime>(
     app: &AppHandle<R>,
     embedded: &EmbeddedViewState,
 ) -> Result<(), String> {
     // Keep failures represented in the registry until the platform confirms release.
     close_active_site(app).await?;
+    #[cfg(not(target_os = "android"))]
+    if embedded.viewer_visible.load(Ordering::SeqCst) {
+        show_catalog_unlocked(app).await?;
+    }
     #[cfg(target_os = "android")]
     {
         let native = tauri_plugin_embedded_cookie_clear::tabs(app).await?;

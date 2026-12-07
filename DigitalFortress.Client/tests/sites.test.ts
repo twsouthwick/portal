@@ -298,6 +298,26 @@ it('dismisses the tab overview with platform Back without selecting or closing a
   assert.equal(page.calls.some(call => /^(select|close)_.*tab/.test(call.command)), false);
 });
 
+// @spec CLIENT-048 CLIENT-049 CLIENT-080 CLIENT-134
+it('removes stale details and overview history together when a live update removes the site', async () => {
+  const page = await catalogPage({ sites: [site('photos', ['media']), site('films', ['media'])] }, { commands: {
+    get_embedded_tabs: () => ({ tabs: [{ id: 'managed:photos', siteName: 'Photos' }], selectedId: 'managed:photos' }),
+  } });
+  await page.tickNetwork();
+  const groups = page.elements['site-groups'];
+  groups.querySelectorAll('.category-card')[0].click();
+  groups.querySelectorAll('.site-details-action')[0].click();
+  const root = page.elements['catalog-tabs'];
+  await root.children[0].click();
+  await page.emit('session-view', { revision: 100, status: 'upToDate', manifest: { sites: [site('films', ['media'])] } });
+  assert.equal(page.elements['site-details'].hidden, true);
+  assert.equal(root.children[1].hidden, true);
+  assert.equal(await page.platformBack(), true);
+  assert.equal(groups.querySelectorAll('.site-card').length, 0);
+  assert.equal(groups.querySelectorAll('.category-card')[0].dataset.category, 'media');
+  assert.equal(await page.platformBack(), false);
+});
+
 // @spec CLIENT-130 CLIENT-133
 it('reports failed tab persistence and offers an explicit retry without losing open tabs', async () => {
   let warning: string | null = 'Open tabs were not saved for restart.';

@@ -3,6 +3,9 @@ import type { TabSnapshot } from './types.ts';
 const tabOverviews = new WeakMap<HTMLElement, {
   open: boolean;
   change: (open: boolean, updateHistory?: boolean) => Promise<void>;
+  transition: Promise<void> | null;
+  render: () => void;
+  reportError: (cause: unknown) => void;
 }>();
 
 /** @spec CLIENT-126 CLIENT-128 CLIENT-129 CLIENT-130 CLIENT-134 */
@@ -23,7 +26,7 @@ export function renderTabStrip(
     : -1;
   let state = tabOverviews.get(root);
   if (!state) {
-    state = { open: false, change: async () => {} };
+    state = { open: false, change: async () => {}, transition: null, render: () => {}, reportError: () => {} };
     tabOverviews.set(root, state);
     window.addEventListener('popstate', () => {
       const current = tabOverviews.get(root);
@@ -138,21 +141,30 @@ export function renderTabStrip(
   error.setAttribute('role', 'alert');
   error.hidden = true;
   overview.change = async (open, updateHistory = true) => {
-    try {
-      await visibilityChanged?.(open);
-      overview.open = open;
-      panel.hidden = !open;
-      trigger.setAttribute('aria-expanded', String(open));
-      if (updateHistory && window.history) {
-        if (open) window.history.pushState({ ...window.history.state, tabOverview: root.id }, '');
-        else if (window.history.state?.tabOverview === root.id) window.history.back();
+    while (overview.transition) await overview.transition;
+    if (overview.open === open) return;
+    const transition = (async () => {
+      try {
+        await visibilityChanged?.(open);
+        if (open && root.hidden) {
+          await visibilityChanged?.(false);
+          return;
+        }
+        overview.open = open;
+        if (updateHistory && window.history) {
+          if (open) window.history.pushState({ ...window.history.state, tabOverview: root.id }, '');
+          else if (window.history.state?.tabOverview === root.id) window.history.back();
+        }
+        overview.render();
+      } catch (cause) {
+        overview.reportError(cause);
       }
-      if (open) (controls.get(`select:${snapshot.selectedId}`) ?? dismiss).focus();
-      else (root.hidden ? focusFallback : trigger)?.focus();
-    } catch (cause) {
-      const feedback = overview.open ? actionError : error;
-      feedback.textContent = `Could not display website tabs: ${String(cause)}`;
-      feedback.hidden = false;
+    })();
+    overview.transition = transition;
+    try {
+      await transition;
+    } finally {
+      overview.transition = null;
     }
   };
   trigger.addEventListener('click', () => overview.change(true));
@@ -176,6 +188,18 @@ export function renderTabStrip(
   });
   root.hidden = snapshot.tabs.length === 0 && !snapshot.warning && !snapshot.restorationPending;
   root.replaceChildren(trigger, panel, error);
+  overview.render = () => {
+    panel.hidden = !overview.open;
+    trigger.setAttribute('aria-expanded', String(overview.open));
+    if (overview.open) (controls.get(`select:${snapshot.selectedId}`) ?? dismiss).focus();
+    else (root.hidden ? focusFallback : trigger)?.focus();
+  };
+  overview.reportError = cause => {
+    root.hidden = false;
+    const feedback = overview.open ? actionError : error;
+    feedback.textContent = `Could not display website tabs: ${String(cause)}`;
+    feedback.hidden = false;
+  };
   if (root.hidden && overview.open) void overview.change(false);
   if (focused && !root.hidden) {
     let target = controls.get(`${focusedAction}:${focusedId ?? ''}`);
