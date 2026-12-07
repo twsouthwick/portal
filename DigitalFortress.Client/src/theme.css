@@ -1,4 +1,4 @@
-/* @spec CLIENT-055 CLIENT-063 */
+/* @spec CLIENT-055 CLIENT-063 CLIENT-138 */
 :root {
   color-scheme: light dark;
   --bg: #292929;
@@ -31,6 +31,9 @@
   --art-sky: #242424;
   --art-hill: #383838;
   --art-cloud: #424242;
+  --private-bg: #3d2a52;
+  --private-ink: #e6ccff;
+  --private-border: #b98ae8;
   font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -70,5 +73,8 @@
     --art-sky: #f5f5f5;
     --art-hill: #e0e0e0;
     --art-cloud: #ffffff;
+    --private-bg: #f3e9fc;
+    --private-ink: #5e2a91;
+    --private-border: #8250b8;
   }
 }

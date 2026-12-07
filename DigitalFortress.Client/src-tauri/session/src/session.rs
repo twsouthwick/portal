@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use reqwest::Client;
@@ -58,6 +58,8 @@ pub struct SessionView {
     /// Unix seconds of the last successful refresh.
     pub refreshed_at: Option<u64>,
     pub warning: Option<String>,
+    /// In-memory private-mode state; never persisted.
+    pub private_mode: bool,
 }
 
 struct Active {
@@ -112,6 +114,7 @@ pub struct SessionManager {
     store: Arc<dyn CredentialStore>,
     state: Mutex<State>,
     view_revision: AtomicU64,
+    private_mode: AtomicBool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,6 +122,7 @@ pub struct EmbeddedSite {
     pub site_name: String,
     pub site_url: Url,
     pub issuer_origin: String,
+    pub is_private: bool,
 }
 
 fn now_seconds() -> u64 {
@@ -139,6 +143,7 @@ impl SessionManager {
             store,
             state: Mutex::new(State::default()),
             view_revision: AtomicU64::new(0),
+            private_mode: AtomicBool::new(false),
         }
     }
 
@@ -149,11 +154,12 @@ impl SessionManager {
             manifest: None,
             refreshed_at: None,
             warning,
+            private_mode: self.private_mode(),
         }
     }
 
     fn next_view_revision(&self) -> u64 {
-        self.view_revision.fetch_add(1, Ordering::Relaxed) + 1
+        self.view_revision.fetch_add(1, Ordering::SeqCst) + 1
     }
 
     fn view(&self, active: &Active, status: SessionStatus, cache: Option<CachedManifest>) -> SessionView {
@@ -163,7 +169,37 @@ impl SessionManager {
             refreshed_at: cache.as_ref().map(|c| c.refreshed_at),
             manifest: cache.map(|c| c.manifest),
             warning: active.warning(),
+            private_mode: self.private_mode(),
         }
+    }
+
+    pub fn private_mode(&self) -> bool {
+        self.private_mode.load(Ordering::SeqCst)
+    }
+
+    /// Private mode lives only in memory, so every restart begins in normal mode.
+    /// Returns a view revision newer than every view built before the change.
+    /// @spec CLIENT-139 CLIENT-140 CLIENT-141
+    pub fn set_private_mode(&self, enabled: bool) -> u64 {
+        self.private_mode.store(enabled, Ordering::SeqCst);
+        self.next_view_revision()
+    }
+
+    /// Lists source-qualified IDs of private manifest sites, regardless of the current mode.
+    /// @spec CLIENT-139
+    pub async fn private_site_ids(&self, origin: &DigitalFortressOrigin) -> Option<Vec<String>> {
+        let mut state = self.state.lock().await;
+        self.load(&mut state);
+        let active = state.active.as_ref()?;
+        if active.stored.account.origin != origin.as_str() {
+            return None;
+        }
+        let manifest = self.read(active)?;
+        Some(manifest.manifest.sites.iter().filter(|site| site.is_private).map(|site| format!("managed:{}", site.id)).collect())
+    }
+
+    fn managed_site_visible(&self, site: &crate::manifest::Site) -> bool {
+        site.is_available && (!site.is_private || self.private_mode())
     }
 
     fn read(&self, active: &Active) -> Option<CachedManifest> {
@@ -1065,7 +1101,7 @@ impl SessionManager {
     }
 
     fn resolve_embedded_site(&self, active: &Active, site_id: &str) -> Option<EmbeddedSite> {
-        let (site_name, site_url_string) = self.site_destination(active, site_id)?;
+        let (site_name, site_url_string, is_private) = self.site_destination(active, site_id)?;
         let site_url_string = site_url_string.trim();
         if !site_url_string.get(..8).is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://")) {
             return None;
@@ -1089,6 +1125,7 @@ impl SessionManager {
             site_name,
             site_url,
             issuer_origin: issuer.origin().ascii_serialization(),
+            is_private,
         })
     }
 
@@ -1187,21 +1224,21 @@ impl SessionManager {
         Ok(())
     }
 
-    /// @spec CLIENT-112 CLIENT-113
-    fn site_destination(&self, active: &Active, id: &str) -> Option<(String, String)> {
+    /// @spec CLIENT-112 CLIENT-113 CLIENT-139
+    fn site_destination(&self, active: &Active, id: &str) -> Option<(String, String, bool)> {
         if let Some(id) = id.strip_prefix("personal:") {
             let cached = active.cached_profile.as_ref()?;
             let site = cached.profile.sites().get(id)?;
-            return Some((site["name"].as_str()?.to_owned(), site["url"].as_str()?.to_owned()));
+            return Some((site["name"].as_str()?.to_owned(), site["url"].as_str()?.to_owned(), false));
         }
         let id = id.strip_prefix("managed:").unwrap_or(id);
         let manifest = self.read(active)?;
-        let site = manifest.manifest.sites.iter().find(|site| site.id == id && site.is_available)?;
-        Some((site.name.clone(), site.url.clone()?))
+        let site = manifest.manifest.sites.iter().find(|site| site.id == id && self.managed_site_visible(site))?;
+        Some((site.name.clone(), site.url.clone()?, site.is_private))
     }
 
     /// Resolves an app only from an available site in the active authorized manifest.
-    /// @spec CLIENT-090
+    /// @spec CLIENT-090 CLIENT-139
     pub async fn registered_site_app(
         &self,
         origin: &DigitalFortressOrigin,
@@ -1220,7 +1257,7 @@ impl SessionManager {
         if site_id.starts_with("personal:") { return None; }
         let site_id = site_id.strip_prefix("managed:").unwrap_or(site_id);
         let manifest = self.read(active)?;
-        let site = manifest.manifest.sites.iter().find(|site| site.id == site_id && site.is_available)?;
+        let site = manifest.manifest.sites.iter().find(|site| site.id == site_id && self.managed_site_visible(site))?;
         site.apps.iter().find(|app| {
             app.name == app_name
                 && app.store.eq_ignore_ascii_case(store)
@@ -1238,7 +1275,7 @@ impl SessionManager {
         if active.stored.account.origin != origin.as_str() {
             return None;
         }
-        let (_, destination) = self.site_destination(active, site_id)?;
+        let (_, destination, _) = self.site_destination(active, site_id)?;
         let url = Url::parse(destination.trim()).ok()?;
         ((url.scheme() == "http" || (site_id.starts_with("personal:") && url.scheme() == "https"))
             && url.host().is_some()
@@ -1247,10 +1284,11 @@ impl SessionManager {
         .then_some(url)
     }
 
-    /// Clears the account's cache and credentials.
-    /// @spec CLIENT-021
+    /// Clears the account's cache and credentials and ends private mode.
+    /// @spec CLIENT-021 CLIENT-141
     pub async fn sign_out(&self) -> Result<SessionView, SignInError> {
         let mut state = self.state.lock().await;
+        self.set_private_mode(false);
         self.load(&mut state);
         if let Some(active) = state.active.as_ref()
             && let Some(instance) = active.stored.profile_instance_id.as_deref() {
@@ -2279,6 +2317,48 @@ mod tests {
         *digital_fortress.manifest.lock().unwrap() = manifest.to_string();
         manager.refresh(&origin).await;
         assert!(manager.http_site_url(&origin, "legacy").await.is_none());
+    }
+
+    // @spec CLIENT-139 CLIENT-141
+    #[tokio::test]
+    async fn private_sites_resolve_only_in_memory_private_mode_and_sign_out_ends_it() {
+        let idp = mock_idp().await;
+        let digital_fortress = digital_fortress(&idp, vec![]).await;
+        let mut manifest: serde_json::Value = serde_json::from_str(MANIFEST).unwrap();
+        for index in [0, 1] {
+            manifest["sites"][index]["isPrivate"] = serde_json::json!(true);
+        }
+        manifest["sites"][0]["apps"] = serde_json::json!([{
+            "name": "Player", "scheme": "player://open", "store": "google", "storeId": "https://store.example/player"
+        }]);
+        *digital_fortress.manifest.lock().unwrap() = manifest.to_string();
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = digital_fortress.server.origin();
+        assert!(!sign_in(&manager, &origin).await.private_mode);
+        let app = || manager.registered_site_app(&origin, "media", "Player", "google", "player://open", "https://store.example/player");
+
+        assert!(manager.embedded_site(&origin, "managed:media").await.is_none());
+        assert!(app().await.is_none());
+        assert!(manager.http_site_url(&origin, "legacy").await.is_none());
+        // Tab privacy is refreshed from the manifest regardless of the current mode.
+        let ids = manager.private_site_ids(&origin).await.unwrap();
+        assert_eq!(ids.len(), 2);
+        assert!(ids.contains(&"managed:media".to_owned()));
+
+        let before = manager.refresh(&origin).await.revision;
+        let revision = manager.set_private_mode(true);
+        assert!(revision > before);
+        assert!(manager.private_mode());
+        let view = manager.refresh(&origin).await;
+        assert!(view.private_mode && view.revision > revision);
+        let site = manager.embedded_site(&origin, "managed:media").await.unwrap();
+        assert!(site.is_private);
+        assert!(app().await.is_some());
+        assert!(manager.http_site_url(&origin, "legacy").await.is_some());
+
+        assert!(!manager.sign_out().await.unwrap().private_mode);
+        assert!(!manager.private_mode());
     }
 
     // @spec CLIENT-075 CLIENT-076

@@ -866,7 +866,7 @@ Settings offers a labeled, keyboard-operable Browse sites radio group after
 Hide offline apps. Its choices are Automatic, Categories, and All sites. The
 choice is stored in WebView-local storage. Automatic applies when no valid
 preference is saved. Storage errors are reported visibly. Automatic counts
-distinct visible sites after internal-network and Hide
+distinct visible sites after private-mode, internal-network, and Hide
 offline apps filtering. It shows categories only when more than eight sites
 remain; otherwise it shows all sites. Categories and All sites force their
 layouts. The flat view shows each visible site once, ordered alphabetically by
@@ -880,9 +880,9 @@ switching to categories, an open site returns to the category chooser.
 Settings and the choice remain available for an empty catalog.
 
 Each site card shows the site's icon, name, description, and
-`Private` and `Internal` badges. Badges do not grant access. A private-site
-toggle remains planned; the home-network behavior below changes
-which internal sites are shown. The icon is a Bootstrap Icons class from the bundled
+`Private` and `Internal` badges. Badges do not grant access. Private mode
+(below) decides whether private sites are shown, and home-network
+presentation decides whether internal sites are shown. The icon is a Bootstrap Icons class from the bundled
 font. A class that is not `bi-` followed by lowercase letters, digits, and
 hyphens falls back to `bi-globe`.
 
@@ -912,6 +912,88 @@ fails, internal sites remain hidden; failures are reported in the client.
 If a selected category or site becomes unavailable, navigation returns to the
 nearest still-visible parent. The existing server role checks remain
 authoritative.
+
+### Private mode (proposed; owner decisions 2026-12-06)
+
+Private mode is a hidden, temporary catalog state for sites the manifest
+marks `IsPrivate`. It applies only to the native client; the web keeps using
+browser private-mode detection. Like home-network presentation, it is a
+presentation boundary and does not grant access: the server still filters the
+manifest by roles only (AUTH-011).
+
+**Visibility.** Outside private mode, private manifest sites are hidden from
+category counts and membership, cards, the all-sites layout and its Automatic
+count, and details, the same way that internal sites are hidden away from
+home. In private mode, every otherwise visible site is shown, including
+private sites with their `Private` badge. Internal-network and Hide offline apps
+filtering still apply. Personal sites have no private flag and are
+unaffected.
+
+**Entering and exiting.** There is no visible menu item or Settings control.
+While a signed-in catalog or Settings is displayed, five activations
+(taps, clicks, or keyboard or assistive-technology activations) of the header
+brand mark within three seconds toggle private mode. The brand mark is a
+focusable button labeled with the app name, so TalkBack and keyboard users can
+reach the Android entry point without a visible private-mode control. On Windows and Linux, `Ctrl+Shift+P` also toggles it. Each toggle is
+announced through a polite live region (`Private mode on` / `Private mode
+off`). The gesture is ignored while the sign-in panel, onboarding, or the
+embedded website viewer or a tab overview is displayed; it remains available
+on the catalog while its tab-switcher button is shown.
+
+**Indicator.** While private mode is active, the header shows a `Private`
+label beside the Digital Fortress name and uses a distinct, theme-matched
+private-mode header color that meets the existing contrast requirements.
+
+**Host state.** The Rust host owns the private-mode flag in memory and
+reports it with the session view, so a frontend reload cannot silently
+restore or drop it. Launch commands (`launch_site_app`,
+`open_site_in_browser`, and `open_site_in_app`) refuse a private manifest site
+outside private mode, in addition to the existing role, availability, and
+platform checks. Website tabs are source-qualified (`managed:<id>`), so a tab
+is private when its managed manifest site is private in the current manifest;
+the host refreshes each open tab's privacy from the manifest before filtering,
+selecting, or saving tabs, so a live update that makes an open site private
+takes effect immediately. Outside private mode the host refuses to select or
+restore such a tab in its shared selection path (including reopening it from
+the catalog, the fallback after closing the selected tab, and Android native
+tab controls) and omits it from the open-tab snapshot and tab overview. In
+either mode, tab persistence writes the restoration list without private-site
+tabs, including not-yet-restored entries the current manifest marks private; a private selected tab is saved as the nearest remaining non-private tab,
+or no selection when none remains.
+
+**Exiting resets the app, not the embedded session.** The host performs the
+exit as one command: it leaves private mode, returns a new session-view
+revision so an older catalog snapshot cannot restore private mode in the
+frontend (the frontend still applies that snapshot's catalog), hides the embedded viewer, and performs the website-tabs Close all
+action, which closes every open tab, releases its webview and Back history,
+and persists an empty restart-restoration list. Because private mode ends
+before tabs close, a private-site tab that fails to close is already hidden
+and unselectable, and the viewer is hidden again after the failure. The host
+keeps the failure as the tab warning and reports that closing is pending and
+whether hidden tabs remain, so the tab switcher stays available with Close all
+and a retry that repeats Close all, even when no tab is visible; the exit is not undone. It then
+closes the app chooser and Settings, drops category and site selections,
+discards the Digital Fortress navigation history entries, and shows the
+catalog's top level. Exiting does not clear embedded cookies or browsing
+data. The shared embedded profile, including the internal identity provider's
+SSO session, stays signed in under CLIENT-105. Tabs for private sites are never
+written to the restart-restoration list. Digital Fortress sign-in, the manifest
+cache, profile, and device preferences are kept.
+
+**Automatic exit.** Private mode also exits with the same reset after five
+minutes without pointer (including movement), touch, wheel, scrolling, or
+keyboard input in the Digital Fortress UI.
+The timer pauses while the embedded viewer is in the foreground of the
+focused app window, because
+input inside remote content cannot be observed, and restarts when the viewer
+returns to the catalog. The client uses the host's viewer-visibility state
+(the desktop frame webview or the Android native viewer overlay) rather than
+document visibility, because the catalog document stays visible beneath the
+viewer in the same window or activity. The catalog's own tab overview is
+Digital Fortress UI, so its input resets the timer. Time spent in the background, with the window
+hidden, or with the window unfocused counts as idle, including while a tab is selected, and is checked when
+the app resumes. Sign-out ends private mode. Private mode is never persisted,
+so closing or restarting the app always starts in normal mode.
 
 ### Direct catalog launch (owner-selected direction; issue #137)
 
@@ -1227,6 +1309,7 @@ warning exposes retry and explicit Close all recovery of the saved list.
 | Site list presentation | Category-grouped card grid with Private/Internal badges and a details view rendering sanitized Markdown and current-platform apps. **[owner-selected 2026-11-28]** | Flat grid with filters; compact list; direct launch; hiding private sites. | Mirrors the web digital fortress's catalog while keeping launch decisions explicit. |
 | Category browsing | Browse sites on Settings offers Automatic, Categories, and All sites. Automatic uses categories only for more than eight visible sites. The choice is remembered per device. **[owner-selected 2026-12-04]** | Always category-first; a header control. | Small catalogs open sites directly. Settings keeps the header compact. |
 | Embedded site session | Separate remote webview; its own Authelia login and cookie session; only the current site and configured issuer origins may navigate; no Digital Fortress tokens or Tauri IPC. **[owner-approved 2026-11-29]** | Copying the system-browser cookie; injecting the Digital Fortress API token; opening all sites without navigation controls. | Browser cookie stores are not shared; the API token is audience-bound to Digital Fortress; per-site origin limits and no IPC keep remote content outside the native command boundary. |
+| Private mode | **[owner-selected 2026-12-06]** Hidden five-tap brand gesture (plus `Ctrl+Shift+P` on desktop) toggles an in-memory, host-owned mode that shows private sites; exit, five idle catalog minutes, or restart closes all website tabs and returns to the catalog; the embedded cookie/SSO session is kept. | A labeled Settings toggle; showing private sites with a badge; clearing the shared embedded profile on exit; a separate throwaway embedded profile; exiting on background. | Keeps private sites out of casual view without new storage, and keeps the internal SSO session signed in. |
 | Home-network presentation | **[owner-approved; issue #53]** Hide internal sites unless an assigned local interface matches the configured or default CIDRs. | Disable internal sites; check only the Digital Fortress route. | Uses the digital fortress's visibility hint without treating a private address as proof of trust. |
 | Manual Digital Fortress URL check | Rust host optionally resolves an externally supplied well-known document, then probes `/api/manifest` without credentials or redirects; the confirmed origin is saved untrusted. **[issues #15 and #16]** | Probe from the WebView; follow redirects; save on entry. | Keeps the network policy out of the WebView CSP, avoids leaking requests to redirect targets, and preserves confirmation and no-trust criteria. |
 | Visual identity | System light/dark Fluent-style neutrals and blue controls, the concentric-walls mark shared with the app icon and web service, and category colors assigned by display order. **[owner-selected 2026-11-30]** | Match the portal's dark scheme only; replace category colors with neutral cards. | Aligns the app with the web Digital Fortress while retaining the owner's preferred system themes and category distinctions. |
@@ -1237,9 +1320,8 @@ warning exposes retry and explicit Close all recovery of the saved list.
 
 ### Planned
 
-1. Client presentation of the `IsPrivate` flag remains planned: show private
-   sites behind a user toggle. The home-network behavior for `IsInternal` is
-   implemented as described above for issue #53.
+1. None. Private mode decides how `IsPrivate` sites are presented. The
+   home-network behavior for `IsInternal` is described above for issue #53.
 
 ### Deferred
 
