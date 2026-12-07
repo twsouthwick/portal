@@ -11,6 +11,7 @@ currently cites the ID. Traceability is partial.
 - [x] **AUTH-005** When a content request refers to an unknown site, invalid path, or missing file, the endpoint shall not return the requested file. Evidence: `DigitalFortress.Web/Services/SiteDetailsExtensions.cs:72-109`.
 - [x] **AUTH-006** When an authenticated user submits the logout POST, the application shall validate antiforgery, clear its local cookie, and redirect to the signed-out route. Evidence: `DigitalFortress.Web/Program.cs:116-122`, `DigitalFortress.Web/Components/Layout/MainLayout.razor:25-31`.
 - [x] **AUTH-007** When the local Authelia client issues a Digital Fortress ID token, it shall include the user's `groups` and `name` claims. Evidence: `DigitalFortress.AppHost/Authelia/configuration.yml`; representative users: `DigitalFortress.AppHost/Authelia/users.yml`. Token claim handling is tested in `DigitalFortress.Web.Tests/AuthenticationTests.cs`; real provider issuance was checked manually, not by an automated integration test.
+- [x] **AUTH-042** When the local Authelia native client issues a refresh token, it shall use a custom lifespan whose refresh-token lifetime is 30 days instead of Authelia's 90-minute default, and the documented native client configuration shall do the same (issue #207). Evidence: `DigitalFortress.AppHost/Authelia/configuration.yml`, `docs/deployment.md`. Provider issuance is checked manually, not by an automated integration test.
 
 ## Client manifest endpoint (issue #7)
 

@@ -21,9 +21,11 @@ access control.
 - **Always-visible version footer** in the web digital fortress; native apps
   show versions on their Settings page
 - **Native embedded-site frame** showing Back, the site name, and the page title;
-  Back follows site history before returning to Digital Fortress. Refresh beside
-  Home reloads the current page without clearing history or cookies; Android
-  also supports pulling down to refresh at the top of the embedded page
+  Back follows site history before returning to Digital Fortress. Home resets
+  site history to the entry page; on Android, Back during Home loading returns
+  to Digital Fortress. Close returns to Digital Fortress regardless of history.
+  Refresh beside Home reloads the current page without clearing history or
+  cookies; Android also supports pulling down to refresh at the top of the page.
 
 ## Getting started
 

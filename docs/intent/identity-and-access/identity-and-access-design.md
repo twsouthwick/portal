@@ -192,6 +192,14 @@ provider where possible. Providers that issue pairwise subjects separately
 for the web and native clients require an operator-compatible OIDC
 configuration; never join the differing subjects by email or display name.
 
+The native client keeps a signed-in session across restarts and updates only
+while its stored refresh token remains valid (CLIENT-106). Authelia's default
+refresh-token lifespan is 90 minutes, so a native app closed longer than that
+would require sign-in again. The local and documented `digital-fortress-native`
+clients therefore assign a custom `digital-fortress-native` lifespan with a
+30-day refresh token (AUTH-042). The web client keeps Authelia's defaults
+because it does not request refresh tokens.
+
 ## Live Profile Notifications (approved for issue #129)
 
 `GET /api/profile/changes` uses the existing profile API's bearer-only
