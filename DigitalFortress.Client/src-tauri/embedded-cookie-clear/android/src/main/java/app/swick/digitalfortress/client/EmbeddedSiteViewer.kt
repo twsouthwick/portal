@@ -3,6 +3,8 @@ package app.swick.digitalfortress.client
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
 import android.os.Message
 import android.view.View
 import android.view.ViewGroup
@@ -142,18 +144,63 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
                     EmbeddedFrame.updateTitle(view, null, title)
                 }
 
+                // @spec CLIENT-051 CLIENT-133
                 override fun onCreateWindow(view: WebView, dialog: Boolean, gesture: Boolean, result: Message): Boolean {
                     val popup = WebView(activity)
                     popup.isSaveEnabled = false
                     popup.isSaveFromParentEnabled = false
+                    popup.settings.allowFileAccess = false
+                    popup.settings.allowContentAccess = false
                     popups.add(popup)
+                    val mainHandler = Handler(Looper.getMainLooper())
+                    var handled = false
+                    fun releasePopup() {
+                        if (popup !in popups) return
+                        destroyView(popup)
+                        popups.remove(popup)
+                    }
+                    fun handoff(url: String) {
+                        if (handled || popup !in popups) return
+                        handled = true
+                        try {
+                            openExternal(url)
+                        } finally {
+                            releasePopup()
+                        }
+                    }
                     popup.webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                            if (!request.isForMainFrame || request.url.toString() == "about:blank") return false
+                            handoff(request.url.toString())
+                            return true
+                        }
+
+                        @Deprecated("Used by older Android WebViews")
+                        override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+                            if (url == "about:blank") return false
+                            handoff(url)
+                            return true
+                        }
+
+                        // POST skips shouldOverrideUrlLoading. Supply an empty response
+                        // on the resource thread; opening and destruction belong on the UI thread.
+                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                            val url = request.url.toString()
+                            if (url == "about:blank") return null
+                            if (request.isForMainFrame) mainHandler.post { handoff(url) }
+                            return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                        }
+
+                        // Defense in depth only: this callback is not pre-request interception.
                         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                             if (url == "about:blank") return
-                            openExternal(url)
-                            popups.remove(view)
-                            view.stopLoading()
-                            view.destroy()
+                            handoff(url)
+                        }
+                    }
+                    popup.webChromeClient = object : WebChromeClient() {
+                        override fun onCloseWindow(window: WebView) {
+                            handled = true
+                            releasePopup()
                         }
                     }
                     (result.obj as WebView.WebViewTransport).webView = popup

@@ -262,13 +262,14 @@ object EmbeddedFrame {
         (webView.parent?.parent?.parent as? DigitalFortressFrame)
             ?.findViewWithTag<View>("embedded-tabs")?.visibility == View.VISIBLE
 
+    // @spec CLIENT-126 CLIENT-134
     @JvmStatic
     fun setOverview(webView: WebView, open: Boolean) {
         val frame = webView.parent?.parent?.parent as? DigitalFortressFrame ?: return
         val overview = frame.findViewWithTag<View>("embedded-tabs")
         val wasOpen = overview.visibility == View.VISIBLE
         overview.visibility = if (open) View.VISIBLE else View.GONE
-        frame.findViewWithTag<View>("embedded-content").visibility = if (open) View.GONE else View.VISIBLE
+        frame.pullRefresh.visibility = if (open) View.GONE else View.VISIBLE
         frame.findViewWithTag<ImageButton>("embedded-tab-count")?.let {
             it.isSelected = open
             if (wasOpen && !open) it.requestFocus()
