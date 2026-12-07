@@ -120,7 +120,7 @@ export function renderTabStrip(
       ?? (snapshot.restorationPending ? 'Some tabs could not be restored.' : 'Some tabs could not be closed.');
     const retry = document.createElement('button');
     retry.type = 'button';
-    const [label, command] = snapshot.restorationPending
+    const [label, command] = snapshot.restorationPending && !snapshot.closePending
       ? ['Retry restoring tabs', 'restore_embedded_tabs']
       : snapshot.hiddenTabs || snapshot.closePending
         ? ['Retry closing tabs', 'close_all_embedded_tabs']

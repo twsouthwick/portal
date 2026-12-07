@@ -379,10 +379,10 @@ it('offers Close all to discard unreadable saved tabs even with no live tabs', a
   assert.equal(root.hidden, true);
 });
 
-// @spec CLIENT-131 CLIENT-133
-it('keeps a restoration retry visible even after a successful save clears the storage warning', async () => {
+// @spec CLIENT-131 CLIENT-133 CLIENT-139
+it('keeps a restoration retry visible after a successful save, even with hidden tabs', async () => {
   const page = await catalogPage({ sites: [] }, { commands: {
-    get_embedded_tabs: () => ({ tabs: [{ id: 'managed:a', siteName: 'A' }], selectedId: 'managed:a', restorationPending: true, warning: null }),
+    get_embedded_tabs: () => ({ tabs: [{ id: 'managed:a', siteName: 'A' }], selectedId: 'managed:a', restorationPending: true, hiddenTabs: true, warning: null }),
     restore_embedded_tabs: () => undefined,
   } });
   await page.tickNetwork();
@@ -392,6 +392,7 @@ it('keeps a restoration retry visible even after a successful save clears the st
   assert.ok(retry);
   await retry.click();
   assert.ok(page.calls.some(call => call.command === 'restore_embedded_tabs'));
+  assert.ok(!page.calls.some(call => call.command === 'close_all_embedded_tabs'));
 });
 
 // @spec CLIENT-113 CLIENT-114 CLIENT-115 CLIENT-116
@@ -2783,9 +2784,9 @@ it('keeps Close all available when only hidden tabs failed to close', async () =
 });
 
 // @spec CLIENT-140
-it('retries closing surviving tabs when leaving private mode could not close them', async () => {
+it('retries closing tabs before restoring when both actions are pending', async () => {
   const page = await catalogPage(privateCatalog, { browse: 'all', commands: {
-    get_embedded_tabs: () => ({ tabs: [{ id: 'managed:public', siteName: 'Public' }], selectedId: null, warning: 'Some tabs could not be closed. Busy.', closePending: true }),
+    get_embedded_tabs: () => ({ tabs: [{ id: 'managed:public', siteName: 'Public' }], selectedId: null, warning: 'Some tabs could not be closed. Busy.', restorationPending: true, closePending: true }),
   } });
   await page.tickNetwork();
   const buttons = page.elements['catalog-tabs'].children[1].children.filter((child: any) => child.getAttribute('data-tab-action'));
@@ -2794,6 +2795,7 @@ it('retries closing surviving tabs when leaving private mode could not close the
   await retry.click();
   await settle();
   assert.ok(page.calls.some(call => call.command === 'close_all_embedded_tabs'));
+  assert.ok(!page.calls.some(call => call.command === 'restore_embedded_tabs'));
   assert.ok(!page.calls.some(call => call.command === 'save_embedded_tabs'));
 });
 
