@@ -1050,6 +1050,21 @@ site redirect may determine the final displayed page, but Home leaves no
 earlier embedded page reachable with Back and does not clear the embedded
 cookie session.
 
+**[owner-approved; issue #204]** The frame provides an icon-only Refresh
+action immediately beside Home on Android, Windows, and Linux. Refresh reloads
+the current page in the existing remote webview, retaining its history and
+cookies rather than performing Home navigation. It uses the existing main-frame
+loading indicators and reports control failures for an explicit retry. The
+button has the accessible name “Refresh” and a 44px minimum touch target.
+
+Android additionally supports native pull-to-refresh in the embedded content
+area. Only a downward pull past the native refresh threshold at the top of the
+WebView, while no main-frame load is active, triggers the same reload action.
+Horizontal, cancelled, below-top, and loading-time gestures do not refresh.
+Load completion dismisses the pull indicator. The wrapper belongs to trusted
+native chrome; no script, IPC capability, or token is injected into remote
+content, and the existing origin policy remains unchanged.
+
 The page title is shown only for the authorized site's origin. A redirect to
 the configured identity provider is represented by the generic label
 “Sign in”; the provider's host, path, and title are not shown. Other origins

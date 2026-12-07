@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.view.View
+import android.view.MotionEvent
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.widget.Button
@@ -19,6 +20,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,7 +41,7 @@ class EmbeddedFrameTest {
 
     private fun button(view: WebView, text: String): View {
         val matches = ArrayList<View>()
-        (view.parent.parent as View).findViewsWithText(
+        (view.parent.parent.parent as View).findViewsWithText(
             matches, text, View.FIND_VIEWS_WITH_TEXT or View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION,
         )
         return matches.single { (it is Button && it.text == text) || (it is ImageButton && it.contentDescription == text) }
@@ -88,7 +90,7 @@ class EmbeddedFrameTest {
         button(view, "Back").performClick()
         assertEquals("https://media.example.com/first", view.url)
         assertFalse(embedded.isFinishing)
-        val frame = view.parent.parent as LinearLayout
+        val frame = view.parent.parent.parent as LinearLayout
         EmbeddedFrame.updateTitle(view, "https://media.example.com/one?token=secret", "Library")
         assertEquals("Library", shownTitle(frame))
         EmbeddedFrame.updateTitle(view, "https://login.example.com/oidc/authorize?code=secret", "Acme login")
@@ -128,6 +130,104 @@ class EmbeddedFrameTest {
         assertTrue(embedded.isFinishing)
     }
 
+    // @spec CLIENT-123
+    @Test
+    fun refreshReloadsTheCurrentPageWithoutClearingHistoryOrCookies() {
+        val embedded = activity()
+        val view = WebView(embedded)
+        embedded.setContentView(view)
+        EmbeddedFrame.attach(embedded, view, "Media", "https://media.example.com/start")
+        shadowOf(view).pushEntryToHistory("https://media.example.com/first")
+        shadowOf(view).pushEntryToHistory("https://media.example.com/second")
+        CookieManager.getInstance().setCookie("https://media.example.com", "refreshSession=retained")
+        EmbeddedFrame.loadFinished(view)
+
+        button(view, "Refresh").performClick()
+        assertEquals(1, shadowOf(view).reloadInvocations)
+        assertEquals("https://media.example.com/second", view.url)
+        assertTrue(view.canGoBack())
+        assertEquals("refreshSession=retained", CookieManager.getInstance().getCookie("https://media.example.com"))
+        val refresh = button(view, "Refresh")
+        val header = refresh.parent as LinearLayout
+        assertSame(button(view, "Home"), header.getChildAt(header.indexOfChild(refresh) - 1))
+        assertTrue(refresh.minimumWidth >= 44)
+        assertTrue(refresh.minimumHeight >= 44)
+        EmbeddedFrame.loadFinished(view)
+        button(view, "Back").performClick()
+        assertEquals("https://media.example.com/first", view.url)
+    }
+
+    // @spec CLIENT-124
+    @Test
+    fun pullRefreshRequiresATopDownwardCompletedGestureAndAnIdlePage() {
+        for (gesture in listOf("down", "short", "up", "horizontal", "cancelled", "scrolled", "loading")) {
+            val embedded = activity()
+            val view = object : WebView(embedded) {
+                override fun canScrollVertically(direction: Int): Boolean = gesture == "scrolled" && direction < 0
+            }
+            embedded.setContentView(view)
+            EmbeddedFrame.attach(embedded, view, "Media", "https://media.example.com/start")
+            shadowOf(view).pushEntryToHistory("https://media.example.com/current")
+            EmbeddedFrame.loadFinished(view)
+            if (gesture == "loading") EmbeddedFrame.loadStarted(view)
+            val frame = button(view, "Back").parent.parent as View
+            val pull = frame.findViewWithTag<SwipeRefreshLayout>("embedded-pull-refresh")
+            val width = 400
+            val height = 800
+            pull.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+            )
+            pull.layout(0, 0, width, height)
+            val time = android.os.SystemClock.uptimeMillis()
+            fun touch(action: Int, x: Float, y: Float, offset: Long) {
+                val event = MotionEvent.obtain(time, time + offset, action, x, y, 0)
+                pull.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            touch(MotionEvent.ACTION_DOWN, 20f, 20f, 0)
+            touch(MotionEvent.ACTION_MOVE, if (gesture == "horizontal") 350f else 20f, 40f, 20)
+            val endY = when (gesture) {
+                "short" -> 60f
+                "up" -> 0f
+                else -> 700f
+            }
+            touch(MotionEvent.ACTION_MOVE, if (gesture == "horizontal") 350f else 20f, endY, 40)
+            touch(if (gesture == "cancelled") MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP, 20f, endY, 60)
+            assertEquals(gesture, gesture == "down", pull.isRefreshing)
+            if (pull.isRefreshing) {
+                // Robolectric does not deliver the native indicator's animation-end callback.
+                val indicator = (0 until pull.childCount).map { pull.getChildAt(it) }.single { it.animation != null }
+                indicator.javaClass.getMethod("onAnimationEnd").apply { isAccessible = true }.invoke(indicator)
+            }
+            assertEquals(gesture, if (gesture == "down") 1 else 0, shadowOf(view).reloadInvocations)
+            EmbeddedFrame.loadFinished(view)
+            assertFalse(pull.isRefreshing)
+        }
+    }
+
+    // @spec CLIENT-123 CLIENT-066
+    @Test
+    fun failedRefreshReportsAnErrorAndCanBeRetried() {
+        val embedded = activity()
+        var fail = true
+        val view = object : WebView(embedded) {
+            override fun reload() {
+                if (fail) throw IllegalStateException("Reload unavailable")
+                super.reload()
+            }
+        }
+        embedded.setContentView(view)
+        EmbeddedFrame.attach(embedded, view, "Media", "https://media.example.com/start")
+        EmbeddedFrame.loadFinished(view)
+        button(view, "Refresh").performClick()
+        assertEquals("Could not refresh the page. Please try again.", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        assertEquals(0, shadowOf(view).reloadInvocations)
+        fail = false
+        button(view, "Refresh").performClick()
+        assertEquals(1, shadowOf(view).reloadInvocations)
+    }
+
     // @spec CLIENT-122
     @Test
     fun backCannotReachOldHistoryWhileHomeOrItsRedirectIsLoading() {
@@ -164,7 +264,7 @@ class EmbeddedFrameTest {
         val view = WebView(embedded)
         embedded.setContentView(view)
         EmbeddedFrame.attach(embedded, view, "Media", "https://media.example.com", "https://login.example.com")
-        val frame = view.parent.parent as LinearLayout
+        val frame = view.parent.parent.parent as LinearLayout
         val page = "https://media.example.com/movies"
         EmbeddedFrame.updateTitle(view, page, "  Movies\n\t\u0007–  Media ")
         assertEquals("Movies – Media", shownTitle(frame))
@@ -200,7 +300,7 @@ class EmbeddedFrameTest {
         val view = WebView(embedded)
         embedded.setContentView(view)
         EmbeddedFrame.attach(embedded, view, "Media")
-        val frame = view.parent.parent as LinearLayout
+        val frame = view.parent.parent.parent as LinearLayout
         val title = frame.findViewWithTag<TextView>("embedded-title")
         val back = button(view, "Back") as ImageButton
         val backgrounds = mutableListOf<Int>()
@@ -238,7 +338,7 @@ class EmbeddedFrameTest {
                 assertEquals(background, focused.getPixel(size / 2, size / 2))
                 assertNull(back.backgroundTintList)
                 assertTrue(ColorUtils.calculateContrast(back.imageTintList!!.defaultColor, background) >= 4.5)
-                for (action in listOf("Home", "Close")) {
+                for (action in listOf("Home", "Refresh", "Close")) {
                     val icon = (button(view, action) as ImageButton).drawable
                     val bitmap = pixels(icon, intArrayOf(android.R.attr.state_enabled))
                     val iconColors = (0 until size).flatMap { x ->
@@ -261,7 +361,7 @@ class EmbeddedFrameTest {
         embedded.setContentView(view)
         EmbeddedFrame.attach(embedded, view, "A long manifest site name")
         shadowOf(Looper.getMainLooper()).idle()
-        val content = view.parent as View
+        val content = view.parent.parent as View
         val frame = content.parent as LinearLayout
         val width = (320 * embedded.resources.displayMetrics.density).toInt()
         val height = (640 * embedded.resources.displayMetrics.density).toInt()
@@ -349,14 +449,15 @@ class EmbeddedFrameTest {
             "A very long page title that cannot possibly fit beside the site name",
         )
         val natural = naturalWidth(title)
-        measureHeader(view, 320)
+        measureHeader(view, 360)
         assertEquals(natural, title.width)
         assertTrue(pageTitle.width > 0)
         assertTrue(pageTitle.right <= header.width - header.paddingRight)
 
-        title.text = "A very long site name that would otherwise fill the entire narrow header row"
+        title.text = "A very long site name that would otherwise fill the entire narrow header row".repeat(4)
+        val longNatural = naturalWidth(title)
         measureHeader(view, 320)
-        assertTrue(title.width in 1 until naturalWidth(title))
+        assertTrue(title.width in 1 until longNatural)
         assertTrue(pageTitle.right <= header.width - header.paddingRight)
     }
 
@@ -377,7 +478,8 @@ class EmbeddedFrameTest {
         val naturalDividerWidth = divider.measuredWidth
         val back = button(view, "Back")
         val fixedWidth = header.paddingLeft + header.paddingRight + back.layoutParams.width +
-            button(view, "Home").layoutParams.width + button(view, "Close").layoutParams.width +
+            button(view, "Home").layoutParams.width + button(view, "Refresh").layoutParams.width +
+            button(view, "Close").layoutParams.width +
             (back.layoutParams as LinearLayout.LayoutParams).marginEnd
         val constrainedRowWidth = nameWidth + naturalDividerWidth / 2
         val headerWidth = fixedWidth + constrainedRowWidth
@@ -399,7 +501,7 @@ class EmbeddedFrameTest {
         val view = WebView(embedded)
         embedded.setContentView(view)
         EmbeddedFrame.attach(embedded, view, "Media")
-        val frame = view.parent.parent as LinearLayout
+        val frame = view.parent.parent.parent as LinearLayout
         val spinner = frame.findViewWithTag<ProgressBar>("embedded-spinner")
         val progress = frame.findViewWithTag<ProgressBar>("embedded-progress")
         assertTrue(spinner.isIndeterminate)
@@ -432,7 +534,7 @@ class EmbeddedFrameTest {
         val view = WebView(embedded)
         embedded.setContentView(view)
         EmbeddedFrame.attach(embedded, view, "Media")
-        val frame = view.parent.parent as LinearLayout
+        val frame = view.parent.parent.parent as LinearLayout
         val progress = frame.findViewWithTag<ProgressBar>("embedded-progress")
         val tint = progress.indeterminateTintList!!.defaultColor
         EmbeddedFrame.loadFinished(view)

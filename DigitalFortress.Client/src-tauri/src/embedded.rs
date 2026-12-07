@@ -686,6 +686,21 @@ pub async fn close_embedded_site(
     close_and_restore_digital_fortress(&app)
 }
 
+/// @spec CLIENT-123 CLIENT-066
+#[tauri::command]
+pub async fn embedded_site_refresh(
+    caller: tauri::Webview,
+    app: AppHandle,
+    embedded: State<'_, EmbeddedViewState>,
+) -> Result<(), String> {
+    require_frame(&caller)?;
+    let _lifecycle = embedded.lifecycle.lock().await;
+    app.get_webview(WINDOW_LABEL)
+        .ok_or("No embedded site is open.")?
+        .reload()
+        .map_err(|error| format!("Could not refresh the embedded site: {error}"))
+}
+
 /// Recreates the embedded view at its manifest URL so the new webview has no prior history.
 /// @spec CLIENT-122
 #[tauri::command]
