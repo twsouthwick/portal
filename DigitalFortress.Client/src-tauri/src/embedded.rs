@@ -225,6 +225,7 @@ pub struct TabSnapshot {
     selected_id: Option<String>,
     warning: Option<String>,
     restoration_pending: bool,
+    viewer_visible: bool,
 }
 
 fn selected_tab(embedded: &EmbeddedViewState) -> Result<OpenTab, String> {
@@ -748,12 +749,31 @@ mod frame_tests {
                 site_name: id.into(),
                 site_url: Url::parse("https://site.example.com").unwrap(),
                 issuer_origin: "https://login.example.com".into(),
+                is_private: false,
             },
             navigation: Arc::new(Mutex::new(None)),
             load: Arc::new(Mutex::new(LoadState::default())),
             title: Arc::new(Mutex::new(TitleState::default())),
             visible: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    // @spec CLIENT-139
+    #[test]
+    fn persisted_tabs_omit_private_tabs_and_a_private_selection() {
+        let embedded = EmbeddedViewState::default();
+        let mut private = test_tab("managed:secret");
+        private.site.is_private = true;
+        *embedded.tabs.lock().unwrap() = vec![test_tab("managed:a"), private];
+        let list = SavedTabs {
+            ids: vec!["managed:a".into(), "managed:secret".into(), "managed:b".into()],
+            selected_id: Some("managed:secret".into()),
+        };
+        let saved = without_private_tabs(&embedded, &list).unwrap();
+        assert_eq!(saved.ids, ["managed:a", "managed:b"]);
+        assert!(saved.selected_id.is_none());
+        let list = SavedTabs { selected_id: Some("managed:a".into()), ..list };
+        assert_eq!(without_private_tabs(&embedded, &list).unwrap().selected_id.as_deref(), Some("managed:a"));
     }
 
     // @spec CLIENT-126 CLIENT-130 CLIENT-131
@@ -918,6 +938,7 @@ mod frame_tests {
                 site_name: "C".into(),
                 site_url: Url::parse("https://site.example.com").unwrap(),
                 issuer_origin: account.issuer.clone(),
+                is_private: false,
             },
             navigation: Arc::new(Mutex::new(None)),
             load: Arc::new(Mutex::new(LoadState::default())),
@@ -1160,6 +1181,7 @@ mod frame_tests {
                     site_name: id.into(),
                     site_url: Url::parse("https://media.example.com/library").unwrap(),
                     issuer_origin: "https://login.example.com".into(),
+                    is_private: false,
                 },
                 navigation: Arc::new(Mutex::new(Some(
                     NavigationPolicy::new("https://media.example.com", "https://login.example.com")
@@ -2248,6 +2270,23 @@ fn merge_pending_tabs(record: &SavedTabs, live: &SavedTabs, closed: &[String]) -
     merged
 }
 
+/// Private tabs never reach durable storage; a private selection is saved as none.
+/// @spec CLIENT-139
+fn without_private_tabs(embedded: &EmbeddedViewState, list: &SavedTabs) -> Result<SavedTabs, String> {
+    let private: Vec<String> = embedded
+        .tabs
+        .lock()
+        .map_err(|_| "Open tabs are unavailable.")?
+        .iter()
+        .filter(|tab| tab.site.is_private)
+        .map(|tab| tab.id.clone())
+        .collect();
+    Ok(SavedTabs {
+        ids: list.ids.iter().filter(|id| !private.contains(id)).cloned().collect(),
+        selected_id: list.selected_id.clone().filter(|id| !private.contains(id)),
+    })
+}
+
 async fn persist_tabs(app: &AppHandle, embedded: &EmbeddedViewState) -> Result<(), String> {
     persist_tab_record(
         &app.state::<SessionManager>(),
@@ -2305,7 +2344,9 @@ async fn persist_tab_record(
             }
         },
     );
-    let result = session.save_tabs(origin, &scope, &list).await;
+    let result = session
+        .save_tabs(origin, &scope, &without_private_tabs(embedded, &list)?)
+        .await;
     *embedded
         .saved
         .lock()
@@ -2403,7 +2444,7 @@ pub fn session_tabs_changed(app: &AppHandle) {
     });
 }
 
-// @spec CLIENT-126 CLIENT-130 CLIENT-131 CLIENT-132 CLIENT-133
+// @spec CLIENT-126 CLIENT-130 CLIENT-131 CLIENT-132 CLIENT-133 CLIENT-139
 #[tauri::command]
 pub async fn get_embedded_tabs(
     caller: tauri::Webview,
@@ -2466,22 +2507,33 @@ pub async fn get_embedded_tabs(
             let _ = persist_tabs(&app, &embedded).await; // The snapshot below carries any storage failure.
         }
     }
+    #[cfg(not(target_os = "android"))]
+    let viewer_was_visible = embedded.viewer_visible.load(Ordering::SeqCst);
+    // Outside private mode, private tabs stay hidden from the catalog's tab list.
+    let show_private = session.private_mode();
+    let tabs: Vec<OpenTab> = embedded
+        .tabs
+        .lock()
+        .map_err(|_| "Open tabs are unavailable.")?
+        .iter()
+        .filter(|tab| show_private || !tab.site.is_private)
+        .cloned()
+        .collect();
+    let selected_id = embedded
+        .selected
+        .lock()
+        .map_err(|_| "Open tabs are unavailable.")?
+        .clone()
+        .filter(|id| tabs.iter().any(|tab| &tab.id == id));
     Ok(TabSnapshot {
-        tabs: embedded
-            .tabs
-            .lock()
-            .map_err(|_| "Open tabs are unavailable.")?
+        tabs: tabs
             .iter()
             .map(|tab| TabInfo {
                 id: tab.id.clone(),
                 site_name: tab.site.site_name.clone(),
             })
             .collect(),
-        selected_id: embedded
-            .selected
-            .lock()
-            .map_err(|_| "Open tabs are unavailable.")?
-            .clone(),
+        selected_id,
         warning: embedded
             .warning
             .lock()
@@ -2492,6 +2544,7 @@ pub async fn get_embedded_tabs(
             .lock()
             .map_err(|_| "Open tabs are unavailable.")?
             .is_some(),
+        viewer_visible: viewer_was_visible,
     })
 }
 
@@ -2863,6 +2916,16 @@ pub async fn select_embedded_tab(
     require_trusted(&caller)?;
     let _lifecycle = embedded.lifecycle.lock().await;
     reconcile_scope(&app, &app.state::<SessionManager>(), &embedded).await?;
+    if !app.state::<SessionManager>().private_mode()
+        && embedded
+            .tabs
+            .lock()
+            .map_err(|_| "Open tabs are unavailable.")?
+            .iter()
+            .any(|tab| tab.id == site_id && tab.site.is_private)
+    {
+        return Err("That website is not available.".into());
+    }
     select_tab_unlocked(&app, &embedded, &site_id).await?;
     record_tab_selection(&embedded, Some(&site_id))?;
     persist_tabs(&app, &embedded).await
@@ -2881,6 +2944,21 @@ pub async fn close_embedded_tab(
     reconcile_scope(&app, &app.state::<SessionManager>(), &embedded).await?;
     close_tab_unlocked(&app, &embedded, &site_id).await?;
     persist_tabs(&app, &embedded).await
+}
+
+/// Changes the in-memory private-mode flag under the tab lifecycle lock.
+// @spec CLIENT-137 CLIENT-139 CLIENT-140
+#[tauri::command]
+pub async fn set_private_mode(
+    caller: tauri::Webview,
+    embedded: State<'_, EmbeddedViewState>,
+    session: State<'_, SessionManager>,
+    enabled: bool,
+) -> Result<bool, String> {
+    require_trusted(&caller)?;
+    let _lifecycle = embedded.lifecycle.lock().await;
+    session.set_private_mode(enabled);
+    Ok(session.private_mode())
 }
 
 // @spec CLIENT-129

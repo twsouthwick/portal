@@ -107,6 +107,7 @@ smoke scripts.
 | Embedded site browsing | CLIENT-050 to CLIENT-054 |
 | Embedded navigation frame | CLIENT-063 to CLIENT-066, CLIENT-087 to CLIENT-088, CLIENT-095 to CLIENT-097, CLIENT-122 to CLIENT-124 |
 | Open website tabs and restart restoration | CLIENT-125 to CLIENT-135 |
+| Hidden private mode | CLIENT-136 to CLIENT-142 |
 | Android embedded return lifecycle | CLIENT-070 |
 | Visual identity | CLIENT-055 to CLIENT-058 |
 | Home-network presentation | CLIENT-059 to CLIENT-062 |

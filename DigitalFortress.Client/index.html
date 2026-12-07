@@ -10,21 +10,26 @@
   </head>
   <body>
     <div class="app-shell">
-      <!-- @spec CLIENT-040 CLIENT-085 CLIENT-086 -->
-      <header class="app-header">
+      <!-- @spec CLIENT-040 CLIENT-085 CLIENT-086 CLIENT-138 -->
+      <header id="app-header" class="app-header">
         <!-- @spec CLIENT-057: same artwork as src-tauri/icon-source/app-icon.svg -->
         <div class="brand">
-          <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
+          <svg id="brand-mark" class="brand-mark" viewBox="0 0 64 64" aria-hidden="true">
             <rect width="64" height="64" rx="14" fill="#f6f1e9" />
             <path d="M11 11h42v42H36v-6h11V17H17v30h11v6H11Z" fill="#25211c" />
             <rect x="22" y="22" width="20" height="20" rx="1" fill="#25211c" />
             <rect x="28" y="28" width="8" height="8" fill="#e0533f" />
           </svg>
           <div class="brand-text">
-            <h1 id="manifest-name">Digital Fortress</h1>
+            <div class="brand-title">
+              <h1 id="manifest-name">Digital Fortress</h1>
+              <span id="private-mode-label" class="private-label" hidden>Private</span>
+            </div>
             <p id="manifest-description" class="card-description" hidden></p>
           </div>
         </div>
+        <!-- @spec CLIENT-137 -->
+        <p id="private-mode-status" class="visually-hidden" role="status" aria-live="polite"></p>
         <div id="catalog-header-controls" class="catalog-header-controls" hidden>
           <button id="header-signin" class="chip-button" type="button" hidden>Sign in</button>
           <button id="settings-button" class="icon-button" type="button" aria-label="Settings" title="Settings">

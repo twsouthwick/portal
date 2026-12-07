@@ -136,3 +136,19 @@ it('uses the same system theme for the app and the desktop embedded frame', asyn
   assert.match(frame, /background:\s*var\(--bg\)/);
   assert.match(frame, /outline:\s*[^;]*var\(--focus\)/);
 });
+
+// @spec CLIENT-138
+it('gives private mode a distinct header color that keeps CLIENT-055 contrast', async () => {
+  const { theme } = await themeStyles();
+  for (const [name, colors] of Object.entries(themes(theme))) {
+    for (const [foreground, background, minimum] of [
+      ['--private-ink', '--private-bg', 4.5], ['--text', '--private-bg', 4.5], ['--muted', '--private-bg', 4.5],
+      ['--private-border', '--bg', 3], ['--private-border', '--private-bg', 3],
+    ] as [string, string, number][]) {
+      const ratio = contrast(rgb(colors[foreground]), rgb(colors[background]));
+      assert.ok(ratio >= minimum, `${name} ${foreground} on ${background}: ${ratio.toFixed(2)} < ${minimum}`);
+    }
+    const [red, green, blue] = rgb(colors['--private-border']);
+    assert.ok(red > green && blue > green, `${name} private color should be purple, not the blue accent`);
+  }
+});

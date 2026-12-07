@@ -30,6 +30,7 @@ const sitesPanel = $('sites-panel');
 let lastTabs = '';
 let tabsBusy = false;
 let tabsPolling = false;
+let viewerVisible = false;
 
 /** @spec CLIENT-126 CLIENT-129 CLIENT-130 CLIENT-131 */
 async function refreshOpenTabs() {
@@ -40,6 +41,8 @@ async function refreshOpenTabs() {
     const snapshot = await invoke<TabSnapshot>('get_embedded_tabs');
     if (epoch !== preferenceEpoch || view?.status === 'signedOut' || digitalFortressView.hidden || sitesPanel.hidden) return;
     const serialized = JSON.stringify(snapshot);
+    viewerVisible = snapshot.viewerVisible === true;
+    if (viewerVisible) notePrivateActivity();
     if (serialized !== lastTabs) {
       renderTabStrip($('catalog-tabs'), snapshot, controlOpenTab, $('settings-button'));
       lastTabs = serialized;
@@ -761,6 +764,8 @@ async function launchSite(siteId: string) {
 }
 
 function resetHeader() {
+  renderPrivateHeader(false);
+  privateStatus.textContent = '';
   manifestName.textContent = 'Digital Fortress';
   manifestDescription.textContent = '';
   manifestDescription.hidden = true;
@@ -780,6 +785,7 @@ function renderHeader() {
   manifestDescription.textContent = manifest?.description ?? '';
   manifestDescription.hidden = !manifest?.description;
   catalogHeaderControls.hidden = false;
+  renderPrivateHeader(privateMode());
   const line = statusLine(view, undefined, liveConnection);
   refreshStatus.textContent = line.text;
   refreshStatus.dataset.state = line.state;
@@ -829,9 +835,115 @@ function currentView(): SessionView {
   return view!;
 }
 
+const brandMark = $('brand-mark');
+const appHeader = $('app-header');
+const privateLabel = $('private-mode-label');
+const privateStatus = $('private-mode-status');
+const PRIVATE_TAPS = 5;
+const PRIVATE_TAP_WINDOW_MS = 3_000;
+const PRIVATE_IDLE_MS = 5 * 60_000;
+let brandTaps: number[] = [];
+let lastPrivateActivity = Date.now();
+let privateBusy = false;
+
+function privateMode() {
+  return view?.privateMode === true;
+}
+
+function renderPrivateHeader(active: boolean) {
+  privateLabel.hidden = !active;
+  appHeader.setAttribute('data-private', String(active));
+}
+
+function notePrivateActivity() {
+  lastPrivateActivity = Date.now();
+}
+
+/** The gesture works only on a signed-in catalog or Settings, never over a website or the tab overview.
+ * @spec CLIENT-137 */
+function privateGestureAllowed() {
+  if (!invoke || !view || view.status === 'signedOut' || addressFromDigitalFortress) return false;
+  if (digitalFortressView.hidden || !onboardingView.hidden || !signinPanel.hidden || viewerVisible) return false;
+  const overview = $('catalog-tabs').querySelectorAll<HTMLElement>('.open-tab-overview')[0];
+  return !overview || overview.hidden;
+}
+
+/** @spec CLIENT-137 */
+function tapBrand() {
+  if (!privateGestureAllowed()) {
+    brandTaps = [];
+    return;
+  }
+  const now = Date.now();
+  brandTaps = [...brandTaps.filter(time => now - time < PRIVATE_TAP_WINDOW_MS), now];
+  if (brandTaps.length < PRIVATE_TAPS) return;
+  brandTaps = [];
+  void togglePrivateMode();
+}
+
+/** @spec CLIENT-137 */
+async function togglePrivateMode() {
+  if (privateBusy || !privateGestureAllowed()) return;
+  if (privateMode()) {
+    await exitPrivateMode();
+    return;
+  }
+  privateBusy = true;
+  try {
+    const enabled = await invoke!<boolean>('set_private_mode', { enabled: true });
+    view = { ...currentView(), privateMode: enabled };
+    notePrivateActivity();
+    render();
+    privateStatus.textContent = enabled ? 'Private mode on' : '';
+  } catch (cause) {
+    showBanner(String(cause), { state: 'error' });
+  } finally {
+    privateBusy = false;
+  }
+}
+
+/** Leaves private mode by closing every tab and returning to the top level; the
+ * embedded website session (cookies) is kept so internal SSO stays signed in.
+ * @spec CLIENT-140 */
+async function exitPrivateMode() {
+  if (privateBusy) return;
+  privateBusy = true;
+  try {
+    await invoke!('set_private_mode', { enabled: false });
+    if (view) view = { ...view, privateMode: false };
+    try {
+      await invoke!('close_all_embedded_tabs');
+    } catch (cause) {
+      showBanner(String(cause), { state: 'error' });
+    }
+    if (!appChooser.hidden) closeAppChooser({ returnFocus: false });
+    settingsOpen = false;
+    selectedCategory = null;
+    openSiteId = null;
+    discardSteps(0);
+    lastTabs = '';
+    render();
+    privateStatus.textContent = 'Private mode off';
+  } catch (cause) {
+    showBanner(String(cause), { state: 'error' });
+  } finally {
+    privateBusy = false;
+  }
+  await refreshOpenTabs();
+}
+
+/** Foreground website time is excluded because each tab poll that sees the viewer records activity;
+ * polling stops while the app is hidden, so background time counts.
+ * @spec CLIENT-141 */
+function privateIdleExpired() {
+  return privateMode() && Date.now() - lastPrivateActivity >= PRIVATE_IDLE_MS;
+}
+
+/** @spec CLIENT-136 */
 function visibleSites(): Site[] {
   return composeSites(view?.manifest?.sites, preferenceView?.sites).filter(site =>
-    (!site.isInternal || homeNetwork) && (!hideOffline || site.isAvailable !== false));
+    (!site.isInternal || homeNetwork) && (!hideOffline || site.isAvailable !== false)
+    && (!site.isPrivate || privateMode()));
 }
 
 /** @spec CLIENT-041 CLIENT-042 CLIENT-048 CLIENT-056 CLIENT-061 CLIENT-076 CLIENT-077 CLIENT-092 CLIENT-093 CLIENT-094 */
@@ -1262,13 +1374,24 @@ window.addEventListener('popstate', event => {
 });
 
 window.addEventListener('focus', async () => {
+  if (privateIdleExpired()) await exitPrivateMode();
   await checkHomeNetwork();
   await refreshOpenTabs();
 });
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) return checkHomeNetwork();
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) return;
+  if (privateIdleExpired()) await exitPrivateMode();
+  return checkHomeNetwork();
 });
+for (const name of ['pointerdown', 'touchstart']) document.addEventListener(name, notePrivateActivity);
+brandMark.addEventListener('click', tapBrand);
 document.addEventListener('keydown', event => {
+  notePrivateActivity();
+  if ((platform === 'linux' || platform === 'windows') && event.ctrlKey && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'n') {
+    event.preventDefault();
+    void togglePrivateMode();
+    return;
+  }
   if (event.key !== 'Escape' || digitalFortressView.hidden) return;
   if (!appChooser.hidden) closeAppChooser();
   else if (settingsOpen) hideSettings();
@@ -1336,7 +1459,10 @@ function showOnboarding(error?: unknown) {
 }
 
 if (invoke) {
-  window.setInterval(refreshOpenTabs, 500);
+  window.setInterval(async () => {
+    if (privateIdleExpired()) await exitPrivateMode();
+    await refreshOpenTabs();
+  }, 500);
   invoke<string | null>('saved_digital_fortress_url').then(origin => {
     if (origin) return showDigitalFortress(origin);
     showOnboarding();

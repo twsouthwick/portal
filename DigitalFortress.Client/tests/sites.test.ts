@@ -58,6 +58,8 @@ async function catalogPage(manifest: any, {
   const networkRequests: any[] = [];
   const hostListeners: Record<string, any> = {};
   let nextTimer = 0;
+  let now = Date.UTC(2026, 0, 1);
+  class FakeDate extends Date { static now() { return now; } }
   function element(tag = 'div') {
     const node: any = {
       tag, children: [], dataset: {}, hidden: false, attributes: {}, listeners: {},
@@ -108,6 +110,7 @@ async function catalogPage(manifest: any, {
     'personal-sites', 'personal-add', 'personal-status', 'personal-site-list', 'personal-editor', 'personal-title',
     'personal-name', 'personal-url', 'personal-description', 'personal-icon', 'personal-categories',
     'personal-save', 'personal-cancel', 'personal-delete', 'personal-confirm-delete',
+    'app-header', 'brand-mark', 'private-mode-label', 'private-mode-status',
   ];
   const elements: Record<string, any> = Object.fromEntries(ids.map(id => {
     const node = element();
@@ -186,6 +189,8 @@ async function catalogPage(manifest: any, {
     if (command === 'launch_site_app' || command === 'open_site_in_browser') return undefined;
     if (command === 'open_site_in_app') return undefined;
     if (command === 'get_embedded_tabs') return { tabs: [], selectedId: null };
+    if (command === 'set_private_mode') return args.enabled;
+    if (command === 'close_all_embedded_tabs') return undefined;
     if (command === 'home_network_status') {
       networkRequests.push(args);
       if (homeNetwork instanceof Error) throw homeNetwork;
@@ -205,17 +210,22 @@ async function catalogPage(manifest: any, {
     get activeElement() { return activeElement; },
     getElementById: (id: string) => elements[id] ?? nodes.find(node => node.attributes.id === id),
     createElement: element,
-    addEventListener(name: string, handler: unknown) { listeners[`document:${name}`] = handler; },
+    addEventListener(name: string, handler: any) {
+      const previous = listeners[`document:${name}`];
+      listeners[`document:${name}`] = previous ? (event: unknown) => { previous(event); return handler(event); } : handler;
+    },
   };
   runInNewContext(script, {
     allSites, appsFor, categoriesForSave, badges, categoryTone, composeSites, connectivityBanner, groupSites, iconClass, isHttpsUrl, isWebUrl, statusLine, usesCategories,
     marked: { parse: (markdown: string) => markdown },
     DOMPurify: { sanitize: (html: string) => html },
     URL,
+    Date: FakeDate,
     CSS: { escape: (value: string) => value },
     document,
     window,
   });
+  const page_click = async (node: any) => { await node.click(); await settle(); };
   if (withOnboarding) {
     const onboarding = await readScript('../src/main.ts');
     runInNewContext(onboarding, { document, window });
@@ -234,6 +244,9 @@ async function catalogPage(manifest: any, {
     get timers() { return new Map([...timers].filter(([, timer]) => timer.delay === 10_000)); },
     async tickNetwork() { await Promise.all([...timers.values()].map(timer => timer.callback())); },
     async focus() { await listeners.focus?.(); },
+    async advance(ms: number) { now += ms; await settle(); },
+    async key(event: Record<string, unknown>) { await listeners['document:keydown']?.({ preventDefault() {}, ...event }); await settle(); },
+    async tapBrand(times = 5) { for (let i = 0; i < times; i++) { await page_click(elements['brand-mark']); } },
     async foreground() { document.hidden = false; await listeners['document:visibilitychange']?.(); },
     /** Mirrors the Android host: pops WebView history when possible, otherwise reports an app exit. */
     async platformBack() {
@@ -797,7 +810,7 @@ it('keeps a failed draft until the user cancels and preserves comma-containing c
 // @spec CLIENT-030 CLIENT-040 CLIENT-074 CLIENT-077 CLIENT-085 CLIENT-086 CLIENT-094 CLIENT-122
 it('keeps the name, Sign in, and Settings gear in the header and the other controls in Settings', async () => {
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
-  const header = html.match(/<header class="app-header">([\s\S]*?)<\/header>/);
+  const header = html.match(/<header\b[^>]*class="app-header"[^>]*>([\s\S]*?)<\/header>/);
   assert.ok(header, 'shared header is present');
   for (const id of ['manifest-name', 'manifest-description', 'header-signin', 'settings-button']) {
     assert.match(header[1], new RegExp(`id="${id}"`));
@@ -1666,7 +1679,7 @@ it('keeps internal sites hidden until the initial interface check succeeds', asy
 // @spec CLIENT-061 CLIENT-062
 it('hides internal sites and category counts off network, then updates on network changes', async () => {
   const page = await catalogPage({ name: 'Digital Fortress', sites: [
-    site('public', ['shared']), site('private', ['shared'], { isPrivate: true }),
+    site('public', ['shared']), site('private', ['shared']),
     site('internal', ['shared'], { isInternal: true }),
     site('internal-only', ['private-network'], { isInternal: true }),
   ] }, { homeNetwork: false });
@@ -2577,4 +2590,141 @@ it('keeps unchanged saved categories exactly and splits edited category text', (
   assert.deepEqual(categoriesForSave('Food, Drinks, Tools', saved), saved);
   assert.deepEqual(categoriesForSave('Food, Tools ,', saved), ['Food', 'Tools']);
   assert.deepEqual(categoriesForSave('', []), []);
+});
+
+const privateCatalog = { name: 'Digital Fortress', sites: [site('public', ['Tools']), site('secret', ['Tools'], { isPrivate: true })] };
+const cardIds = (page: any) => page.elements['site-groups'].querySelectorAll('.site-card').map((card: any) => card.dataset.siteId);
+
+// @spec CLIENT-136 CLIENT-137 CLIENT-138
+it('reveals private sites only after five brand taps and announces each change', async () => {
+  const page = await catalogPage(privateCatalog, { browse: 'all' });
+  assert.deepEqual(cardIds(page), ['managed:public']);
+  assert.equal(page.elements['private-mode-label'].hidden, true);
+
+  await page.tapBrand(4);
+  await page.advance(3_100);
+  await page.tapBrand(1);
+  assert.deepEqual(cardIds(page), ['managed:public']);
+  assert.equal(page.calls.filter(call => call.command === 'set_private_mode').length, 0);
+
+  await page.tapBrand(4);
+  assert.deepEqual(cardIds(page), ['managed:public', 'managed:secret']);
+  assert.deepEqual(page.calls.filter(call => call.command === 'set_private_mode').map(call => call.args.enabled), [true]);
+  assert.equal(page.elements['private-mode-label'].hidden, false);
+  assert.equal(page.elements['private-mode-status'].textContent, 'Private mode on');
+  assert.equal(page.elements['app-header'].dataset.private, 'true');
+  assert.ok(page.elements['site-groups'].querySelectorAll('.site-card')[1].textContent.includes('Private'));
+
+  await page.tapBrand(5);
+  assert.deepEqual(cardIds(page), ['managed:public']);
+  assert.equal(page.elements['private-mode-label'].hidden, true);
+  assert.equal(page.elements['private-mode-status'].textContent, 'Private mode off');
+});
+
+// @spec CLIENT-136
+it('filters private sites from category counts and cards while inactive', async () => {
+  const page = await catalogPage(privateCatalog);
+  const categories = page.elements['site-groups'].querySelectorAll('.category-card');
+  assert.equal(categories.length, 1);
+  assert.match(categories[0].textContent, /1 site\b/);
+  categories[0].click();
+  await settle();
+  assert.deepEqual(cardIds(page), ['managed:public']);
+  await page.tapBrand(5);
+  assert.deepEqual(cardIds(page), ['managed:public', 'managed:secret']);
+  assert.match(page.elements['site-groups'].querySelectorAll('.site-card')[0].textContent, /public/);
+});
+
+// @spec CLIENT-137
+it('ignores the private gesture on the sign-in panel, in the tab overview, and while a website is shown', async () => {
+  let viewerVisible = false;
+  const page = await catalogPage(privateCatalog, { browse: 'all', commands: {
+    get_embedded_tabs: () => ({ tabs: [{ id: 'managed:public', siteName: 'Public' }], selectedId: 'managed:public', viewerVisible }),
+  } });
+  await page.tickNetwork();
+  await page.tapBrand(4);
+  await page.elements['catalog-tabs'].children[0].click();
+  await page.tapBrand(1);
+  assert.deepEqual(cardIds(page), ['managed:public']);
+  assert.equal(page.calls.filter(call => call.command === 'set_private_mode').length, 0);
+  await page.elements['catalog-tabs'].children[1].children[0].click();
+  await page.tapBrand(4);
+  assert.equal(page.calls.filter(call => call.command === 'set_private_mode').length, 0);
+  await page.tapBrand(1);
+  assert.equal(page.calls.filter(call => call.command === 'set_private_mode').length, 1);
+
+  viewerVisible = true;
+  await page.tickNetwork();
+  await page.tapBrand(5);
+  assert.equal(page.calls.filter(call => call.command === 'set_private_mode').length, 1);
+
+  viewerVisible = false;
+  await page.tickNetwork();
+  await page.elements['signout-button'].click();
+  await settle();
+  await page.tapBrand(5);
+  assert.equal(page.calls.filter(call => call.command === 'set_private_mode').length, 1);
+});
+
+// @spec CLIENT-137
+it('toggles private mode with Ctrl+Shift+N on desktop only', async () => {
+  const desktop = await catalogPage(privateCatalog, { browse: 'all', commands: { platform: () => 'linux' } });
+  await desktop.key({ key: 'N', ctrlKey: true, shiftKey: true });
+  assert.deepEqual(cardIds(desktop), ['managed:public', 'managed:secret']);
+  await desktop.elements['settings-button'].click();
+  await desktop.key({ key: 'n', ctrlKey: true, shiftKey: true });
+  assert.equal(desktop.elements['private-mode-status'].textContent, 'Private mode off');
+
+  const android = await catalogPage(privateCatalog, { browse: 'all' });
+  await android.key({ key: 'N', ctrlKey: true, shiftKey: true });
+  assert.deepEqual(cardIds(android), ['managed:public']);
+});
+
+// @spec CLIENT-140
+it('closes every tab and returns to the top level when private mode ends', async () => {
+  const page = await catalogPage(privateCatalog);
+  await page.tapBrand(5);
+  page.elements['site-groups'].querySelectorAll('.category-card')[0].click();
+  await settle();
+  assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 0);
+  await page.elements['settings-button'].click();
+  await page.tapBrand(5);
+  const commands = page.calls.map(call => call.command).filter(command => command === 'set_private_mode' || command === 'close_all_embedded_tabs');
+  assert.deepEqual(commands, ['set_private_mode', 'set_private_mode', 'close_all_embedded_tabs']);
+  assert.equal(page.elements['settings-panel'].hidden, true);
+  assert.equal(page.elements['sites-panel'].hidden, false);
+  assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 1);
+  assert.match(page.elements['site-groups'].querySelectorAll('.category-card')[0].textContent, /1 site\b/);
+  assert.ok(!page.calls.some(call => call.command === 'sign_out'));
+});
+
+// @spec CLIENT-141
+it('ends private mode after five idle minutes, excluding time spent in a website', async () => {
+  let viewerVisible = false;
+  const page = await catalogPage(privateCatalog, { browse: 'all', commands: {
+    get_embedded_tabs: () => ({ tabs: [], selectedId: null, viewerVisible }),
+  } });
+  await page.tapBrand(5);
+  viewerVisible = true;
+  for (let minute = 0; minute < 10; minute++) {
+    await page.tickNetwork();
+    await page.advance(60_000);
+  }
+  await page.tickNetwork();
+  assert.deepEqual(cardIds(page), ['managed:public', 'managed:secret']);
+
+  viewerVisible = false;
+  await page.tickNetwork();
+  await page.advance(4 * 60_000);
+  await page.tickNetwork();
+  assert.deepEqual(cardIds(page), ['managed:public', 'managed:secret']);
+  await page.key({ key: 'a' });
+  await page.advance(4 * 60_000);
+  await page.tickNetwork();
+  assert.deepEqual(cardIds(page), ['managed:public', 'managed:secret']);
+  await page.advance(60_000);
+  await page.foreground();
+  await settle();
+  assert.deepEqual(cardIds(page), ['managed:public']);
+  assert.equal(page.calls.filter(call => call.command === 'close_all_embedded_tabs').length, 1);
 });

@@ -52,6 +52,8 @@ export interface SessionView {
   /** Unix seconds of the last successful refresh. */
   refreshedAt?: number | null;
   warning?: string | null;
+  /** In-memory private mode reported by the host. */
+  privateMode?: boolean;
 }
 
 export type ProfileStatus = 'signedOut' | 'loading' | 'upToDate' | 'stale' | 'signInRequired' | 'failed';
@@ -120,4 +122,6 @@ export interface TabSnapshot {
   selectedId: string | null;
   warning?: string | null;
   restorationPending?: boolean;
+  /** Whether a website (rather than the catalog) is in the foreground. */
+  viewerVisible?: boolean;
 }
