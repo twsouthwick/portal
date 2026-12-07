@@ -246,6 +246,7 @@ async function catalogPage(manifest: any, {
     async focus() { await listeners.focus?.(); },
     async advance(ms: number) { now += ms; await settle(); },
     async key(event: Record<string, unknown>) { await listeners['document:keydown']?.({ preventDefault() {}, ...event }); await settle(); },
+    async fire(name: string) { await listeners[`document:${name}`]?.({}); await settle(); },
     async tapBrand(times = 5) { for (let i = 0; i < times; i++) { await page_click(elements['brand-mark']); } },
     async foreground() { document.hidden = false; await listeners['document:visibilitychange']?.(); },
     /** Mirrors the Android host: pops WebView history when possible, otherwise reports an app exit. */
@@ -2779,6 +2780,62 @@ it('keeps Close all available when only hidden tabs failed to close', async () =
   await action('retry').click();
   await settle();
   assert.ok(page.calls.some(call => call.command === 'close_all_embedded_tabs'));
+});
+
+// @spec CLIENT-140
+it('retries closing surviving tabs when leaving private mode could not close them', async () => {
+  const page = await catalogPage(privateCatalog, { browse: 'all', commands: {
+    get_embedded_tabs: () => ({ tabs: [{ id: 'managed:public', siteName: 'Public' }], selectedId: null, warning: 'Some tabs could not be closed. Busy.', closePending: true }),
+  } });
+  await page.tickNetwork();
+  const buttons = page.elements['catalog-tabs'].children[1].children.filter((child: any) => child.getAttribute('data-tab-action'));
+  const retry = buttons.find((button: any) => button.getAttribute('data-tab-action') === 'retry');
+  assert.equal(retry.textContent, 'Retry closing tabs');
+  await retry.click();
+  await settle();
+  assert.ok(page.calls.some(call => call.command === 'close_all_embedded_tabs'));
+  assert.ok(!page.calls.some(call => call.command === 'save_embedded_tabs'));
+});
+
+// @spec CLIENT-137
+it('allows the private gesture in Settings after returning from a website', async () => {
+  let viewerVisible = true;
+  const page = await catalogPage(privateCatalog, { browse: 'all', commands: {
+    get_embedded_tabs: () => ({ tabs: [], selectedId: null, viewerVisible }),
+  } });
+  await page.tickNetwork();
+  viewerVisible = false;
+  await page.elements['settings-button'].click();
+  await settle();
+  await page.tickNetwork();
+  await page.tapBrand(5);
+  assert.equal(page.calls.filter(call => call.command === 'set_private_mode').length, 1);
+});
+
+// @spec CLIENT-137 CLIENT-140
+it('accepts a catalog update computed before a newer private-mode change', async () => {
+  const page = await catalogPage(privateCatalog, { browse: 'all', commands: {
+    set_private_mode: (args: any) => ({ revision: 50, privateMode: args.enabled }),
+  } });
+  await page.tapBrand(5);
+  const updated = { ...privateCatalog, sites: [...privateCatalog.sites, site('added', ['Tools'])] };
+  await page.emit('session-view', { revision: 49, status: 'upToDate', manifest: updated, privateMode: false });
+  assert.deepEqual(cardIds(page), ['managed:added', 'managed:public', 'managed:secret']);
+  assert.equal(page.elements['private-mode-label'].hidden, false);
+});
+
+// @spec CLIENT-141
+it('treats pointer movement, wheel and scrolling as private-mode activity', async () => {
+  const page = await catalogPage(privateCatalog, { browse: 'all' });
+  await page.tapBrand(5);
+  for (const name of ['pointermove', 'wheel', 'scroll']) {
+    await page.advance(4 * 60_000);
+    await page.fire(name);
+  }
+  await page.advance(4 * 60_000);
+  await page.foreground();
+  await settle();
+  assert.deepEqual(cardIds(page), ['managed:public', 'managed:secret']);
 });
 
 // @spec CLIENT-137

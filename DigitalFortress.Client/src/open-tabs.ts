@@ -107,13 +107,13 @@ export function renderTabStrip(
   const closeAll = document.createElement('button');
   closeAll.type = 'button';
   closeAll.textContent = 'Close all';
-  closeAll.disabled = snapshot.tabs.length === 0 && !snapshot.warning && !snapshot.restorationPending && !snapshot.hiddenTabs;
+  closeAll.disabled = snapshot.tabs.length === 0 && !snapshot.warning && !snapshot.restorationPending && !snapshot.hiddenTabs && !snapshot.closePending;
   closeAll.setAttribute('data-tab-action', 'all');
   controls.set('all:', closeAll);
   closeAll.addEventListener('click', () => runControl('close_all_embedded_tabs'));
   panel.append(dismiss, list, closeAll);
-  // @spec CLIENT-140: hidden private tabs that failed to close keep Close all and retry available.
-  if (snapshot.warning || snapshot.restorationPending || snapshot.hiddenTabs) {
+  // @spec CLIENT-140: tabs that failed to close on private-mode exit keep Close all and retry available.
+  if (snapshot.warning || snapshot.restorationPending || snapshot.hiddenTabs || snapshot.closePending) {
     const warning = document.createElement('p');
     warning.setAttribute('role', 'status');
     warning.textContent = snapshot.warning
@@ -122,7 +122,7 @@ export function renderTabStrip(
     retry.type = 'button';
     const [label, command] = snapshot.restorationPending
       ? ['Retry restoring tabs', 'restore_embedded_tabs']
-      : snapshot.hiddenTabs
+      : snapshot.hiddenTabs || snapshot.closePending
         ? ['Retry closing tabs', 'close_all_embedded_tabs']
         : ['Retry saving tabs', 'save_embedded_tabs'];
     retry.textContent = label;
@@ -193,7 +193,7 @@ export function renderTabStrip(
       }
     }
   });
-  root.hidden = snapshot.tabs.length === 0 && !snapshot.warning && !snapshot.restorationPending && !snapshot.hiddenTabs;
+  root.hidden = snapshot.tabs.length === 0 && !snapshot.warning && !snapshot.restorationPending && !snapshot.hiddenTabs && !snapshot.closePending;
   root.replaceChildren(trigger, panel, error);
   overview.render = () => {
     panel.hidden = !overview.open;

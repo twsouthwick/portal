@@ -34,16 +34,17 @@ let viewerVisible = false;
 
 /** @spec CLIENT-126 CLIENT-129 CLIENT-130 CLIENT-131 */
 async function refreshOpenTabs() {
-  if (!invoke || tabsPolling || document.hidden || digitalFortressView.hidden || sitesPanel.hidden) return;
+  // Settings hides the catalog but keeps polling so the private gesture sees the current viewer state.
+  if (!invoke || tabsPolling || document.hidden || digitalFortressView.hidden) return;
   tabsPolling = true;
   const epoch = preferenceEpoch;
   try {
     const snapshot = await invoke<TabSnapshot>('get_embedded_tabs');
-    if (epoch !== preferenceEpoch || view?.status === 'signedOut' || digitalFortressView.hidden || sitesPanel.hidden) return;
+    if (epoch !== preferenceEpoch || view?.status === 'signedOut' || digitalFortressView.hidden) return;
     const serialized = JSON.stringify(snapshot);
     viewerVisible = snapshot.viewerVisible === true;
     if (viewerVisible && snapshot.windowFocused !== false) notePrivateActivity();
-    if (serialized !== lastTabs) {
+    if (!sitesPanel.hidden && serialized !== lastTabs) {
       renderTabStrip($('catalog-tabs'), snapshot, controlOpenTab, $('settings-button'));
       lastTabs = serialized;
     }
@@ -154,6 +155,8 @@ let migrationError: string | null = null;
 let scopeWarning: string | null = null;
 let browsePreference = 'automatic';
 let latestViewRevision = -1;
+/** Revision of the host state that supplied the current private-mode flag. */
+let privateModeRevision = -1;
 let settingsOpen = false;
 let pendingSiteId: string | null = null;
 let renderedCategoryLayout: boolean | undefined;
@@ -304,7 +307,13 @@ function setView(next: SessionView | null | undefined): boolean {
   } else if (rangesKey(view?.manifest) !== rangesKey(next.manifest)) {
     homeNetwork = false;
   }
-  view = next;
+  if (next.revision! > privateModeRevision) {
+    privateModeRevision = next.revision!;
+    view = next;
+  } else {
+    // A catalog computed before a newer private-mode change keeps the newer mode.
+    view = { ...next, privateMode: privateMode() };
+  }
   return true;
 }
 
@@ -906,9 +915,9 @@ async function togglePrivateMode() {
 /** Applies the host's private-mode result unless a newer session view already arrived.
  * @spec CLIENT-140 */
 function applyPrivateModeChange(change: PrivateModeChange) {
-  if (Number.isSafeInteger(change.revision) && change.revision > latestViewRevision) {
-    latestViewRevision = change.revision;
-    view = { ...currentView(), privateMode: change.privateMode, revision: change.revision };
+  if (Number.isSafeInteger(change.revision) && change.revision > privateModeRevision) {
+    privateModeRevision = change.revision;
+    view = { ...currentView(), privateMode: change.privateMode };
   }
   return privateMode();
 }
@@ -1388,7 +1397,9 @@ document.addEventListener('visibilitychange', async () => {
   if (privateIdleExpired()) await exitPrivateMode();
   return checkHomeNetwork();
 });
-for (const name of ['pointerdown', 'touchstart']) document.addEventListener(name, notePrivateActivity);
+for (const name of ['pointerdown', 'pointermove', 'touchstart', 'wheel', 'scroll']) {
+  document.addEventListener(name, notePrivateActivity, { capture: true, passive: true });
+}
 brandMark.addEventListener('click', tapBrand);
 document.addEventListener('keydown', event => {
   notePrivateActivity();

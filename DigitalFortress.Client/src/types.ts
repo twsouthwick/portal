@@ -126,4 +126,6 @@ export interface TabSnapshot {
   viewerVisible?: boolean;
   windowFocused?: boolean;
   hiddenTabs?: boolean;
+  /** Leaving private mode could not close every tab; retrying should close them, not save them. */
+  closePending?: boolean;
 }

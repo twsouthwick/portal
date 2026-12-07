@@ -192,6 +192,8 @@ pub struct EmbeddedViewState {
     warning: Arc<Mutex<Option<String>>>,
     pending_restore: Arc<Mutex<Option<SavedTabs>>>,
     closed_before_restore: Arc<Mutex<Vec<String>>>,
+    /// Leaving private mode could not close every tab; Close all must be retried.
+    close_pending: Arc<AtomicBool>,
     #[cfg(any(target_os = "android", test))]
     native_close_all_revision: Arc<Mutex<Option<u64>>>,
 }
@@ -228,6 +230,7 @@ pub struct TabSnapshot {
     viewer_visible: bool,
     window_focused: bool,
     hidden_tabs: bool,
+    close_pending: bool,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -778,7 +781,7 @@ mod frame_tests {
             ids: vec!["managed:a".into(), "managed:secret".into(), "managed:b".into()],
             selected_id: Some("managed:secret".into()),
         };
-        let saved = without_private_tabs(&embedded, &list).unwrap();
+        let saved = without_private_tabs(&embedded, &list, &[]).unwrap();
         assert_eq!(saved.ids, ["managed:a", "managed:b"]);
         // A saved list with tabs must name a selection, so the nearest public tab is chosen.
         assert_eq!(saved.selected_id.as_deref(), Some("managed:b"));
@@ -786,9 +789,23 @@ mod frame_tests {
             ids: vec!["managed:secret".into()],
             selected_id: Some("managed:secret".into()),
         };
-        assert_eq!(without_private_tabs(&embedded, &only_private).unwrap(), SavedTabs::default());
+        assert_eq!(without_private_tabs(&embedded, &only_private, &[]).unwrap(), SavedTabs::default());
         let list = SavedTabs { selected_id: Some("managed:a".into()), ..list };
-        assert_eq!(without_private_tabs(&embedded, &list).unwrap().selected_id.as_deref(), Some("managed:a"));
+        assert_eq!(without_private_tabs(&embedded, &list, &[]).unwrap().selected_id.as_deref(), Some("managed:a"));
+    }
+
+    // @spec CLIENT-139
+    #[test]
+    fn persisted_tabs_omit_unrestored_tabs_the_manifest_marks_private() {
+        let embedded = EmbeddedViewState::default();
+        *embedded.tabs.lock().unwrap() = vec![test_tab("managed:a")];
+        let pending = SavedTabs {
+            ids: vec!["managed:a".into(), "managed:now-private".into()],
+            selected_id: Some("managed:now-private".into()),
+        };
+        let saved = without_private_tabs(&embedded, &pending, &["managed:now-private".into()]).unwrap();
+        assert_eq!(saved.ids, ["managed:a"]);
+        assert_eq!(saved.selected_id.as_deref(), Some("managed:a"));
     }
 
     // @spec CLIENT-139
@@ -2266,6 +2283,7 @@ async fn close_all_unlocked<R: tauri::Runtime>(
         .warning
         .lock()
         .map_err(|_| "Open tabs are unavailable.")? = None;
+    embedded.close_pending.store(false, Ordering::SeqCst);
     *embedded
         .restored
         .lock()
@@ -2352,8 +2370,14 @@ fn without_ids(list: &SavedTabs, ids: &[String]) -> SavedTabs {
 
 /// Private tabs never reach durable storage; a private selection is saved as the nearest public tab.
 /// @spec CLIENT-139
-fn without_private_tabs(embedded: &EmbeddedViewState, list: &SavedTabs) -> Result<SavedTabs, String> {
-    Ok(without_ids(list, &private_tab_ids(embedded)?))
+fn without_private_tabs(
+    embedded: &EmbeddedViewState,
+    list: &SavedTabs,
+    manifest_private_ids: &[String],
+) -> Result<SavedTabs, String> {
+    let mut ids = private_tab_ids(embedded)?;
+    ids.extend(manifest_private_ids.iter().cloned());
+    Ok(without_ids(list, &ids))
 }
 
 /// Refreshes managed tab privacy from the current manifest.
@@ -2411,9 +2435,11 @@ async fn persist_tab_record(
     origin: &DigitalFortressOrigin,
     embedded: &EmbeddedViewState,
 ) -> Result<(), String> {
-    if let Some(ids) = session.private_site_ids(origin).await {
-        apply_site_privacy(embedded, &ids)?;
+    let manifest_private_ids = session.private_site_ids(origin).await;
+    if let Some(ids) = &manifest_private_ids {
+        apply_site_privacy(embedded, ids)?;
     }
+    let manifest_private_ids = manifest_private_ids.unwrap_or_default();
     let live = tab_list(embedded)?;
     let scope = embedded
         .scope
@@ -2458,7 +2484,7 @@ async fn persist_tab_record(
         },
     );
     let result = session
-        .save_tabs(origin, &scope, &without_private_tabs(embedded, &list)?)
+        .save_tabs(origin, &scope, &without_private_tabs(embedded, &list, &manifest_private_ids)?)
         .await;
     *embedded
         .saved
@@ -2670,6 +2696,7 @@ pub async fn get_embedded_tabs(
         viewer_visible: viewer_was_visible,
         window_focused,
         hidden_tabs,
+        close_pending: embedded.close_pending.load(Ordering::SeqCst),
     })
 }
 
@@ -3101,6 +3128,7 @@ pub async fn set_private_mode(
                 .lock()
                 .map_err(|_| "Open tabs are unavailable.")? =
                 Some(format!("Some tabs could not be closed. {error}"));
+            embedded.close_pending.store(true, Ordering::SeqCst);
             let _ = show_catalog_unlocked(&app).await;
         }
     }

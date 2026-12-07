@@ -958,20 +958,20 @@ restore such a tab in its shared selection path (including reopening it from
 the catalog, the fallback after closing the selected tab, and Android native
 tab controls) and omits it from the open-tab snapshot and tab overview. In
 either mode, tab persistence writes the restoration list without private-site
-tabs; a private selected tab is saved as the nearest remaining non-private tab,
+tabs, including not-yet-restored entries the current manifest marks private; a private selected tab is saved as the nearest remaining non-private tab,
 or no selection when none remains.
 
 **Exiting resets the app, not the embedded session.** The host performs the
 exit as one command: it leaves private mode, returns a new session-view
 revision so an older catalog snapshot cannot restore private mode in the
-frontend, hides the embedded viewer, and performs the website-tabs Close all
+frontend (the frontend still applies that snapshot's catalog), hides the embedded viewer, and performs the website-tabs Close all
 action, which closes every open tab, releases its webview and Back history,
 and persists an empty restart-restoration list. Because private mode ends
 before tabs close, a private-site tab that fails to close is already hidden
 and unselectable, and the viewer is hidden again after the failure. The host
-keeps the failure as the tab warning and reports that hidden tabs remain, so
-the tab switcher stays available with Close all and a retry even when no tab
-is visible; the exit is not undone. It then
+keeps the failure as the tab warning and reports that closing is pending and
+whether hidden tabs remain, so the tab switcher stays available with Close all
+and a retry that repeats Close all, even when no tab is visible; the exit is not undone. It then
 closes the app chooser and Settings, drops category and site selections,
 discards the Digital Fortress navigation history entries, and shows the
 catalog's top level. Exiting does not clear embedded cookies or browsing
@@ -981,7 +981,8 @@ written to the restart-restoration list. Digital Fortress sign-in, the manifest
 cache, profile, and device preferences are kept.
 
 **Automatic exit.** Private mode also exits with the same reset after five
-minutes without pointer, touch, or keyboard input in the Digital Fortress UI.
+minutes without pointer (including movement), touch, wheel, scrolling, or
+keyboard input in the Digital Fortress UI.
 The timer pauses while the embedded viewer is in the foreground of the
 focused app window, because
 input inside remote content cannot be observed, and restarts when the viewer
