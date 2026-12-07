@@ -73,10 +73,11 @@ class EmbeddedSiteViewerTest {
         }.flatten().filterIsInstance<WebView>().toList()
 
     private fun selected(activity: AppCompatActivity): WebView =
-        views(activity).single { (it.parent.parent as View).visibility == View.VISIBLE }
+        views(activity).single { EmbeddedFrame.frameOf(it)?.visibility == View.VISIBLE }
 
-    private fun control(view: WebView, tag: String): View =
-        (view.parent.parent as View).findViewWithTag(tag)
+    private fun frameView(view: WebView): View = requireNotNull(EmbeddedFrame.frameOf(view))
+
+    private fun control(view: WebView, tag: String): View = frameView(view).findViewWithTag(tag)
 
     // @spec CLIENT-125 CLIENT-127 CLIENT-135
     @Test
@@ -251,7 +252,7 @@ class EmbeddedSiteViewerTest {
 
         EmbeddedSiteViewer.setAuthorizedTabIds(setOf("managed:b"))
         control(selectedView, "embedded-tab-count").performClick()
-        val frame = selectedView.parent.parent as View
+        val frame = frameView(selectedView)
         assertNull(frame.findViewWithTag<View>("embedded-tab:managed:a"))
         assertNotNull(frame.findViewWithTag<View>("embedded-tab:managed:b"))
 

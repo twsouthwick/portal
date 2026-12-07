@@ -64,6 +64,7 @@ navigation only; update it when references or spec ranges change.
 - `DigitalFortress.Client/src/open-tabs.css`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/main/java/app/swick/digitalfortress/client/EmbeddedFrame.kt`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/main/java/app/swick/digitalfortress/client/EmbeddedSiteViewer.kt`
+- `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/main/java/app/swick/digitalfortress/client/TabOverview.kt`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/android/src/main/AndroidManifest.xml`
 - `DigitalFortress.Client/src-tauri/embedded-cookie-clear/` — Android WebView cookie clearing
 - `DigitalFortress.AppHost/Authelia/configuration.yml` — `digital-fortress-native` redirect URIs
