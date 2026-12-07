@@ -2667,16 +2667,20 @@ it('ignores the private gesture on the sign-in panel, in the tab overview, and w
 });
 
 // @spec CLIENT-137
-it('toggles private mode with Ctrl+Shift+N on desktop only', async () => {
-  const desktop = await catalogPage(privateCatalog, { browse: 'all', commands: { platform: () => 'linux' } });
-  await desktop.key({ key: 'N', ctrlKey: true, shiftKey: true });
-  assert.deepEqual(cardIds(desktop), ['managed:public', 'managed:secret']);
-  await desktop.elements['settings-button'].click();
-  await desktop.key({ key: 'n', ctrlKey: true, shiftKey: true });
-  assert.equal(desktop.elements['private-mode-status'].textContent, 'Private mode off');
+it('toggles private mode with Ctrl+Shift+P on desktop only', async () => {
+  for (const platform of ['linux', 'windows']) {
+    const desktop = await catalogPage(privateCatalog, { browse: 'all', commands: { platform: () => platform } });
+    await desktop.key({ key: 'N', ctrlKey: true, shiftKey: true });
+    assert.deepEqual(cardIds(desktop), ['managed:public']);
+    await desktop.key({ key: 'P', ctrlKey: true, shiftKey: true });
+    assert.deepEqual(cardIds(desktop), ['managed:public', 'managed:secret']);
+    await desktop.elements['settings-button'].click();
+    await desktop.key({ key: 'p', ctrlKey: true, shiftKey: true });
+    assert.equal(desktop.elements['private-mode-status'].textContent, 'Private mode off');
+  }
 
   const android = await catalogPage(privateCatalog, { browse: 'all' });
-  await android.key({ key: 'N', ctrlKey: true, shiftKey: true });
+  await android.key({ key: 'P', ctrlKey: true, shiftKey: true });
   assert.deepEqual(cardIds(android), ['managed:public']);
 });
 

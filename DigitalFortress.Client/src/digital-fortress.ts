@@ -1387,7 +1387,7 @@ for (const name of ['pointerdown', 'touchstart']) document.addEventListener(name
 brandMark.addEventListener('click', tapBrand);
 document.addEventListener('keydown', event => {
   notePrivateActivity();
-  if ((platform === 'linux' || platform === 'windows') && event.ctrlKey && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'n') {
+  if ((platform === 'linux' || platform === 'windows') && event.ctrlKey && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'p') {
     event.preventDefault();
     void togglePrivateMode();
     return;
