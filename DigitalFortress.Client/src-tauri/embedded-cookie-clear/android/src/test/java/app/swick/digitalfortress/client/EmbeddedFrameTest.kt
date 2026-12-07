@@ -128,9 +128,37 @@ class EmbeddedFrameTest {
         assertTrue(embedded.isFinishing)
     }
 
-    // @spec CLIENT-122
+    // @spec CLIENT-064 CLIENT-065 CLIENT-122
     @Test
-    fun backCannotReachOldHistoryWhileHomeOrItsRedirectIsLoading() {
+    fun backReturnsToDigitalFortressWhileHomeIsPending() {
+        for (platformBack in listOf(false, true)) {
+            val digitalFortress = activity()
+            val embedded = activity()
+            val view = WebView(embedded)
+            embedded.setContentView(view)
+            EmbeddedFrame.attach(embedded, view, "Media", "https://media.example.com/start")
+            shadowOf(view).pushEntryToHistory("https://media.example.com/first")
+            shadowOf(view).pushEntryToHistory("https://media.example.com/second")
+            CookieManager.getInstance().setCookie("https://media.example.com", "session=retained")
+
+            button(view, "Home").performClick()
+            EmbeddedFrame.loadFinished(view, "https://media.example.com/second")
+            if (platformBack) {
+                EmbeddedFrame.loadStarted(view, "https://media.example.com/redirect")
+                embedded.onBackPressedDispatcher.onBackPressed()
+            } else {
+                button(view, "Back").performClick()
+            }
+            assertTrue(embedded.isFinishing)
+            assertFalse(digitalFortress.isFinishing)
+            assertEquals("https://media.example.com/start", view.url)
+            assertEquals("session=retained", CookieManager.getInstance().getCookie("https://media.example.com"))
+        }
+    }
+
+    // @spec CLIENT-064 CLIENT-122
+    @Test
+    fun homeRedirectDiscardsOldHistoryOnlyWhenTheCurrentLoadFinishes() {
         val embedded = activity()
         val view = WebView(embedded)
         embedded.setContentView(view)
@@ -140,21 +168,44 @@ class EmbeddedFrameTest {
 
         button(view, "Home").performClick()
         EmbeddedFrame.loadFinished(view, "https://media.example.com/second")
-        button(view, "Back").performClick()
-        embedded.onBackPressedDispatcher.onBackPressed()
         assertEquals("https://media.example.com/start", view.url)
-        assertFalse(embedded.isFinishing)
+        assertTrue(EmbeddedFrame.isHomePending(view))
 
         EmbeddedFrame.loadStarted(view, "https://media.example.com/start")
         EmbeddedFrame.loadStarted(view, "https://media.example.com/redirect")
         EmbeddedFrame.loadFinished(view, "https://media.example.com/start")
-        button(view, "Back").performClick()
-        assertFalse(embedded.isFinishing)
+        assertTrue(EmbeddedFrame.isHomePending(view))
         shadowOf(view).pushEntryToHistory("https://media.example.com/redirect")
         EmbeddedFrame.loadFinished(view, "https://media.example.com/redirect")
         assertFalse(view.canGoBack())
         embedded.onBackPressedDispatcher.onBackPressed()
         assertTrue(embedded.isFinishing)
+    }
+
+    // @spec CLIENT-064 CLIENT-122
+    @Test
+    fun normalizedHomeAndDirectRedirectCompletionRestoreNormalBackNavigation() {
+        for (destination in listOf("https://media.example.com/", "https://media.example.com/landing")) {
+            val embedded = activity()
+            val view = WebView(embedded)
+            embedded.setContentView(view)
+            EmbeddedFrame.attach(embedded, view, "Media", "https://media.example.com")
+            shadowOf(view).pushEntryToHistory("https://media.example.com/old")
+            button(view, "Home").performClick()
+            // Android may normalize the URL or start directly at a redirect destination.
+            EmbeddedFrame.loadStarted(view, destination)
+            shadowOf(view).pushEntryToHistory(destination)
+            EmbeddedFrame.loadFinished(view, destination)
+            assertFalse(EmbeddedFrame.isHomePending(view))
+            assertFalse(view.canGoBack())
+
+            shadowOf(view).pushEntryToHistory("https://media.example.com/next")
+            button(view, "Back").performClick()
+            assertEquals(destination, view.url)
+            assertFalse(embedded.isFinishing)
+            embedded.onBackPressedDispatcher.onBackPressed()
+            assertTrue(embedded.isFinishing)
+        }
     }
 
     // @spec CLIENT-087 CLIENT-088
