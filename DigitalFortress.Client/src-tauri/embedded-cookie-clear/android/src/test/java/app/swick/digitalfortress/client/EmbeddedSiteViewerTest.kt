@@ -238,6 +238,30 @@ class EmbeddedSiteViewerTest {
         assertFalse(messages.single().toString().contains("https://"))
     }
 
+    // @spec CLIENT-126 CLIENT-133 CLIENT-139
+    @Test
+    fun nativeOverviewAndSelectionRespectTheHostAuthorizedTabList() {
+        val activity = catalog().get()
+        open(activity, "managed:a")
+        open(activity, "managed:b")
+        val selectedView = selected(activity)
+
+        EmbeddedSiteViewer.setAuthorizedTabIds(setOf("managed:b"))
+        control(selectedView, "embedded-tab-count").performClick()
+        val frame = selectedView.parent.parent as View
+        assertNull(frame.findViewWithTag<View>("embedded-tab:managed:a"))
+        assertNotNull(frame.findViewWithTag<View>("embedded-tab:managed:b"))
+
+        var failure: String? = null
+        EmbeddedSiteViewer.selectTab(activity, "managed:a", {}, { failure = it })
+        assertNotNull(failure)
+        assertSame(selectedView, selected(activity))
+
+        EmbeddedSiteViewer.setAuthorizedTabIds(setOf("managed:a"))
+        assertFalse(EmbeddedSiteViewer.tabs().viewerVisible)
+        assertEquals(View.VISIBLE, activity.window.decorView.findViewWithTag<View>("catalog").visibility)
+    }
+
     // @spec CLIENT-128 CLIENT-129 CLIENT-133
     @Test
     @Config(shadows = [RetryableWebViewShadow::class])

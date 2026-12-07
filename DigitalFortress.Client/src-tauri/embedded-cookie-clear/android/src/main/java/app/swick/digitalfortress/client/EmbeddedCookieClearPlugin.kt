@@ -53,6 +53,11 @@ class TabWarningArgs {
     var warning: String? = null
 }
 
+@InvokeArg
+class AuthorizedTabIdsArgs {
+    lateinit var ids: List<String>
+}
+
 @TauriPlugin
 class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activity) {
     private var mutationChannel: Channel? = null
@@ -72,6 +77,13 @@ class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activit
     fun setTabWarning(invoke: Invoke) {
         val args = invoke.parseArgs(TabWarningArgs::class.java)
         control(invoke) { EmbeddedSiteViewer.setTabWarning(args.warning) }
+    }
+
+    // @spec CLIENT-126 CLIENT-133 CLIENT-139
+    @Command
+    fun setAuthorizedTabIds(invoke: Invoke) {
+        val args = invoke.parseArgs(AuthorizedTabIdsArgs::class.java)
+        control(invoke) { EmbeddedSiteViewer.setAuthorizedTabIds(args.ids.toSet()) }
     }
 
     override fun onDestroy(activity: AppCompatActivity) {

@@ -35,6 +35,12 @@ struct TabWarningArgs<'a> {
 
 #[cfg(target_os = "android")]
 #[derive(serde::Serialize)]
+struct AuthorizedTabIdsArgs<'a> {
+    ids: &'a [String],
+}
+
+#[cfg(target_os = "android")]
+#[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct OpenSiteArgs<'a> {
     site_url: &'a str,
@@ -203,6 +209,20 @@ pub async fn set_tab_warning<R: Runtime>(
     warning: Option<&str>,
 ) -> Result<(), String> {
     tab_command(app, "setTabWarning", TabWarningArgs { warning }).await
+}
+
+#[cfg(target_os = "android")]
+/// @spec CLIENT-126 CLIENT-133 CLIENT-139
+pub async fn set_authorized_tab_ids<R: Runtime>(
+    app: &AppHandle<R>,
+    ids: &[String],
+) -> Result<(), String> {
+    tab_command(
+        app,
+        "setAuthorizedTabIds",
+        AuthorizedTabIdsArgs { ids },
+    )
+    .await
 }
 
 #[cfg(target_os = "android")]

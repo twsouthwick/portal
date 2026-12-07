@@ -71,6 +71,7 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
         val previousSelection = selectedId
         val previousRetainedSelection = retainedSelectedId
         val previouslyRetained = retained.containsKey(id)
+        val previouslyAuthorized = id in authorizedTabIds
         val entry = retained[id] ?: RetainedTab(id, siteUrl, issuer, name)
         try {
             val siteOrigin = requireNotNull(origin(entry.url))
@@ -172,6 +173,7 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
             view.loadUrl(entry.url)
             openTabs[id] = tab
             retained.putIfAbsent(id, entry)
+            authorizedTabIds.add(id)
             select(id)
         } catch (error: Exception) {
             created?.let { tab ->
@@ -187,6 +189,7 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
             }
             selectedId = previousSelection
             if (!previouslyRetained) retained.remove(id)
+            if (!previouslyAuthorized) authorizedTabIds.remove(id)
             retainedSelectedId = previousRetainedSelection
             previousSelection?.takeIf { openTabs.containsKey(it) }?.let { select(it) }
             throw error
@@ -194,6 +197,7 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
     }
 
     private fun select(id: String) {
+        require(id in authorizedTabIds) { "This website is not available." }
         if (!openTabs.containsKey(id)) {
             val entry = retained[id] ?: error("This website tab is no longer open.")
             addTab(entry.id, entry.url, entry.issuer, entry.name)
@@ -226,7 +230,9 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
     }
 
     private fun refreshTabs() {
-        val info = retained.values.map { TabInfo(it.id, it.name) }
+        val info = retained.values
+            .filter { it.id in authorizedTabIds }
+            .map { TabInfo(it.id, it.name) }
         openTabs.values.forEach { tab ->
             EmbeddedFrame.updateTabs(tab.view, info, selectedId,
                 { userMutation { select(it) } }, { userMutation { closeTab(it) } })
@@ -287,9 +293,11 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
         if (tab != null) release(tab)
         openTabs.remove(id)
         retained.remove(id)
+        authorizedTabIds.remove(id)
         if (retained.isEmpty()) {
             selectedId = null
             retainedSelectedId = null
+            authorizedTabIds.clear()
             viewerVisible = false
             if (active?.get() === this) active = null
             detach()
@@ -333,6 +341,7 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
         if (retained.isEmpty()) {
             selectedId = null
             retainedSelectedId = null
+            authorizedTabIds.clear()
             viewerVisible = false
             if (active?.get() === this) active = null
             detach()
@@ -385,6 +394,7 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
         private data class RetainedTab(val id: String, val url: String, val issuer: String, val name: String)
         private val retained = linkedMapOf<String, RetainedTab>()
         private var retainedSelectedId: String? = null
+        private val authorizedTabIds = mutableSetOf<String>()
         private var mutationChannel: WeakReference<Channel>? = null
         private var tabWarning: String? = null
 
@@ -400,6 +410,16 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
         fun setTabWarning(warning: String?) {
             tabWarning = warning
             active?.get()?.openTabs?.values?.forEach { EmbeddedFrame.setTabWarning(it.view, warning) }
+        }
+
+        fun setAuthorizedTabIds(ids: Set<String>) {
+            if (authorizedTabIds == ids) return
+            authorizedTabIds.clear()
+            authorizedTabIds.addAll(ids)
+            val viewer = active?.get() ?: return
+            val selectedId = viewer.selectedId
+            if (selectedId == null || selectedId !in authorizedTabIds) viewer.returnToCatalog()
+            viewer.refreshTabs()
         }
 
         private fun userMutation(action: () -> Unit) {
@@ -478,6 +498,7 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
             else {
                 retained.clear()
                 retainedSelectedId = null
+                authorizedTabIds.clear()
             }
         }
 
@@ -524,6 +545,7 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
                 val ids = retained.keys.toList()
                 val index = ids.indexOf(siteId)
                 retained.remove(siteId)
+                authorizedTabIds.remove(siteId)
                 if (retainedSelectedId == siteId) {
                     retainedSelectedId = ids.getOrNull(index + 1) ?: ids.getOrNull(index - 1)
                 }
