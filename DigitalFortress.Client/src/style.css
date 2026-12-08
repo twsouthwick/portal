@@ -123,19 +123,37 @@ button:focus-visible {
 }
 
 /* @spec CLIENT-138 */
-.app-header[data-private="true"] {
-  border-bottom: .25rem solid var(--private-border);
-  padding-bottom: .5rem;
-}
-
 .private-label {
-  padding: .1rem .55rem;
-  border: 1px solid var(--private-border);
-  border-radius: 999px;
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  gap: .65rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
   color: var(--private-ink);
-  background: var(--private-bg);
+  background: transparent;
+  font: inherit;
   font-size: .8rem;
   font-weight: 650;
+  cursor: pointer;
+}
+
+.private-label::before,
+.private-label::after {
+  content: "";
+  flex: 1;
+  height: .25rem;
+  background: var(--private-border);
+}
+
+.private-label:hover {
+  text-decoration: underline;
+}
+
+.private-label:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
 .private-label[hidden] {

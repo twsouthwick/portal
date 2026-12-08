@@ -2783,20 +2783,24 @@ it('toggles private mode with Ctrl+Shift+P on desktop only', async () => {
   assert.deepEqual(cardIds(android), ['managed:public']);
 });
 
-// @spec CLIENT-140
-it('closes every tab and returns to the top level when private mode ends', async () => {
+// @spec CLIENT-138 CLIENT-140
+it('exits private mode from its header button and returns to the top level', async () => {
   const page = await catalogPage(privateCatalog);
   await page.tapBrand(5);
+  assert.equal(page.elements['private-mode-label'].attributes['aria-label'], 'Exit private mode');
   page.elements['site-groups'].querySelectorAll('.category-card')[0].click();
   await settle();
   assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 0);
   await page.elements['settings-button'].click();
-  await page.tapBrand(5);
+  await page.elements['private-mode-label'].click();
+  await settle();
   // The host closes every tab as part of leaving private mode.
   const commands = page.calls.map(call => call.command).filter(command => command === 'set_private_mode' || command === 'close_all_embedded_tabs');
   assert.deepEqual(commands, ['set_private_mode', 'set_private_mode']);
   assert.equal(page.elements['settings-panel'].hidden, true);
   assert.equal(page.elements['sites-panel'].hidden, false);
+  assert.equal(page.elements['private-mode-label'].hidden, true);
+  assert.equal(page.activeElement, page.elements['brand-mark']);
   assert.equal(page.elements['site-groups'].querySelectorAll('.category-card').length, 1);
   assert.match(page.elements['site-groups'].querySelectorAll('.category-card')[0].textContent, /1 site\b/);
   assert.ok(!page.calls.some(call => call.command === 'sign_out'));

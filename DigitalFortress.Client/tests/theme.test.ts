@@ -143,6 +143,7 @@ it('gives private mode a distinct header color that keeps CLIENT-055 contrast', 
   for (const [name, colors] of Object.entries(themes(theme))) {
     for (const [foreground, background, minimum] of [
       ['--private-ink', '--private-bg', 4.5], ['--text', '--private-bg', 4.5], ['--muted', '--private-bg', 4.5],
+      ['--private-ink', '--bg', 4.5],
       ['--private-border', '--bg', 3], ['--private-border', '--private-bg', 3],
     ] as [string, string, number][]) {
       const ratio = contrast(rgb(colors[foreground]), rgb(colors[background]));

@@ -490,6 +490,13 @@ let brandTaps: number[] = [];
 let lastPrivateActivity = Date.now();
 let privateBusy = false;
 
+// @spec CLIENT-138 CLIENT-140
+privateLabel.addEventListener('click', async () => {
+  if (!privateMode()) return;
+  await exitPrivateMode();
+  if (!privateMode()) brandMark.focus();
+});
+
 function privateMode() {
   return view?.privateMode === true;
 }
