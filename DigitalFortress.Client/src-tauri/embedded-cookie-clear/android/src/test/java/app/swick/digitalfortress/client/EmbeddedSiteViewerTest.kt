@@ -1,5 +1,8 @@
 package app.swick.digitalfortress.client
 
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -320,6 +323,105 @@ class EmbeddedSiteViewerTest {
         view.webViewClient.onPageFinished(view, "https://media.example.com/page")
         view.webChromeClient!!.onReceivedTitle(view, "A retained title")
         assertEquals("A retained title", (control(view, "embedded-page-title") as TextView).text.toString())
+    }
+
+    private fun popup(view: WebView): WebView {
+        val transport = view.WebViewTransport()
+        val result = Message.obtain(Handler(Looper.getMainLooper())).apply { obj = transport }
+        assertTrue(view.webChromeClient!!.onCreateWindow(view, false, true, result))
+        return requireNotNull(transport.webView)
+    }
+
+    // @spec CLIENT-051 CLIENT-133
+    @Test
+    @Config(shadows = [RetryableWebViewShadow::class])
+    fun popupDestinationsAreConsumedBeforeLoadingAndReleasedExactlyOnce() {
+        val activity = catalog().get()
+        open(activity)
+        val view = selected(activity)
+        for ((index, url) in listOf(
+            "https://media.example.com/popup",
+            "https://identity.example.com/login",
+            "https://external.example.com/popup",
+            "http://external.example.com/popup",
+            "javascript:alert(1)", "file:///private", "https://", "not a URL",
+        ).withIndex()) {
+            val popup = popup(view)
+            val destroyed = RetryableWebViewShadow.destroyCount
+            @Suppress("DEPRECATION")
+            val consumed = if (index % 2 == 0) {
+                popup.webViewClient.shouldOverrideUrlLoading(popup, request(url))
+            } else {
+                popup.webViewClient.shouldOverrideUrlLoading(popup, url)
+            }
+            if (!consumed) popup.loadUrl(url)
+            assertTrue(url, consumed)
+            assertNull(url, shadowOf(popup).lastLoadedUrl)
+            assertEquals(url, destroyed + 1, RetryableWebViewShadow.destroyCount)
+            assertEquals(if (url.startsWith("http") && url != "https://") url else null,
+                shadowOf(activity).nextStartedActivity?.dataString)
+        }
+        val destroyed = RetryableWebViewShadow.destroyCount
+        EmbeddedSiteViewer.close()
+        assertEquals(destroyed + 1, RetryableWebViewShadow.destroyCount)
+    }
+
+    private fun request(url: String, mainFrame: Boolean = true, method: String = "GET") =
+        object : android.webkit.WebResourceRequest {
+            override fun getUrl() = android.net.Uri.parse(url)
+            override fun isForMainFrame() = mainFrame
+            override fun isRedirect() = false
+            override fun hasGesture() = true
+            override fun getMethod() = method
+            override fun getRequestHeaders() = emptyMap<String, String>()
+        }
+
+    // @spec CLIENT-051 CLIENT-133
+    @Test
+    @Config(shadows = [RetryableWebViewShadow::class])
+    fun popupPostGetsAnEmptyResponseBeforeItsExternalHandoffAndCleanup() {
+        val activity = catalog().get()
+        open(activity)
+        val popup = popup(selected(activity))
+        val client = popup.webViewClient
+        val destroyed = RetryableWebViewShadow.destroyCount
+        val destination = "https://media.example.com/form"
+        val response = java.util.concurrent.Executors.newSingleThreadExecutor().let { executor ->
+            try {
+                executor.submit<android.webkit.WebResourceResponse?> {
+                    client.shouldInterceptRequest(popup, request(destination, method = "POST"))
+                }.get()
+            } finally {
+                executor.shutdown()
+            }
+        }
+        assertNotNull(response)
+        assertEquals(403, response!!.statusCode)
+        assertEquals(-1, response.data.read())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(shadowOf(popup).lastLoadedUrl)
+        assertEquals(destination, shadowOf(activity).nextStartedActivity.dataString)
+        assertEquals(destroyed + 1, RetryableWebViewShadow.destroyCount)
+        client.onPageStarted(popup, destination, null)
+        assertNull(shadowOf(activity).nextStartedActivity)
+        assertEquals(destroyed + 1, RetryableWebViewShadow.destroyCount)
+    }
+
+    // @spec CLIENT-051 CLIENT-133
+    @Test
+    @Config(shadows = [RetryableWebViewShadow::class])
+    fun blankPopupCanCloseWithoutOpeningADestinationOrLeakingItsView() {
+        val activity = catalog().get()
+        open(activity)
+        val popup = popup(selected(activity))
+        val destroyed = RetryableWebViewShadow.destroyCount
+        popup.webViewClient.onPageStarted(popup, "about:blank", null)
+        assertNull(shadowOf(activity).nextStartedActivity)
+        assertEquals(destroyed, RetryableWebViewShadow.destroyCount)
+        popup.webChromeClient!!.onCloseWindow(popup)
+        assertEquals(destroyed + 1, RetryableWebViewShadow.destroyCount)
+        EmbeddedSiteViewer.close()
+        assertEquals(destroyed + 2, RetryableWebViewShadow.destroyCount)
     }
 
     // @spec CLIENT-051 CLIENT-133

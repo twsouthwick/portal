@@ -80,6 +80,43 @@ class EmbeddedFrameTest {
         return controller.setup().get()
     }
 
+    // @spec CLIENT-126 CLIENT-134
+    @Test
+    fun overviewUsesTheEntireContentHeightAndDismissalRestoresTheRefreshContainer() {
+        val embedded = activity()
+        val view = WebView(embedded)
+        embedded.setContentView(view)
+        EmbeddedFrame.attach(embedded, view, "Media", closeAllTabs = {})
+        EmbeddedFrame.updateTabs(view, listOf(TabInfo("managed:media", "Media")), "managed:media", {}, {})
+        val frame = view.parent.parent.parent as LinearLayout
+        val overview = frame.findViewWithTag<View>("embedded-tabs")
+        val refresh = frame.findViewWithTag<SwipeRefreshLayout>("embedded-pull-refresh")
+        fun layout() {
+            frame.measure(
+                View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+            )
+            frame.layout(0, 0, 400, 800)
+        }
+        layout()
+        val contentHeight = refresh.height
+        assertTrue(contentHeight > 0)
+        val loadedUrl = shadowOf(view).lastLoadedUrl
+        button(view, "Open tabs (1)").performClick()
+        layout()
+        assertEquals(View.GONE, refresh.visibility)
+        assertEquals(contentHeight, overview.height)
+        assertEquals(frame.height - frame.paddingBottom, overview.bottom)
+        embedded.onBackPressedDispatcher.onBackPressed()
+        layout()
+        assertEquals(View.GONE, overview.visibility)
+        assertEquals(View.VISIBLE, refresh.visibility)
+        assertEquals(contentHeight, refresh.height)
+        assertTrue(button(view, "Open tabs (1)").hasFocus())
+        assertEquals(loadedUrl, shadowOf(view).lastLoadedUrl)
+        assertEquals(0, shadowOf(view).reloadInvocations)
+    }
+
     private fun button(view: WebView, text: String): View {
         val matches = ArrayList<View>()
         (view.parent.parent.parent as View).findViewsWithText(
