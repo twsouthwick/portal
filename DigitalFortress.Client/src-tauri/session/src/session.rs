@@ -15,6 +15,7 @@ use crate::cache::{
     read_cache, read_profile_cache, write_cache, write_profile_cache,
 };
 use crate::credentials::{Account, CacheKey, CredentialStore, StoredSession};
+use crate::external::open_registered_app;
 use crate::manifest::{FetchFailure, FetchOutcome, Manifest, SiteApp, fetch_manifest};
 use crate::metadata::{MetadataError, fetch_native_metadata};
 use crate::oidc::{OidcProvider, PendingSignIn, SignInError};
@@ -1237,9 +1238,24 @@ impl SessionManager {
         Some((site.name.clone(), site.url.clone()?, site.is_private))
     }
 
-    /// Resolves an app only from an available site in the active authorized manifest.
-    /// @spec CLIENT-090 CLIENT-139
-    pub async fn registered_site_app(
+    /// Resolves and opens an app from the active authorized manifest.
+    /// @spec CLIENT-045 CLIENT-090 CLIENT-139
+    pub async fn launch_site_app(
+        &self,
+        origin: &DigitalFortressOrigin,
+        site_id: &str,
+        selection: &SiteApp,
+        open: impl FnMut(&str) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let SiteApp { name, store, scheme, store_id } = selection;
+        let app = self
+            .registered_site_app(origin, site_id, name, store, scheme, store_id)
+            .await
+            .ok_or("This app is not available in the active catalog.")?;
+        open_registered_app(&app, open)
+    }
+
+    async fn registered_site_app(
         &self,
         origin: &DigitalFortressOrigin,
         site_id: &str,
@@ -2290,6 +2306,45 @@ mod tests {
         *digital_fortress.manifest.lock().unwrap() = manifest.to_string();
         manager.refresh(&origin).await;
         assert!(manager.registered_site_app(&origin, "media", "Player", "google", "player://open", "https://store.example/player").await.is_none());
+    }
+
+    // @spec CLIENT-090
+    #[tokio::test]
+    async fn catalog_refresh_rejects_stale_app_selection_before_opening() {
+        let idp = mock_idp().await;
+        let fortress = digital_fortress(&idp, vec![(200, Some("\"v1\"")), (200, Some("\"v2\""))]).await;
+        let dir = tempfile::tempdir().unwrap();
+        let manager = manager(dir.path(), Arc::new(MemoryCredentialStore::default()));
+        let origin = fortress.server.origin();
+        let mut manifest = Manifest::parse(MANIFEST.as_bytes()).unwrap();
+        let original = SiteApp {
+            name: "Player".into(),
+            scheme: "player://open".into(),
+            store: "google".into(),
+            store_id: "https://store.example/player".into(),
+        };
+        manifest.sites[0].apps = vec![original.clone()];
+        *fortress.manifest.lock().unwrap() = serde_json::to_string(&manifest).unwrap();
+        assert_eq!(sign_in(&manager, &origin).await.status, SessionStatus::UpToDate);
+
+        let updated = SiteApp { scheme: "player://updated".into(), ..original.clone() };
+        manifest.sites[0].apps = vec![updated.clone()];
+        *fortress.manifest.lock().unwrap() = serde_json::to_string(&manifest).unwrap();
+        assert_eq!(manager.refresh(&origin).await.status, SessionStatus::UpToDate);
+
+        let mut opened = Vec::new();
+        let stale = manager.launch_site_app(&origin, "managed:media", &original, |uri| {
+            opened.push(uri.to_owned());
+            Ok(())
+        }).await;
+        assert!(opened.is_empty(), "a stale selection must not open the app or store");
+        assert_eq!(stale.unwrap_err(), "This app is not available in the active catalog.");
+
+        manager.launch_site_app(&origin, "managed:media", &updated, |uri| {
+            opened.push(uri.to_owned());
+            Ok(())
+        }).await.unwrap();
+        assert_eq!(opened, ["player://updated"]);
     }
 
     // @spec CLIENT-091

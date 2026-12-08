@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 #[cfg(not(target_os = "android"))]
-use digital_fortress_session::{ExternalKind, validate_external};
+use digital_fortress_session::validate_web_url;
 use digital_fortress_session::{SessionManager, SessionView};
 use tauri::{AppHandle, Manager, State};
 #[cfg(not(target_os = "android"))]
@@ -1799,7 +1799,7 @@ fn report_open_error(app: &AppHandle, message: &str) {
 
 #[cfg(not(target_os = "android"))]
 fn open_external(app: &AppHandle, url: &Url) {
-    let Some(url) = validate_external(url.as_str(), ExternalKind::Web) else {
+    let Some(url) = validate_web_url(url.as_str()) else {
         return;
     };
     if app.opener().open_url(url.as_str(), None::<&str>).is_err() {
