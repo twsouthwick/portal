@@ -50,9 +50,11 @@ async function pollOpenTabs() {
   if (!nativeHost || tabsPolling || document.hidden || digitalFortressView.hidden) return;
   tabsPolling = true;
   const epoch = profile.epoch;
+  const modeRevision = privateModeRevision;
   try {
     const snapshot = await nativeHost.getEmbeddedTabs();
-    if (epoch !== profile.epoch || view?.status === 'signedOut' || digitalFortressView.hidden) return;
+    if (epoch !== profile.epoch || modeRevision !== privateModeRevision ||
+      view?.status === 'signedOut' || digitalFortressView.hidden) return;
     const serialized = JSON.stringify(snapshot);
     viewerVisible = snapshot.viewerVisible === true;
     if (viewerVisible && snapshot.windowFocused !== false) notePrivateActivity();
@@ -239,16 +241,23 @@ function startNetworkChecks() {
   return checkHomeNetwork();
 }
 
-function showBanner(message: string | null | undefined, { state = 'info', cancellable = false }: { state?: string; cancellable?: boolean } = {}) {
+let bannerRetry: (() => Promise<void>) | undefined;
+
+function showBanner(message: string | null | undefined, { state = 'info', cancellable = false, retry }: {
+  state?: string; cancellable?: boolean; retry?: () => Promise<void>;
+} = {}) {
   banner.hidden = !message;
   bannerText.textContent = message ?? '';
   banner.dataset.state = state;
-  bannerCancel.hidden = !cancellable;
+  bannerRetry = retry;
+  bannerCancel.hidden = !cancellable && !retry;
+  bannerCancel.textContent = retry ? 'Retry preview protection' : 'Cancel';
 }
 
 /** @spec CLIENT-046 CLIENT-076 */
 async function openExternal(url: string, kind: ExternalKind, site?: Site) {
   if (site?.isAvailable === false) return;
+  const modeRevision = privateModeRevision;
   try {
     if (site?.source === 'personal') {
       await requireNativeHost().openSiteInBrowser(site.id);
@@ -256,6 +265,7 @@ async function openExternal(url: string, kind: ExternalKind, site?: Site) {
     }
     await requireNativeHost().openExternal({ url, kind });
   } catch (error) {
+    if (modeRevision !== privateModeRevision) return;
     showBanner(String(error), { state: 'error' });
   }
 }
@@ -263,9 +273,11 @@ async function openExternal(url: string, kind: ExternalKind, site?: Site) {
 /** @spec CLIENT-050 CLIENT-076 */
 async function openSiteInApp(siteId: string) {
   if (!visibleSites().some(site => site.id === siteId && site.isAvailable !== false)) return;
+  const modeRevision = privateModeRevision;
   try {
     await requireNativeHost().openSiteInApp(siteId);
   } catch (error) {
+    if (modeRevision !== privateModeRevision) return;
     showBanner(String(error), { state: 'error' });
   }
 }
@@ -273,9 +285,11 @@ async function openSiteInApp(siteId: string) {
 /** @spec CLIENT-091 */
 async function openSiteInBrowser(siteId: string) {
   if (!visibleSites().some(site => site.id === siteId && site.isAvailable !== false)) return;
+  const modeRevision = privateModeRevision;
   try {
     await requireNativeHost().openSiteInBrowser(siteId);
   } catch (error) {
+    if (modeRevision !== privateModeRevision) return;
     showBanner(String(error), { state: 'error' });
   }
 }
@@ -290,12 +304,14 @@ async function openRegisteredApp(siteId: string, app: SiteApp) {
     showBanner('This app is no longer available in the catalog.', { state: 'error' });
     return;
   }
+  const modeRevision = privateModeRevision;
   try {
     await requireNativeHost().launchSiteApp({
       siteId: site.id, appName: currentApp.name, store: currentApp.store,
       scheme: currentApp.scheme, storeId: currentApp.storeId,
     });
   } catch (error) {
+    if (modeRevision !== privateModeRevision) return;
     showBanner(String(error), { state: 'error' });
   }
 }
@@ -489,6 +505,24 @@ const PRIVATE_IDLE_MS = 5 * 60_000;
 let brandTaps: number[] = [];
 let lastPrivateActivity = Date.now();
 let privateBusy = false;
+let previewReleasePending = false;
+
+/** @spec CLIENT-149 */
+async function finishPrivatePreview() {
+  if (platform !== 'android' || privateMode() || !previewReleasePending) return;
+  const revision = privateModeRevision;
+  try {
+    await requireNativeHost().finishPrivatePreview(revision);
+    if (revision === privateModeRevision) {
+      previewReleasePending = false;
+      if (bannerRetry) showBanner(null);
+    }
+  } catch (cause) {
+    showBanner(`${String(cause)} Retry or use Refresh to release preview protection.`, {
+      state: 'error', retry: finishPrivatePreview,
+    });
+  }
+}
 
 // @spec CLIENT-138 CLIENT-140
 privateLabel.addEventListener('click', async () => {
@@ -543,6 +577,7 @@ async function togglePrivateMode() {
   }
   privateBusy = true;
   try {
+    previewReleasePending = platform === 'android';
     const enabled = applyPrivateModeChange(await requireNativeHost().setPrivateMode(true));
     notePrivateActivity();
     render();
@@ -578,8 +613,14 @@ async function exitPrivateMode() {
     openSiteId = null;
     discardSteps(0);
     lastTabs = '';
+    lastSnapshot = null;
+    overviewFromViewer = false;
+    $('catalog-tabs').replaceChildren();
+    $('catalog-tabs').hidden = true;
+    showBanner(null);
     render();
     privateStatus.textContent = 'Private mode off';
+    await finishPrivatePreview();
   } catch (cause) {
     showBanner(String(cause), { state: 'error' });
   } finally {
@@ -767,6 +808,7 @@ async function refresh() {
   render();
   await startNetworkChecks();
   await preference;
+  await finishPrivatePreview();
 }
 
 /** @spec CLIENT-015 CLIENT-034 CLIENT-035 CLIENT-036 */
@@ -804,6 +846,8 @@ async function signOut() {
     openSiteId = null;
     render();
     showBanner(currentView().warning, { state: 'warn' });
+    previewReleasePending = platform === 'android';
+    await finishPrivatePreview();
   } catch (error) {
     showBanner(String(error), { state: 'error' });
   }
@@ -833,6 +877,8 @@ async function showDigitalFortress(origin: string, { autoSignIn = false }: { aut
   render();
   bootstrapView.hidden = true;
   digitalFortressView.hidden = false;
+  previewReleasePending = platform === 'android';
+  await finishPrivatePreview();
   if (autoSignIn) {
     void signIn();
     return;
@@ -846,7 +892,10 @@ signinButton.addEventListener('click', signIn);
 headerSignin.addEventListener('click', signIn);
 settingsButton.addEventListener('click', showSettings);
 headerBack.addEventListener('click', goBack);
-bannerCancel.addEventListener('click', () => { void nativeHost?.cancelSignIn(); });
+bannerCancel.addEventListener('click', () => {
+  if (bannerRetry) void bannerRetry();
+  else void nativeHost?.cancelSignIn();
+});
 refreshButton.addEventListener('click', refresh);
 connectivityAction.addEventListener('click', () => {
   if (connectivityAction.dataset.action === 'signIn') return signIn();

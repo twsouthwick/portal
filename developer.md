@@ -417,15 +417,31 @@ the embedded WebView, not Digital Fortress. A lifecycle observer pauses,
 resumes, and releases native views with the catalog activity. The cookie-clear
 plugin also packages this viewer and chrome.
 
+Android private-mode task previews use the original Activity's
+`setRecentsScreenshotEnabled(false)` on API 33+, and `FLAG_SECURE` on API
+24–32. The latter also restricts screenshots, screen recording, and insecure
+display capture. Rust establishes protection before enabling private mode.
+After exit or sign-out, the trusted frontend acknowledges its normal-mode
+reset; the plugin waits for the catalog WebView's visual-state callback and
+subsequent draw before releasing protection. Activity recreation reapplies
+the in-memory policy. Failed release retains protection and exposes a Retry
+action; Refresh also retries. External app tasks and desktop capture policies
+are unchanged.
+
 Run the frontend regressions with
 `node --test DigitalFortress.Client/tests/embedded-frame.test.ts DigitalFortress.Client/tests/sites.test.ts DigitalFortress.Client/tests/theme.test.ts`.
 After `npm run tauri -- android init --ci` and an Android build have generated
 the Gradle project and plugin wiring, run
 `cd DigitalFortress.Client/src-tauri/gen/android && ./gradlew :tauri-plugin-embedded-cookie-clear:testDebugUnitTest`.
 These Android unit tests exercise frame controls, system-theme changes,
-contrast, Back dispatch, cookie retention, and narrow layout through
+contrast, Back dispatch, cookie retention, narrow layout, and API 32/33/35
+private-preview policy and lifecycle behavior through
 Robolectric; they do not replace testing embedded browsing and gestures on a
-device.
+device. Verify private catalog and viewer content in the actual Android system
+Recent apps screen on both sides of the API 33 boundary, including rotation,
+backgrounding, rapid mode changes, timeout, and sign-out. Verify that ordinary
+screenshots and recording remain available on API 33+ and are restricted on
+API 24–32 while protected.
 
 The UI follows the system light/dark setting, and its concentric-walls mark
 doubles as the app icon and the web service icon. To change the icon, edit

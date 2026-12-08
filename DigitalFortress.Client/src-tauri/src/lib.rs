@@ -572,6 +572,7 @@ pub fn run() {
             embedded::close_embedded_tab,
             embedded::close_all_embedded_tabs,
             embedded::set_private_mode,
+            embedded::finish_private_preview,
             embedded::embedded_site_catalog,
             embedded::save_embedded_tabs,
             embedded::restore_embedded_tabs

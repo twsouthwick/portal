@@ -2,6 +2,7 @@ package app.swick.digitalfortress.client
 
 import android.app.Activity
 import android.webkit.CookieManager
+import android.webkit.WebView
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -61,6 +62,32 @@ class AuthorizedTabIdsArgs {
 @TauriPlugin
 class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activity) {
     private var mutationChannel: Channel? = null
+    private var previewProtection: PrivatePreviewProtection? = null
+
+    // @spec CLIENT-148
+    override fun load(webView: WebView) {
+        previewProtection = PrivatePreviewProtection(activity, webView)
+    }
+
+    // @spec CLIENT-146 CLIENT-147 CLIENT-148
+    @Command
+    fun protectPrivatePreview(invoke: Invoke) {
+        control(invoke) { requireNotNull(previewProtection) { "Android preview protection is not ready." }.protect() }
+    }
+
+    // @spec CLIENT-149
+    @Command
+    fun finishPrivatePreview(invoke: Invoke) {
+        activity.runOnUiThread {
+            try {
+                check(!EmbeddedSiteViewer.tabs().viewerVisible) { "The embedded viewer is still visible." }
+                requireNotNull(previewProtection) { "Android preview protection is not ready." }
+                    .release({ invoke.resolve() }, { invoke.reject(it) })
+            } catch (error: Exception) {
+                invoke.reject(error.message ?: "Could not release Android preview protection.")
+            }
+        }
+    }
 
     // @spec CLIENT-126 CLIENT-128 CLIENT-129 CLIENT-130 CLIENT-133
     @Command
@@ -87,6 +114,8 @@ class EmbeddedCookieClearPlugin(private val activity: Activity) : Plugin(activit
     }
 
     override fun onDestroy(activity: AppCompatActivity) {
+        previewProtection?.destroy()
+        previewProtection = null
         mutationChannel?.let { EmbeddedSiteViewer.clearMutationChannel(it) }
         mutationChannel = null
         super.onDestroy(activity)

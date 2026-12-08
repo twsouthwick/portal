@@ -57,6 +57,7 @@ export interface NativeHost {
     storeId: string;
   }): Promise<void>;
   setPrivateMode(enabled: boolean): Promise<{ revision: number; privateMode: boolean }>;
+  finishPrivatePreview(revision: number): Promise<void>;
   getEmbeddedTabs(): Promise<TabSnapshot>;
   controlTab(action: TabAction, siteId?: string): Promise<void>;
   embeddedFrameInfo(): Promise<FrameInfo>;
@@ -97,6 +98,7 @@ function createNativeHost(tauri: NonNullable<Window['__TAURI__']>): NativeHost {
     openSiteInBrowser: siteId => invoke<void>('open_site_in_browser', { siteId }),
     launchSiteApp: input => invoke<void>('launch_site_app', { ...input }),
     setPrivateMode: enabled => invoke<{ revision: number; privateMode: boolean }>('set_private_mode', { enabled }),
+    finishPrivatePreview: revision => invoke<void>('finish_private_preview', { revision }),
     getEmbeddedTabs: () => invoke<TabSnapshot>('get_embedded_tabs'),
     async controlTab(action, siteId) {
       switch (action) {
