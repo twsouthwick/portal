@@ -2,7 +2,7 @@
 declare const document: any;
 declare const window: any;
 
-// @spec CLIENT-077 CLIENT-085 CLIENT-086 CLIENT-094
+// @spec CLIENT-077 CLIENT-085 CLIENT-086 CLIENT-094 CLIENT-138
 export function verifyHeaderLayout() {
   const shell = document.querySelector('.app-shell');
   const header = document.querySelector('.app-header');
@@ -12,6 +12,7 @@ export function verifyHeaderLayout() {
   const controls = document.getElementById('catalog-header-controls');
   const signIn = document.getElementById('header-signin');
   const gear = document.getElementById('settings-button');
+  const privateButton = document.getElementById('private-mode-label');
   const views = ['bootstrap-view', 'onboarding-view', 'digital-fortress-view', 'signin-panel', 'sites-panel', 'settings-panel']
     .map(id => document.getElementById(id));
   const settings = document.getElementById('settings-panel');
@@ -27,6 +28,7 @@ export function verifyHeaderLayout() {
     descriptionHidden: description.hidden,
     controlsHidden: controls.hidden,
     signInHidden: signIn.hidden,
+    privateHidden: privateButton.hidden,
     viewsHidden: views.map(view => view.hidden),
     origin: origin.textContent,
     status: status.textContent,
@@ -45,6 +47,7 @@ export function verifyHeaderLayout() {
     description.hidden = false;
     controls.hidden = false;
     signIn.hidden = false;
+    privateButton.hidden = false;
     const [bootstrap, onboarding, fortress, signinPanel, sites] = views;
     bootstrap.hidden = true;
     onboarding.hidden = true;
@@ -69,6 +72,13 @@ export function verifyHeaderLayout() {
       gear.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       const gearBounds = gear.getBoundingClientRect();
       check(gearBounds.top >= bounds.top - 1 && gearBounds.bottom <= bounds.bottom + 1, 'settings gear is unreachable');
+      privateButton.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const privateBounds = privateButton.getBoundingClientRect();
+      check(privateBounds.top >= controls.getBoundingClientRect().bottom - 1, 'Private button is not at the bottom of the header');
+      check(privateBounds.top >= bounds.top - 1 && privateBounds.bottom <= bounds.bottom + 1, 'Private button is unreachable');
+      check(privateBounds.height >= 44, 'Private button has an insufficient touch target');
+      check(parseFloat(window.getComputedStyle(privateButton, '::before').height) > 0
+        && parseFloat(window.getComputedStyle(privateButton, '::after').height) > 0, 'Private button is missing its inline divider');
       check(content.scrollWidth <= content.clientWidth + 1, 'settings overflows horizontally');
       offline.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       const switchBounds = offline.getBoundingClientRect();
@@ -89,6 +99,7 @@ export function verifyHeaderLayout() {
     description.hidden = original.descriptionHidden;
     controls.hidden = original.controlsHidden;
     signIn.hidden = original.signInHidden;
+    privateButton.hidden = original.privateHidden;
     views.forEach((view, index) => { view.hidden = original.viewsHidden[index]; });
     origin.textContent = original.origin;
     status.textContent = original.status;

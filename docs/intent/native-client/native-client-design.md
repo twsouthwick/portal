@@ -950,9 +950,15 @@ off`). The gesture is ignored while the sign-in panel, onboarding, or the
 embedded website viewer or a tab overview is displayed; it remains available
 on the catalog while its tab-switcher button is shown.
 
-**Indicator.** While private mode is active, the header shows a `Private`
-label beside the Digital Fortress name and uses a distinct, theme-matched
-private-mode header color that meets the existing contrast requirements.
+**Indicator and exit (owner-selected; issue #224).** While private mode is
+active, the header shows a `Private` button on its bottom divider, rather
+than beside the Digital Fortress name. The divider extends along the same
+line as the button and uses the distinct, theme-matched private-mode color
+that meets the existing contrast requirements. The button is keyboard and
+assistive-technology accessible, with the accessible name `Exit private mode`.
+Activating it performs the same exit as the hidden gesture: close all website
+tabs, reset navigation, and retain embedded cookies. The button is hidden
+outside private mode; entering private mode still requires the hidden gesture.
 
 **Host state.** The Rust host owns the private-mode flag in memory and
 reports it with the session view, so a frontend reload cannot silently

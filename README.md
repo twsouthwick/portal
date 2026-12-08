@@ -15,6 +15,10 @@ access control.
   app open HTTPS in the isolated viewer or HTTP in the system browser, with
   separate Details and usage-guide access
 - **Web private mode detection** to show private sites only in incognito mode
+- **Native private mode** reveals otherwise-visible private sites after five
+  taps on the header brand mark (or Ctrl+Shift+P on desktop). Click **Private**
+  on the bottom header divider to leave the mode and close all website tabs
+  without clearing their sign-in cookies.
 - **Native home-network visibility** for internal sites
 - **Category-first browsing** in native apps and the web digital fortress: select a
   category to see its sites, then return with Back to categories
