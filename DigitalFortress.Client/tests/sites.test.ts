@@ -888,7 +888,7 @@ it('keeps the name, Sign in, and Settings gear in the header and the other contr
   assert.doesNotMatch(html, /<footer\b/);
   assert.equal((html.match(/id="manifest-name"/g) ?? []).length, 1);
   // @spec CLIENT-144
-  const controls = header[1].match(/id="catalog-header-controls"[^>]*>([\s\S]*?)<\/div>\s*$/);
+  const controls = header[1].match(/id="catalog-header-controls"[^>]*>([\s\S]*?<\/button>)\s*<\/div>/);
   assert.ok(controls, 'header controls are present');
   const back = controls[1].indexOf('id="header-back"');
   const tabs = controls[1].indexOf('id="catalog-tabs"');
