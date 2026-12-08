@@ -16,7 +16,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import android.widget.FrameLayout
-import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
@@ -39,12 +38,10 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
         val id: String, val name: String, val url: String, val view: WebView,
         val popups: MutableSet<WebView>,
     ) {
-        lateinit var frame: View
-        lateinit var back: OnBackPressedCallback
+        lateinit var frame: EmbeddedFrame.SiteFrame
 
-        fun removeControls(content: FrameLayout) {
-            if (this::back.isInitialized) back.remove()
-            if (this::frame.isInitialized) content.removeView(frame)
+        fun removeControls() {
+            if (this::frame.isInitialized) frame.detach()
         }
     }
 
@@ -57,6 +54,7 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
         tag = "embedded-viewer"
         visibility = View.GONE
     }
+    private val overview = TabOverview(activity, { showCatalog() }, { userMutation { close() } })
 
     init {
         parent.addView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -209,14 +207,13 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
                 }
             }
             content.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            tab.back = EmbeddedFrame.attach(
+            tab.frame = EmbeddedFrame.attach(
                 activity, view, entry.name, entry.url, entry.issuer,
                 returnToDigitalFortress = { showCatalog() },
                 closeTab = { userMutation { closeTab(id) } },
-                closeAllTabs = { userMutation { close() } },
+                overview = overview,
             )
-            tab.frame = view.parent.parent.parent as View
-            EmbeddedFrame.setTabWarning(view, tabWarning)
+            tab.frame.setTabWarning(tabWarning)
             view.loadUrl(entry.url)
             openTabs[id] = tab
             retained.putIfAbsent(id, entry)
@@ -229,7 +226,7 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
                     tab.popups.toList().forEach { destroyView(it) }
                     tab.popups.clear()
                     destroyView(tab.view)
-                    tab.removeControls(content)
+                    tab.removeControls()
                 } catch (cleanup: Exception) {
                     error.addSuppressed(cleanup)
                 }
@@ -258,39 +255,38 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
         content.visibility = View.VISIBLE
         viewerVisible = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
         openTabs.values.forEach { tab ->
-            EmbeddedFrame.setOverview(tab.view, false)
+            tab.frame.setOverview(false)
             val selected = tab.id == id
             tab.frame.visibility = if (selected) View.VISIBLE else View.GONE
-            tab.back.isEnabled = selected
+            tab.frame.back.isEnabled = selected
             if (selected && viewerVisible) tab.view.onResume()
             else tab.view.onPause()
         }
+        openTabs.getValue(id).frame.hostOverview()
         refreshTabs()
         restoreTabControlFocus(focus, previousIds)
     }
 
-    private fun focusedTabControl(): String? =
-        openTabs.values.firstNotNullOfOrNull { EmbeddedFrame.focusedTabControl(it.view) }
+    private fun focusedTabControl(): TabOverview.Focus? = overview.focusedControl()
 
-    private fun restoreTabControlFocus(tag: String?, previousIds: List<String>) {
-        openTabs[selectedId]?.let { EmbeddedFrame.restoreTabControlFocus(it.view, tag, previousIds) }
+    private fun restoreTabControlFocus(focus: TabOverview.Focus?, previousIds: List<String>) {
+        if (openTabs.containsKey(selectedId)) overview.restoreFocus(focus, previousIds)
     }
 
+    // @spec CLIENT-126 CLIENT-139
     private fun refreshTabs() {
         val info = retained.values
             .filter { it.id in authorizedTabIds }
             .map { TabInfo(it.id, it.name) }
-        openTabs.values.forEach { tab ->
-            EmbeddedFrame.updateTabs(tab.view, info, selectedId,
-                { userMutation { select(it) } }, { userMutation { closeTab(it) } })
-        }
+        overview.update(info, selectedId, { userMutation { select(it) } }, { userMutation { closeTab(it) } })
+        openTabs.values.forEach { it.frame.setTabCount(info.size) }
     }
 
     // @spec CLIENT-127 CLIENT-135
     private fun returnToCatalog() {
         viewerVisible = false
         content.visibility = View.GONE
-        openTabs.values.forEach { it.back.isEnabled = false; it.view.onPause() }
+        openTabs.values.forEach { it.frame.back.isEnabled = false; it.view.onPause() }
         catalogViews.forEach { (view, visibility) -> view.visibility = visibility }
     }
 
@@ -325,7 +321,7 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
             tab.popups.remove(popup)
         }
         destroyView(tab.view)
-        tab.removeControls(content)
+        tab.removeControls()
     }
 
     // @spec CLIENT-128
@@ -334,7 +330,7 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
         require(retained.containsKey(id)) { "This website tab is no longer open." }
         val focus = focusedTabControl()
         val wasVisible = content.visibility == View.VISIBLE
-        val overviewOpen = openTabs[selectedId]?.let { EmbeddedFrame.isOverviewOpen(it.view) } == true
+        val overviewOpen = openTabs[selectedId]?.frame?.isOverviewOpen == true
         val tab = openTabs[id]
         val neighbor = ids.getOrNull(ids.indexOf(id) + 1) ?: ids.getOrNull(ids.indexOf(id) - 1)
         if (tab != null) release(tab)
@@ -353,7 +349,7 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
             try {
                 select(requireNotNull(neighbor))
                 if (!wasVisible) returnToCatalog()
-                else if (overviewOpen) openTabs[selectedId]?.let { EmbeddedFrame.setOverview(it.view, true) }
+                else if (overviewOpen) openTabs[selectedId]?.frame?.setOverview(true)
             } catch (error: Exception) {
                 selectedId = null
                 viewerVisible = false
@@ -456,7 +452,7 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
         // @spec CLIENT-130 CLIENT-133
         fun setTabWarning(warning: String?) {
             tabWarning = warning
-            active?.get()?.openTabs?.values?.forEach { EmbeddedFrame.setTabWarning(it.view, warning) }
+            active?.get()?.openTabs?.values?.forEach { it.frame.setTabWarning(warning) }
         }
 
         fun setAuthorizedTabIds(ids: Set<String>) {
@@ -611,7 +607,7 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
             require(tab.url == siteUrl) {
                 "The requested home URL does not match the active embedded site."
             }
-            EmbeddedFrame.home(tab.view, siteUrl)
+            tab.frame.home(siteUrl)
         }
     }
 }
