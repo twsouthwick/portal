@@ -1,7 +1,6 @@
 // @spec CLIENT-001 CLIENT-011 CLIENT-012 CLIENT-013 CLIENT-025 CLIENT-026 CLIENT-028 CLIENT-030 CLIENT-032 CLIENT-033 CLIENT-071 CLIENT-072
-import type { CheckResult, ProbeOutcome, ProbeOutcomeKind } from './types.ts';
-
-const invoke = window.__TAURI__?.core?.invoke;
+import { nativeHost } from './native-host.ts';
+import type { ProbeOutcome, ProbeOutcomeKind } from './types.ts';
 
 const form = document.getElementById('digital-fortress-url-form') as HTMLFormElement;
 const input = document.getElementById('digital-fortress-url') as HTMLInputElement;
@@ -56,7 +55,7 @@ form.addEventListener('submit', async event => {
   if (connecting) return;
   const generation = ++checkGeneration;
   showWebsiteVersion(null);
-  if (!invoke) {
+  if (!nativeHost) {
     showStatus('Digital Fortress connection checks are available only in the native app.', 'error');
     return;
   }
@@ -65,7 +64,7 @@ form.addEventListener('submit', async event => {
   connect.textContent = 'Connecting…';
   showStatus('Checking…', 'checking');
   try {
-    const { origin, outcome, digitalFortressVersion } = await invoke<CheckResult>('check_digital_fortress_url', { input: input.value });
+    const { origin, outcome, digitalFortressVersion } = await nativeHost.checkDigitalFortressUrl(input.value);
     if (generation !== checkGeneration) return;
     const succeeded = outcome.kind === 'signInRequired' || outcome.kind === 'reachable';
     showWebsiteVersion(succeeded ? digitalFortressVersion : null);
@@ -73,7 +72,7 @@ form.addEventListener('submit', async event => {
     if (succeeded) {
       input.disabled = true;
       input.value = origin;
-      const savedOrigin = await invoke<string>('save_digital_fortress_url', { origin });
+      const savedOrigin = await nativeHost.saveDigitalFortressUrl(origin);
       await window.digitalFortressApp.showDigitalFortress(savedOrigin, { autoSignIn: true });
     }
   } catch (error) {
@@ -110,12 +109,12 @@ window.digitalFortressOnboarding = {
   },
 };
 
-if (invoke) {
-  invoke<string>('app_version').then(version => {
+if (nativeHost) {
+  nativeHost.appVersion().then(version => {
     appVersion.textContent = `App: ${version}`;
   }, () => {});
   const startupGeneration = checkGeneration;
-  invoke<string | null>('saved_digital_fortress_version').then(version => {
+  nativeHost.savedDigitalFortressVersion().then(version => {
     if (startupGeneration === checkGeneration) showWebsiteVersion(version);
   }, () => {});
 }

@@ -5,3 +5,11 @@ import { stripTypeScriptTypes } from 'node:module';
 export async function readScript(relativePath: string): Promise<string> {
   return stripTypeScriptTypes(await readFile(new URL(relativePath, import.meta.url), 'utf8'));
 }
+
+export async function readScriptBundle(...relativePaths: string[]): Promise<string> {
+  const sources = await Promise.all(relativePaths.map(relativePath => readScript(relativePath)));
+  return sources.map(source => source
+    .replace(/^import .*;\r?\n/gm, '')
+    .replace(/^export (?=(?:function|const)\b)/gm, ''))
+    .join('\n');
+}

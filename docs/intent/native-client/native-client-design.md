@@ -850,6 +850,15 @@ activating card/category. Refresh retains a selected category or site only
 while it still exists in the refreshed catalog; otherwise navigation returns
 to the nearest valid parent. Signing out resets category selection.
 
+The signed-in TypeScript keeps the app entry point as the composition root,
+with profile/personal-site state, catalog navigation/history, and catalog DOM
+rendering in cohesive modules. All native command calls pass through a typed
+frontend host boundary; Rust remains authoritative for command validation and
+effects. These boundaries do not change the command names or wire contract.
+When a live catalog or profile update rebuilds the catalog, keyboard focus
+remains on the same available action when possible; if that action is no longer
+available, focus moves to a usable related catalog control.
+
 **[owner-approved 2026-11-29]** Platform back navigation (the Android back
 button or gesture) follows the same path as the in-app Back actions. Each
 category, details, and Change address step records a same-document WebView

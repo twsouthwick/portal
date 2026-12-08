@@ -1,4 +1,5 @@
 import type { TabSnapshot } from './types.ts';
+import type { TabAction } from './native-host.ts';
 
 const tabOverviews = new WeakMap<HTMLElement, {
   open: boolean;
@@ -12,7 +13,7 @@ const tabOverviews = new WeakMap<HTMLElement, {
 export function renderTabStrip(
   root: HTMLElement,
   snapshot: TabSnapshot,
-  control: (command: string, id?: string) => Promise<boolean | void>,
+  control: (command: TabAction, id?: string) => Promise<boolean | void>,
   focusFallback?: HTMLElement,
   visibilityChanged?: (open: boolean) => Promise<void>,
   allowCatalog = false,
@@ -58,7 +59,7 @@ export function renderTabStrip(
   const actionError = document.createElement('p');
   actionError.setAttribute('role', 'alert');
   actionError.hidden = true;
-  async function runControl(command: string, id?: string) {
+  async function runControl(command: TabAction, id?: string) {
     actionError.hidden = true;
     try {
       if (await control(command, id) !== false) return true;
@@ -90,7 +91,7 @@ export function renderTabStrip(
     select.setAttribute('data-tab-action', 'select');
     controls.set(`select:${tab.id}`, select);
     select.addEventListener('click', async () => {
-      if (await runControl('select_embedded_tab', tab.id)) await overview.change(false);
+      if (await runControl('select', tab.id)) await overview.change(false);
     });
     const close = document.createElement('button');
     close.type = 'button';
@@ -100,7 +101,7 @@ export function renderTabStrip(
     close.setAttribute('data-tab-id', tab.id);
     close.setAttribute('data-tab-action', 'close');
     controls.set(`close:${tab.id}`, close);
-    close.addEventListener('click', () => runControl('close_embedded_tab', tab.id));
+    close.addEventListener('click', () => runControl('close', tab.id));
     item.append(select, close);
     list.append(item);
   }
@@ -110,7 +111,7 @@ export function renderTabStrip(
   closeAll.disabled = snapshot.tabs.length === 0 && !snapshot.warning && !snapshot.restorationPending && !snapshot.hiddenTabs && !snapshot.closePending;
   closeAll.setAttribute('data-tab-action', 'all');
   controls.set('all:', closeAll);
-  closeAll.addEventListener('click', () => runControl('close_all_embedded_tabs'));
+  closeAll.addEventListener('click', () => runControl('closeAll'));
   panel.append(dismiss, list, closeAll);
   // @spec CLIENT-140: tabs that failed to close on private-mode exit keep Close all and retry available.
   if (snapshot.warning || snapshot.restorationPending || snapshot.hiddenTabs || snapshot.closePending) {
@@ -120,11 +121,11 @@ export function renderTabStrip(
       ?? (snapshot.restorationPending ? 'Some tabs could not be restored.' : 'Some tabs could not be closed.');
     const retry = document.createElement('button');
     retry.type = 'button';
-    const [label, command] = snapshot.restorationPending && !snapshot.closePending
-      ? ['Retry restoring tabs', 'restore_embedded_tabs']
+    const [label, command]: [string, TabAction] = snapshot.restorationPending && !snapshot.closePending
+      ? ['Retry restoring tabs', 'restore']
       : snapshot.hiddenTabs || snapshot.closePending
-        ? ['Retry closing tabs', 'close_all_embedded_tabs']
-        : ['Retry saving tabs', 'save_embedded_tabs'];
+        ? ['Retry closing tabs', 'closeAll']
+        : ['Retry saving tabs', 'save'];
     retry.textContent = label;
     retry.setAttribute('data-tab-action', 'retry');
     controls.set('retry:', retry);
@@ -140,7 +141,7 @@ export function renderTabStrip(
     catalog.setAttribute('data-tab-action', 'catalog');
     controls.set('catalog:', catalog);
     catalog.addEventListener('click', async () => {
-      if (await runControl('embedded_site_catalog')) await overview.change(false);
+      if (await runControl('catalog')) await overview.change(false);
     });
     panel.append(catalog);
   }

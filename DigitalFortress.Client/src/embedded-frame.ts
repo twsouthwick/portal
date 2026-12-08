@@ -1,8 +1,9 @@
-import type { FrameInfo, LoadState, TabSnapshot } from './types.ts';
+import type { LoadState } from './types.ts';
 import { renderTabStrip } from './open-tabs.ts';
+import { requireNativeHost } from './native-host.ts';
+import type { TabAction } from './native-host.ts';
 
-const tauri = window.__TAURI__!;
-const invoke = tauri.core.invoke;
+const host = requireNativeHost();
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const back = $<HTMLButtonElement>('frame-back');
 const home = $<HTMLButtonElement>('frame-home');
@@ -12,22 +13,22 @@ let lastTabs = '';
 let tabBusy = false;
 
 async function refreshTabs() {
-  const snapshot = await invoke<TabSnapshot>('get_embedded_tabs');
+  const snapshot = await host.getEmbeddedTabs();
   const serialized = JSON.stringify(snapshot);
   if (serialized !== lastTabs) {
     renderTabStrip($('frame-tabs'), snapshot, controlTab, home,
-      open => invoke('set_embedded_overview', { open }), true);
+      open => host.setEmbeddedOverview(open), true);
     if (lastTabs) await resize();
     lastTabs = serialized;
   }
 }
 
-async function controlTab(command: string, id?: string) {
+async function controlTab(command: TabAction, id?: string) {
   if (tabBusy) return false;
   tabBusy = true;
   error.hidden = true;
   try {
-    await invoke(command, id ? { siteId: id } : undefined);
+    await host.controlTab(command, id);
     await refreshTabs();
     return true;
   } catch (cause) {
@@ -63,27 +64,31 @@ function showTitle(title: string | null | undefined) {
 }
 
 /** @spec CLIENT-064 CLIENT-065 CLIENT-066 CLIENT-122 CLIENT-123 */
-async function navigate(button: HTMLButtonElement, command: string) {
+async function navigate(button: HTMLButtonElement, action: 'back' | 'home' | 'refresh' | 'close') {
   button.disabled = true;
   error.hidden = true;
   try {
-    await invoke(command);
-    if (command === 'embedded_site_home') await resize();
+    if (action === 'back') await host.embeddedSiteBack();
+    else if (action === 'home') {
+      await host.embeddedSiteHome();
+      await resize();
+    } else if (action === 'refresh') await host.embeddedSiteRefresh();
+    else await host.closeEmbeddedSite();
   } catch (cause) {
     report(cause);
   } finally {
     button.disabled = false;
   }
 }
-back.addEventListener('click', () => navigate(back, 'embedded_site_back'));
-home.addEventListener('click', () => navigate(home, 'embedded_site_home'));
-refresh.addEventListener('click', () => navigate(refresh, 'embedded_site_refresh'));
-close.addEventListener('click', () => navigate(close, 'close_embedded_site'));
+back.addEventListener('click', () => navigate(back, 'back'));
+home.addEventListener('click', () => navigate(home, 'home'));
+refresh.addEventListener('click', () => navigate(refresh, 'refresh'));
+close.addEventListener('click', () => navigate(close, 'close'));
 
 /** @spec CLIENT-063 CLIENT-066 */
 async function resize() {
   try {
-    await invoke('resize_embedded_site', { top: $('frame-header').getBoundingClientRect().bottom });
+    await host.resizeEmbeddedSite($('frame-header').getBoundingClientRect().bottom);
   } catch (cause) {
     report(cause);
   }
@@ -91,21 +96,15 @@ async function resize() {
 
 async function start() {
   try {
-    const unlisten = await tauri.event.listen<string | null>(
-      'embedded-title',
-      event => showTitle(event.payload),
-    );
+    const unlisten = await host.listen('embedded-title', showTitle);
     window.addEventListener('beforeunload', unlisten, { once: true });
-    const unlistenLoading = await tauri.event.listen<LoadState>(
-      'embedded-loading',
-      event => showLoading(event.payload),
-    );
+    const unlistenLoading = await host.listen('embedded-loading', showLoading);
     window.addEventListener('beforeunload', unlistenLoading, { once: true });
   } catch (cause) {
     report(cause);
   }
   try {
-    const info = await invoke<FrameInfo>('embedded_frame_info');
+    const info = await host.embeddedFrameInfo();
     $('site-name').textContent = info.siteName;
     showTitle(info.pageTitle);
     showLoading(info);
@@ -128,7 +127,7 @@ async function start() {
     if (refreshing) return;
     refreshing = true;
     try {
-      const info = await invoke<FrameInfo>('embedded_frame_info');
+      const info = await host.embeddedFrameInfo();
       $('site-name').textContent = info.siteName;
       showTitle(info.pageTitle);
       showLoading(info);
