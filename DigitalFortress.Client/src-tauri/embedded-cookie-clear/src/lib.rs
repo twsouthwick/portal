@@ -118,6 +118,18 @@ async fn tab_command<R: Runtime, T: serde::de::DeserializeOwned>(
 }
 
 #[cfg(target_os = "android")]
+/// @spec CLIENT-146 CLIENT-147 CLIENT-148
+pub async fn protect_private_preview<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    tab_command(app, "protectPrivatePreview", ()).await
+}
+
+#[cfg(target_os = "android")]
+/// @spec CLIENT-149
+pub async fn finish_private_preview<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    tab_command(app, "finishPrivatePreview", ()).await
+}
+
+#[cfg(target_os = "android")]
 /// @spec CLIENT-125 CLIENT-133
 pub async fn open_tab<R: Runtime>(
     app: &AppHandle<R>,

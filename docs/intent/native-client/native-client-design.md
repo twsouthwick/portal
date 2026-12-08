@@ -1011,6 +1011,46 @@ hidden, or with the window unfocused counts as idle, including while a tab is se
 the app resumes. Sign-out ends private mode. Private mode is never persisted,
 so closing or restarting the app always starts in normal mode.
 
+**Android system task previews (owner-approved).** Private mode protects the
+entire original application Activity, including the catalog, Settings, tab
+overview, and embedded viewer, from appearing in the system Recent apps
+preview. The task remains in Recent apps with a platform-provided neutral
+representation; its exact appearance is platform-dependent. This is separate
+from the in-app tab overview and does not change catalog authorization.
+
+On Android 13 and newer (API 33+), the Activity uses
+`setRecentsScreenshotEnabled(false)` without adding `FLAG_SECURE`; ordinary
+screenshots and screen recording remain subject to existing platform policy.
+On Android 7 through 12 (API 24–32), the Activity uses `FLAG_SECURE`. The owner
+accepts that this fallback also restricts screenshots, screen recording, and
+capture on insecure displays while protection is active. External applications
+and the system browser are outside this Activity's protection.
+
+The Rust host remains authoritative for private mode and establishes native
+protection through the Android plugin before publishing private mode or
+allowing private content to appear. The plugin applies the policy on the
+Android UI thread and reapplies it before private content can appear after
+Activity recreation within the same host process. Protection survives
+catalog/viewer switches and background/foreground transitions; it does not
+depend on an embedded WebView being selected or visible. Neither the
+private-mode flag nor the protection state is persisted to disk.
+
+Exit, timeout, and sign-out retain protection through native viewer cleanup
+and the frontend's normal-mode reset. A host flag change or an IPC return is
+not proof that private pixels have disappeared: protection is released only
+after the viewer is hidden and the current normal-mode catalog frame is ready.
+Completion is tied to the host revision and an appropriate native drawing
+boundary, not an arbitrary delay, so an older exit cannot unprotect a newer
+private session. Entry failures do not expose private mode. Incomplete cleanup
+or failed release retains protection and reports a retryable error through
+the existing client error presentation. Releasing this feature's fallback
+must not remove a `FLAG_SECURE` restriction owned by another feature.
+
+Process restart retains the existing normal-mode startup behavior. Preview
+protection does not clear embedded cookies or browsing data, change desktop
+capture behavior, or retroactively remove images captured before protection
+was active.
+
 ### Direct catalog launch (owner-selected direction; issue #137)
 
 The primary action on an available site card opens its matching registered

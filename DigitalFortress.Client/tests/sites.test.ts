@@ -190,6 +190,7 @@ async function catalogPage(manifest: any, {
     if (command === 'open_site_in_app') return undefined;
     if (command === 'get_embedded_tabs') return { tabs: [], selectedId: null };
     if (command === 'set_private_mode') return withRevision({ privateMode: args.enabled });
+    if (command === 'finish_private_preview') return undefined;
     if (command === 'close_all_embedded_tabs') return undefined;
     if (command === 'home_network_status') {
       networkRequests.push(args);
@@ -2693,6 +2694,156 @@ it('keeps unchanged saved categories exactly and splits edited category text', (
 
 const privateCatalog = { name: 'Digital Fortress', sites: [site('public', ['Tools']), site('secret', ['Tools'], { isPrivate: true })] };
 const cardIds = (page: any) => page.elements['site-groups'].querySelectorAll('.site-card').map((card: any) => card.dataset.siteId);
+
+// @spec CLIENT-148 CLIENT-149
+it('acknowledges the normal Android frame only after hiding private content and Settings', async () => {
+  const frames: { revision: number; cards: string[]; settingsHidden: boolean }[] = [];
+  let page: Awaited<ReturnType<typeof catalogPage>> | undefined;
+  page = await catalogPage(privateCatalog, { browse: 'all', commands: {
+    finish_private_preview: (args: { revision: number }) => {
+      if (!page) return;
+      frames.push({ revision: args.revision, cards: cardIds(page), settingsHidden: page.elements['settings-panel'].hidden });
+    },
+  } });
+  await page.tapBrand(5);
+  frames.length = 0;
+  await page.elements['settings-button'].click();
+  await page.tapBrand(5);
+  assert.equal(frames.length, 1);
+  assert.ok(Number.isSafeInteger(frames[0].revision));
+  assert.deepEqual(frames[0].cards, ['managed:public']);
+  assert.equal(frames[0].settingsHidden, true);
+});
+
+// @spec CLIENT-149
+it('reports failed preview release and retries it on Refresh without restoring private mode', async () => {
+  let failRelease = false;
+  let releases = 0;
+  const page = await catalogPage(privateCatalog, { browse: 'all', commands: {
+    finish_private_preview: () => {
+      releases++;
+      if (failRelease) throw new Error('Native preview release failed');
+    },
+  } });
+  await page.tapBrand(5);
+  releases = 0;
+  failRelease = true;
+  await page.tapBrand(5);
+  assert.equal(releases, 1);
+  assert.deepEqual(cardIds(page), ['managed:public']);
+  assert.match(page.elements['digital-fortress-banner-text'].textContent, /Native preview release failed.*Refresh/);
+  failRelease = false;
+  await page.elements['refresh-button'].click();
+  await settle();
+  assert.equal(releases, 2);
+});
+
+// @spec CLIENT-148 CLIENT-149
+it('does not expose private sites when native protection rejects entry', async () => {
+  const page = await catalogPage(privateCatalog, { browse: 'all', commands: {
+    set_private_mode: () => { throw new Error('Could not protect the Android preview'); },
+  } });
+  await page.tapBrand(5);
+  assert.deepEqual(cardIds(page), ['managed:public']);
+  assert.equal(page.elements['private-mode-label'].hidden, true);
+  assert.match(page.elements['digital-fortress-banner-text'].textContent, /Could not protect the Android preview/);
+});
+
+// @spec CLIENT-149
+it('acknowledges the signed-out Android frame after private sign-out', async () => {
+  const page = await catalogPage(privateCatalog, { browse: 'all' });
+  await page.tapBrand(5);
+  page.calls.length = 0;
+  await page.elements['signout-button'].click();
+  await settle();
+  const release = page.calls.findIndex(call => call.command === 'finish_private_preview');
+  assert.ok(release > page.calls.findIndex(call => call.command === 'sign_out'));
+  assert.equal(page.elements['sites-panel'].hidden, true);
+  assert.equal(page.elements['signin-panel'].hidden, false);
+});
+
+// @spec CLIENT-146 CLIENT-149
+it('removes private tab-overview content before releasing the Android preview', async () => {
+  const page = await catalogPage(privateCatalog, { browse: 'all' });
+  await page.tapBrand(5);
+  page.setCommand('get_embedded_tabs', () => ({
+    tabs: [{ id: 'managed:secret', siteName: 'Private website' }], selectedId: 'managed:secret',
+  }));
+  await page.tickNetwork();
+  await page.elements['catalog-tabs'].children[0].click();
+  let releasedTabs: string | undefined;
+  page.setCommand('finish_private_preview', () => {
+    releasedTabs = page.elements['catalog-tabs'].textContent;
+  });
+  page.setCommand('get_embedded_tabs', () => ({ tabs: [], selectedId: null }));
+  await page.elements['private-mode-label'].click();
+  await settle();
+  assert.notEqual(releasedTabs, undefined);
+  assert.doesNotMatch(releasedTabs!, /Private website/);
+  assert.deepEqual(cardIds(page), ['managed:public']);
+});
+
+// @spec CLIENT-149
+it('clears private-mode error text before acknowledging the normal Android frame', async () => {
+  const page = await catalogPage({
+    ...privateCatalog,
+    sites: privateCatalog.sites.map(candidate => ({ ...candidate, url: 'https://media.example.com' })),
+  }, { browse: 'all' });
+  await page.tapBrand(5);
+  page.setCommand('open_site_in_app', () => { throw new Error('Private website destination failed'); });
+  await page.elements['site-groups'].querySelectorAll('.site-card')[1].click();
+  await settle();
+  assert.match(page.elements['digital-fortress-banner-text'].textContent, /Private website destination/);
+  let releasedBanner: { hidden: boolean; text: string } | undefined;
+  page.setCommand('finish_private_preview', () => {
+    releasedBanner = {
+      hidden: page.elements['digital-fortress-banner'].hidden,
+      text: page.elements['digital-fortress-banner-text'].textContent,
+    };
+  });
+  await page.elements['private-mode-label'].click();
+  await settle();
+  assert.deepEqual(releasedBanner, { hidden: true, text: '' });
+});
+
+// @spec CLIENT-149
+it('does not republish a private tab snapshot that resolves after private-mode exit', async () => {
+  const page = await catalogPage(privateCatalog, { browse: 'all' });
+  await page.tapBrand(5);
+  let resolveTabs: (value: unknown) => void = () => { throw new Error('No tab poll started'); };
+  page.setCommand('get_embedded_tabs', () => new Promise(resolve => { resolveTabs = resolve; }));
+  const poll = page.tickNetwork();
+  await settle();
+  const exit = page.elements['private-mode-label'].click();
+  await settle();
+  resolveTabs({ tabs: [{ id: 'managed:secret', siteName: 'Private website' }], selectedId: 'managed:secret' });
+  await Promise.all([exit, poll]);
+  assert.doesNotMatch(page.elements['catalog-tabs'].textContent, /Private website/);
+});
+
+// @spec CLIENT-149
+it('offers a visible preview-release retry even after sign-out hides Settings', async () => {
+  const page = await catalogPage(privateCatalog, { browse: 'all' });
+  await page.tapBrand(5);
+  page.setCommand('finish_private_preview', () => { throw new Error('Preview release failed'); });
+  await page.elements['signout-button'].click();
+  await settle();
+  const retry = page.elements['digital-fortress-banner-cancel'];
+  assert.equal(retry.hidden, false);
+  assert.equal(retry.textContent, 'Retry preview protection');
+  page.setCommand('finish_private_preview', () => {});
+  await retry.click();
+  await settle();
+  assert.equal(page.elements['digital-fortress-banner'].hidden, true);
+});
+
+// @spec CLIENT-147
+it('does not add Android preview commands to desktop private-mode transitions', async () => {
+  const page = await catalogPage(privateCatalog, { commands: { platform: () => 'linux' } });
+  await page.tapBrand(5);
+  await page.elements['private-mode-label'].click();
+  assert.ok(!page.calls.some(call => call.command === 'finish_private_preview'));
+});
 
 // @spec CLIENT-136 CLIENT-137 CLIENT-138
 it('reveals private sites only after five brand taps and announces each change', async () => {

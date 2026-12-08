@@ -194,6 +194,8 @@ pub struct EmbeddedViewState {
     closed_before_restore: Arc<Mutex<Vec<String>>>,
     /// Leaving private mode could not close every tab; Close all must be retried.
     close_pending: Arc<AtomicBool>,
+    #[cfg(target_os = "android")]
+    private_preview_revision: Arc<AtomicU64>,
     #[cfg(any(target_os = "android", test))]
     native_close_all_revision: Arc<Mutex<Option<u64>>>,
 }
@@ -3145,7 +3147,7 @@ pub async fn close_embedded_tab(
 
 /// Changes the in-memory private-mode flag under the tab lifecycle lock. Exiting hides the
 /// viewer and closes every tab; a failed close keeps a warning so Close all can be retried.
-// @spec CLIENT-137 CLIENT-139 CLIENT-140
+// @spec CLIENT-137 CLIENT-139 CLIENT-140 CLIENT-148 CLIENT-149
 #[tauri::command]
 pub async fn set_private_mode(
     caller: tauri::Webview,
@@ -3160,8 +3162,15 @@ pub async fn set_private_mode(
     sync_native_tabs(&app, &embedded).await?;
     reconcile_scope(&app, &session, &embedded).await?;
     #[cfg(target_os = "android")]
-    set_native_tab_access(&app, &embedded, enabled).await?;
+    {
+        if enabled {
+            tauri_plugin_embedded_cookie_clear::protect_private_preview(&app).await?;
+        }
+        set_native_tab_access(&app, &embedded, enabled).await?;
+    }
     let revision = session.set_private_mode(enabled);
+    #[cfg(target_os = "android")]
+    embedded.private_preview_revision.store(revision, Ordering::SeqCst);
     if !enabled {
         let closed = async {
             show_catalog_unlocked(&app).await?;
@@ -3183,6 +3192,37 @@ pub async fn set_private_mode(
         revision,
         private_mode: session.private_mode(),
     })
+}
+
+/// Called only after the trusted frontend has rendered its normal-mode reset.
+// @spec CLIENT-149
+#[tauri::command]
+pub async fn finish_private_preview(
+    caller: tauri::Webview,
+    app: AppHandle,
+    embedded: State<'_, EmbeddedViewState>,
+    session: State<'_, SessionManager>,
+    revision: u64,
+) -> Result<(), String> {
+    require_trusted(&caller)?;
+    #[cfg(target_os = "android")]
+    {
+        let _lifecycle = embedded.lifecycle.lock().await;
+        if session.private_mode()
+            || revision < embedded.private_preview_revision.load(Ordering::SeqCst)
+        {
+            return Err("The Android preview completion is older than the private-mode state.".into());
+        }
+        if embedded.close_pending.load(Ordering::SeqCst) {
+            return Err("Close all website tabs before releasing Android preview protection.".into());
+        }
+        tauri_plugin_embedded_cookie_clear::finish_private_preview(&app).await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, embedded, session, revision);
+        Ok(())
+    }
 }
 
 // @spec CLIENT-129

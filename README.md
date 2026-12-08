@@ -18,7 +18,10 @@ access control.
 - **Native private mode** reveals otherwise-visible private sites after five
   taps on the header brand mark (or Ctrl+Shift+P on desktop). Click **Private**
   on the bottom header divider to leave the mode and close all website tabs
-  without clearing their sign-in cookies.
+  without clearing their sign-in cookies. On Android, private mode conceals
+  the whole app in the system Recent apps preview. Android 13+ adds no
+  screenshot or recording restriction; Android 7–12 also restricts them
+  while private mode is protected.
 - **Native home-network visibility** for internal sites
 - **Category-first browsing** in native apps and the web digital fortress: select a
   category to see its sites, then return with Back to categories
