@@ -2807,6 +2807,34 @@ it('clears private-mode error text before acknowledging the normal Android frame
 });
 
 // @spec CLIENT-149
+it('ignores a private app launch error that arrives after private mode exits', async () => {
+  const privateAppCatalog = {
+    ...privateCatalog,
+    sites: [
+      privateCatalog.sites[0],
+      site('secret', ['Tools'], {
+        isPrivate: true,
+        apps: [{ name: 'Private Player', scheme: 'player://open', store: 'google', storeId: 'https://store.example/player' }],
+      }),
+    ],
+  };
+  let rejectLaunch: ((error: Error) => void) | undefined;
+  const page = await catalogPage(privateAppCatalog, { browse: 'all', commands: {
+    launch_site_app: () => new Promise((_resolve, reject) => { rejectLaunch = reject; }),
+  } });
+  await page.tapBrand(5);
+  page.elements['site-groups'].querySelectorAll('.site-card')[1].click();
+  await settle();
+  assert.ok(rejectLaunch);
+  await page.tapBrand(5);
+  assert.equal(page.elements['digital-fortress-banner'].hidden, true);
+  rejectLaunch(new Error('Could not launch Private Player for secret.'));
+  await settle();
+  assert.equal(page.elements['digital-fortress-banner'].hidden, true);
+  assert.doesNotMatch(page.elements['digital-fortress-banner-text'].textContent, /Private Player|secret/);
+});
+
+// @spec CLIENT-149
 it('does not republish a private tab snapshot that resolves after private-mode exit', async () => {
   const page = await catalogPage(privateCatalog, { browse: 'all' });
   await page.tapBrand(5);

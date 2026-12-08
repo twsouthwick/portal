@@ -257,6 +257,7 @@ function showBanner(message: string | null | undefined, { state = 'info', cancel
 /** @spec CLIENT-046 CLIENT-076 */
 async function openExternal(url: string, kind: ExternalKind, site?: Site) {
   if (site?.isAvailable === false) return;
+  const modeRevision = privateModeRevision;
   try {
     if (site?.source === 'personal') {
       await requireNativeHost().openSiteInBrowser(site.id);
@@ -264,6 +265,7 @@ async function openExternal(url: string, kind: ExternalKind, site?: Site) {
     }
     await requireNativeHost().openExternal({ url, kind });
   } catch (error) {
+    if (modeRevision !== privateModeRevision) return;
     showBanner(String(error), { state: 'error' });
   }
 }
@@ -271,9 +273,11 @@ async function openExternal(url: string, kind: ExternalKind, site?: Site) {
 /** @spec CLIENT-050 CLIENT-076 */
 async function openSiteInApp(siteId: string) {
   if (!visibleSites().some(site => site.id === siteId && site.isAvailable !== false)) return;
+  const modeRevision = privateModeRevision;
   try {
     await requireNativeHost().openSiteInApp(siteId);
   } catch (error) {
+    if (modeRevision !== privateModeRevision) return;
     showBanner(String(error), { state: 'error' });
   }
 }
@@ -281,9 +285,11 @@ async function openSiteInApp(siteId: string) {
 /** @spec CLIENT-091 */
 async function openSiteInBrowser(siteId: string) {
   if (!visibleSites().some(site => site.id === siteId && site.isAvailable !== false)) return;
+  const modeRevision = privateModeRevision;
   try {
     await requireNativeHost().openSiteInBrowser(siteId);
   } catch (error) {
+    if (modeRevision !== privateModeRevision) return;
     showBanner(String(error), { state: 'error' });
   }
 }
@@ -298,12 +304,14 @@ async function openRegisteredApp(siteId: string, app: SiteApp) {
     showBanner('This app is no longer available in the catalog.', { state: 'error' });
     return;
   }
+  const modeRevision = privateModeRevision;
   try {
     await requireNativeHost().launchSiteApp({
       siteId: site.id, appName: currentApp.name, store: currentApp.store,
       scheme: currentApp.scheme, storeId: currentApp.storeId,
     });
   } catch (error) {
+    if (modeRevision !== privateModeRevision) return;
     showBanner(String(error), { state: 'error' });
   }
 }
