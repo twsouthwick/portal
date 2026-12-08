@@ -830,6 +830,17 @@ mod frame_tests {
         assert!(require_selectable(&test_tab("managed:a"), false).is_ok());
     }
 
+    // @spec CLIENT-126 CLIENT-139
+    #[test]
+    fn native_tab_access_excludes_private_tabs_outside_private_mode() {
+        let mut private = test_tab("managed:secret");
+        private.site.is_private = true;
+        let tabs = vec![test_tab("managed:a"), private];
+
+        assert_eq!(authorized_tab_ids(&tabs, false), ["managed:a"]);
+        assert_eq!(authorized_tab_ids(&tabs, true), ["managed:a", "managed:secret"]);
+    }
+
     // @spec CLIENT-126 CLIENT-130 CLIENT-131
     #[test]
     fn restoration_excludes_explicit_closures_even_when_the_durable_record_is_stale() {
@@ -2407,6 +2418,8 @@ async fn enforce_tab_privacy<R: tauri::Runtime>(
         apply_site_privacy(embedded, &ids)?;
     }
     if session.private_mode() {
+        #[cfg(target_os = "android")]
+        set_native_tab_access(app, embedded, true).await?;
         return Ok(());
     }
     let private = private_tab_ids(embedded)?;
@@ -2418,7 +2431,33 @@ async fn enforce_tab_privacy<R: tauri::Runtime>(
             .map_err(|_| "Open tabs are unavailable.")? = without_ids(&list, &private).selected_id;
         show_catalog_unlocked(app).await?;
     }
+    #[cfg(target_os = "android")]
+    set_native_tab_access(app, embedded, false).await?;
     Ok(())
+}
+
+#[cfg(target_os = "android")]
+async fn set_native_tab_access<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    embedded: &EmbeddedViewState,
+    private_mode: bool,
+) -> Result<(), String> {
+    let ids = {
+        let tabs = embedded
+            .tabs
+            .lock()
+            .map_err(|_| "Open tabs are unavailable.")?;
+        authorized_tab_ids(&tabs, private_mode)
+    };
+    tauri_plugin_embedded_cookie_clear::set_authorized_tab_ids(app, &ids).await
+}
+
+#[cfg(any(target_os = "android", test))]
+fn authorized_tab_ids(tabs: &[OpenTab], private_mode: bool) -> Vec<String> {
+    tabs.iter()
+        .filter(|tab| private_mode || !tab.site.is_private)
+        .map(|tab| tab.id.clone())
+        .collect()
 }
 
 async fn persist_tabs(app: &AppHandle, embedded: &EmbeddedViewState) -> Result<(), String> {
@@ -2776,6 +2815,7 @@ async fn sync_native_tabs(app: &AppHandle, embedded: &EmbeddedViewState) -> Resu
     )
     .await?;
     let session = app.state::<SessionManager>();
+    set_native_tab_access(app, embedded, session.private_mode()).await?;
     let viewer_visible = if !session.private_mode()
         && native.selected_id.as_ref().is_some_and(|id| {
             private_tab_ids(embedded).is_ok_and(|private| private.contains(id))
@@ -3113,10 +3153,14 @@ pub async fn set_private_mode(
 ) -> Result<PrivateModeChange, String> {
     require_trusted(&caller)?;
     let _lifecycle = embedded.lifecycle.lock().await;
+    #[cfg(target_os = "android")]
+    sync_native_tabs(&app, &embedded).await?;
+    reconcile_scope(&app, &session, &embedded).await?;
+    #[cfg(target_os = "android")]
+    set_native_tab_access(&app, &embedded, enabled).await?;
     let revision = session.set_private_mode(enabled);
     if !enabled {
         let closed = async {
-            reconcile_scope(&app, &session, &embedded).await?;
             show_catalog_unlocked(&app).await?;
             close_all_unlocked(&app, &embedded).await
         }
