@@ -94,6 +94,14 @@ network identity or authorization. The site-catalog and native-client designs
 define configuration, defaults, validation, and client behavior. Real-provider
 and native-platform validation remain incomplete.
 
+**[owner-approved; issues #112, #113, #116]** Roles are the only access
+boundary. `IsPrivate` and `IsInternal` are presentation flags: the web UI hides
+private sites outside private browsing and disables internal sites for remote
+connections, while the manifest and static-content endpoints authorize by roles
+alone. When file and Kubernetes sources both define a site ID, the file entry
+wins; file manifests load at startup and change only on restart, while
+Kubernetes resources update through live watches.
+
 The owner has selected **Digital Fortress** as the name displayed in native
 client onboarding. This presentation name does not introduce a separate
 runtime or change the existing Digital Fortress service interfaces.
@@ -372,12 +380,6 @@ satisfaction.
 
 ## Open Questions
 
-- Should `IsPrivate` and `IsInternal` affect direct content endpoint access, or
-  are they intentionally presentation-only flags?
-  For the client manifest, the owner decided (2026-11-27) that they
-  are client metadata and the server filters by roles only; see the
-  identity-and-access LLD.
-- Is file-over-Kubernetes precedence a product invariant?
 - Are the development-only Authelia credentials and client secret isolated
   from all non-development deployments?
 - Should production deployments use persistent/shared data-protection keys,

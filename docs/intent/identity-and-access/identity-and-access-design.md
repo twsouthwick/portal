@@ -35,10 +35,11 @@ The site-provider UI filters sites against the current principal's roles.
 returns not-found for an unknown site, rejects invalid paths, and does not
 serve a missing file.
 
-`IsPrivate` and `IsInternal` influence presentation/browser behavior, but the
-content endpoint's role check does not evaluate these flags. Whether those
-flags must restrict direct content access is unresolved. The UI is not a
-security boundary.
+`IsPrivate` and `IsInternal` influence presentation/browser behavior only. The
+owner decided (issue #112) that the content endpoint authorizes by roles alone:
+it does not evaluate these flags, browser private mode, or the caller's remote
+address. The UI is not a security boundary; a site that must be unreachable
+needs role restrictions.
 
 ## Client Manifest Endpoint (issue #7)
 
@@ -298,7 +299,7 @@ session is not explicitly ended by the application.
 |---|---|---|---|
 | Identity protocol | OIDC authorization code + PKCE, with local cookie session. **[inferred]** | Anonymous access or another identity protocol. | Directly configured in `DigitalFortress.Web/Program.cs:30-65`. |
 | Role source | Map the OIDC `groups` claim to application roles. **[inferred]** | Different claim, external policy service, or application roles. | Local Authelia emits groups in the ID token and the application consumes them (`DigitalFortress.AppHost/Authelia/configuration.yml`, `DigitalFortress.Web/Program.cs`). |
-| Content authorization | Re-check the site's roles at the HTTP endpoint. **[inferred]** | Trust UI filtering alone or apply additional site flags. | The endpoint independently evaluates roles (`DigitalFortress.Web/Services/SiteDetailsExtensions.cs:70-101`). |
+| Content authorization | Re-check the site's roles at the HTTP endpoint; `IsPrivate` and `IsInternal` are not evaluated. **[owner-approved; issue #112]** | Trust UI filtering alone; also enforce internal sites by network origin; enforce both flags server-side. | Roles are the only access boundary, consistent with the manifest (AUTH-011). The flags remain presentation metadata (`DigitalFortress.Web/Services/SiteDetailsExtensions.cs`). |
 | Manifest authentication | JWT bearer access token from the native public OIDC client, selected by an endpoint policy; API audience is configured by `Oidc:ApiAudience` (default `digital-fortress-api`); bearer-only and `401` instead of redirect. **[owner-selected 2026-11-27]** | Digital Fortress-mediated session/token; cookie-only manifest. | Native apps cannot hold the web client secret or rely on a shared WebView cookie; `SaveTokens` is false. |
 | Manifest site flags | Filter by roles only; `IsPrivate` and `IsInternal` are client metadata (private toggle, future home-network detection). **[owner-selected 2026-11-27]** | Exclude private/internal sites server-side. | Owner direction for issue #7; optional CIDRs are separate follow-up issue #53. |
 | Manifest caching | Strong per-user ETag over the filtered serialized bytes; `private, no-cache`; no shared output cache. **[implemented]** | Version counter or provider timestamp; server-side cache. | Providers expose no change token, and Kubernetes reads are live. |
@@ -308,16 +309,15 @@ session is not explicitly ended by the application.
 
 ### Deferred
 
-1. Should `IsPrivate` and `IsInternal` be enforced on direct content requests?
-2. Should sign-out terminate the identity-provider session?
-3. Are development users and the local-only client secret isolated from
+1. Should sign-out terminate the identity-provider session?
+2. Are development users and the local-only client secret isolated from
    all non-development deployments?
-4. Which authorization cases require direct component or end-to-end tests?
-5. Which access-token audience and claims will the Authelia public client
+3. Which authorization cases require direct component or end-to-end tests?
+4. Which access-token audience and claims will the Authelia public client
    issue, and does it support the native redirect URIs? Server-side audience
    validation is implemented; provider/client interoperability remains
    unvalidated.
-6. How should issue #53 handle an explicitly empty CIDR list or invalid
+5. How should issue #53 handle an explicitly empty CIDR list or invalid
    entries?
 
 ### Integration validation gap

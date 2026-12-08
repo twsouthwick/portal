@@ -139,8 +139,11 @@ background URL probe.
 `SiteProvider` obtains browser information after first render, filters private
 sites based on incognito detection, filters app-store options by platform, and
 provides site/browser state to descendants. `SiteCard` disables internal sites
-when a remote-IP state is present. These are UI behaviors, not authorization
-boundaries.
+when a remote-IP state is present. The owner approved this behavior (issue
+#116): private sites appear only in private browsing, and internal sites remain
+visible but cannot launch from a remote connection. These are UI behaviors, not
+authorization boundaries; content and manifest endpoints authorize by roles
+alone (AUTH-004, AUTH-011).
 
 Clicking the site card attempts configured app protocols in order and opens the
 site URL if those attempts fail. The separate app-launch button attempts its
@@ -396,20 +399,18 @@ catalog.
 | Brand icons | Reuse the client's concentric-walls SVG for the favicon, header mark, apple-touch icon, and a `display: browser` web manifest. **[owner-selected 2026-11-30]** | Keep the existing favicon; a separate web mark; a standalone PWA. | The owner wants one abstract mark across the client and web service. `display: browser` adds home-screen icons without changing how launches behave. |
 | Category browsing | View by offers Automatic, Categories, All sites, and Most Used. Automatic uses categories only for more than eight visible sites. Only the first three choices are remembered in browser-local storage. **[owner-selected 2026-12-04]** | A separate toolbar control; also remembering Most Used; always starting in Categories. | Small catalogs no longer need an extra step. A single control keeps the header compact and preserves the Most Used choice. |
 | Most Used storage | A separate account-private usage resource and batched writes with UUID idempotency; counts start fresh with no legacy import. **[owner decision for issue #126]** | Counts inside the profile resource; one write per launch; automatic or opt-in legacy import; keeping counts browser-local. | A separate resource keeps profile validators, conflicts, and #129 notifications unaffected. Batching bounds writes, and UUIDs make retries safe. The owner chose to start fresh rather than migrate browser-local counts. |
-| Private/internal visibility | Filter or disable in the UI based on browser state. **[inferred]** | Enforce only on the server or expose all sites. | Observed in `SiteProvider.razor` and `SiteCard.razor`; security implications remain open. |
+| Private/internal visibility | Hide private sites outside private browsing; show internal sites disabled for remote connections. **[owner-approved; issue #116]** | Show all sites with badges; match the native private-mode toggle and CIDR detection; enforce on the server. | Keeps private sites out of everyday views and explains why internal sites cannot launch remotely. Roles remain the access boundary (`SiteProvider.razor`, `SiteCard.razor`). |
 
 ## Open Questions & Future Decisions
 
 ### Deferred
 
-1. Is private-mode filtering a product requirement or only a current browser
-   behavior?
-2. What is the intended source and trust model for `RemoteIP`?
-3. Should app launches fall back to the website, store link, or both for each
+1. What is the intended source and trust model for `RemoteIP`?
+2. Should app launches fall back to the website, store link, or both for each
    platform?
-4. What behavior should apply when local-storage or browser detection fails?
-5. UI filtering, Markdown rendering, and launch interactions have no direct
-   component/browser tests in the inspected test projects.
+3. What behavior should apply when local-storage or browser detection fails?
+4. Markdown rendering and launch interactions have no direct component/browser
+   tests in the inspected test projects.
 
 ## References
 
