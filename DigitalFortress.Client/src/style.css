@@ -487,6 +487,33 @@ button:focus-visible {
   min-width: 0;
 }
 
+/* @spec CLIENT-144 */
+.catalog-header-controls .header-back {
+  min-height: 2.5rem;
+  margin: 0 auto 0 0;
+}
+
+.catalog-header-controls .open-tabs {
+  display: inline-flex;
+}
+
+.catalog-header-controls .open-tabs[hidden] {
+  display: none;
+}
+
+.catalog-header-controls .open-tabs-trigger {
+  width: 2.5rem;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0;
+  border-color: var(--border-strong);
+  border-radius: .25rem;
+}
+
+.catalog-header-controls .open-tabs-trigger:hover {
+  border-color: var(--focus);
+}
+
 .offline-filter {
   display: inline-flex;
   align-items: center;

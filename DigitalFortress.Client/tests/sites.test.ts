@@ -103,7 +103,7 @@ async function catalogPage(manifest: any, {
     'signin-panel', 'signin-title', 'signin-origin', 'signin-button', 'change-address', 'sites-panel', 'catalog-tabs',
     'manifest-name', 'manifest-description', 'catalog-header-controls', 'refresh-status', 'refresh-button', 'header-signin',
     'signout-button', 'site-groups', 'site-details', 'network-status', 'bootstrap-view', 'digital-fortress-status',
-    'hide-offline-apps', 'offline-filter-status', 'offline-filter-retry', 'settings-button', 'settings-panel', 'settings-back', 'settings-origin', 'app-chooser',
+    'hide-offline-apps', 'offline-filter-status', 'offline-filter-retry', 'settings-button', 'settings-panel', 'header-back', 'settings-origin', 'app-chooser',
     'digital-fortress-url-form', 'digital-fortress-url', 'digital-fortress-connect', 'app-version', 'website-version',
     'browse-sites-automatic', 'browse-sites-categories', 'browse-sites-all', 'browse-sites-status',
     'connectivity-banner', 'connectivity-banner-text', 'connectivity-banner-action',
@@ -303,6 +303,49 @@ it('switches and closes source-qualified open tabs from the catalog without conf
   assert.equal(root.hidden, true);
   assert.equal(page.activeElement, page.elements['settings-button']);
   assert.equal(page.calls.filter(call => call.command === 'close_all_embedded_tabs').length, 1);
+});
+
+// @spec CLIENT-145 CLIENT-134 CLIENT-127
+it('opens the catalog tab overview for the Android viewer and returns to the website on dismissal', async () => {
+  const tabs = [{ id: 'managed:a', siteName: 'A' }, { id: 'managed:b', siteName: 'B' }];
+  let selectedId = 'managed:b';
+  const page = await catalogPage({ sites: [] }, { commands: {
+    get_embedded_tabs: () => ({ tabs, selectedId, viewerVisible: false }),
+    select_embedded_tab: ({ siteId }) => { selectedId = siteId; },
+  } });
+  await page.tickNetwork();
+  const root = page.elements['catalog-tabs'];
+  const selects = () => page.calls.filter(call => call.command === 'select_embedded_tab').map(call => call.args.siteId);
+  const catalogButton = () => root.children[1].children.find((child: any) => child.getAttribute?.('data-tab-action') === 'catalog');
+
+  await page.emit('tab-overview-requested');
+  assert.equal(root.children[1].hidden, false);
+  assert.ok(catalogButton(), 'the viewer-opened overview offers Catalog');
+  assert.equal(await page.platformBack(), true);
+  await page.tickNetwork();
+  assert.equal(root.children[1].hidden, true);
+  assert.deepEqual(selects(), ['managed:b']);
+
+  await page.emit('tab-overview-requested');
+  await catalogButton().click();
+  await page.advance(0);
+  await page.tickNetwork();
+  assert.equal(root.children[1].hidden, true);
+  assert.deepEqual(selects(), ['managed:b'], 'Catalog keeps the catalog shown');
+  assert.equal(page.calls.some(call => call.command === 'embedded_site_catalog'), false);
+
+  await page.emit('tab-overview-requested');
+  await root.children[1].children[1].children[0].children[0].click();
+  await page.advance(0);
+  await page.tickNetwork();
+  assert.deepEqual(selects(), ['managed:b', 'managed:a'], 'selecting a tab does not reselect the previous one');
+
+  await root.children[0].click();
+  assert.equal(catalogButton(), undefined, 'the catalog-opened overview has no Catalog action');
+  await root.children[1].children[0].click();
+  await page.advance(0);
+  await page.tickNetwork();
+  assert.deepEqual(selects(), ['managed:b', 'managed:a'], 'dismissing a catalog-opened overview stays on the catalog');
 });
 
 // @spec CLIENT-134
@@ -831,7 +874,7 @@ it('keeps the name, Sign in, and Settings gear in the header and the other contr
   }
   const settings = html.match(/<section id="settings-panel"[^>]*>([\s\S]*?)<\/section>\s*<\/main>/);
   assert.ok(settings, 'settings page is present');
-  const order = ['settings-back', 'settings-origin', 'refresh-status', 'refresh-button', 'hide-offline-apps',
+  const order = ['settings-origin', 'refresh-status', 'refresh-button', 'hide-offline-apps',
     'browse-sites-automatic', 'browse-sites-categories', 'browse-sites-all', 'signout-button', 'app-version', 'website-version']
     .map(id => settings[1].indexOf(`id="${id}"`));
   assert.ok(order.every(index => index >= 0), 'settings contains every control');
@@ -844,6 +887,14 @@ it('keeps the name, Sign in, and Settings gear in the header and the other contr
   }
   assert.doesNotMatch(html, /<footer\b/);
   assert.equal((html.match(/id="manifest-name"/g) ?? []).length, 1);
+  // @spec CLIENT-144
+  const controls = header[1].match(/id="catalog-header-controls"[^>]*>([\s\S]*?)<\/div>\s*$/);
+  assert.ok(controls, 'header controls are present');
+  const back = controls[1].indexOf('id="header-back"');
+  const tabs = controls[1].indexOf('id="catalog-tabs"');
+  assert.ok(back >= 0 && back < tabs, 'Back leads the header controls row');
+  assert.ok(tabs < controls[1].indexOf('id="settings-button"'), 'tab switcher precedes Settings in the header controls');
+  assert.doesNotMatch(html.slice(html.indexOf('</header>')), /back-button/, 'content does not repeat a Back action');
 });
 
 // @spec CLIENT-115 CLIENT-122
@@ -868,12 +919,12 @@ it('opens Settings from the gear and returns to the same catalog view with in-ap
   groups.querySelectorAll('.category-card')[0].click();
   groups.querySelectorAll('.site-details-action')[0].click();
 
-  for (const leave of [() => elements['settings-back'].click(), () => page.platformBack()]) {
+  for (const leave of [() => elements['header-back'].click(), () => page.platformBack()]) {
     await elements['settings-button'].click();
     assert.equal(elements['settings-panel'].hidden, false);
     assert.equal(elements['sites-panel'].hidden, true);
     assert.equal(elements['settings-origin'].textContent, 'https://digital-fortress.example');
-    assert.equal(page.activeElement, elements['settings-back']);
+    assert.equal(page.activeElement, elements['header-back']);
     await leave();
     await settle();
     assert.equal(elements['settings-panel'].hidden, true);
@@ -906,7 +957,7 @@ it('retains the open details after cancelling each personal-site action in Setti
       await button.click();
       await elements['personal-cancel'].click();
       if (platform) await page.platformBack();
-      else { await elements['settings-back'].click(); await settle(); }
+      else { await elements['header-back'].click(); await settle(); }
       assert.equal(elements['site-details'].hidden, false, `${action} preserves details`);
       assert.match(elements['site-details'].textContent, /one/);
     }
@@ -967,7 +1018,7 @@ it('preserves catalog focus across live updates and moves it when the focused si
     status: 'upToDate',
     manifest: { ...categoryManifest, sites: [site('films', ['Media'])] },
   });
-  assert.equal(categoryPage.activeElement.className, 'back-button');
+  assert.equal(categoryPage.activeElement, categoryPage.elements['header-back']);
 });
 
 // @spec CLIENT-040 CLIENT-086
@@ -1692,7 +1743,7 @@ it('offers Open in app only for HTTPS sites and sends the site ID to the host', 
   assert.equal(Object.keys(args ?? {}).join(','), 'siteId');
 
   for (const siteId of ['legacy', 'malformed', 'credentialed']) {
-    page.nodes.find(node => node.attributes.id === 'details-back').click();
+    page.elements['header-back'].click();
     groups.querySelectorAll('.site-details-action').find((card: any) => card.dataset.siteId === `managed:${siteId}`).click();
     assert.equal(page.elements['site-details'].querySelectorAll('.details-open-in-app').length, 0);
   }
@@ -1819,12 +1870,12 @@ it('preserves the focused details control when the network status is unchanged',
   groups.querySelectorAll('.category-card')[0].click();
   groups.querySelectorAll('.site-details-action')[0].click();
   const details = page.elements['site-details'];
-  const back = details.querySelectorAll('.back-button')[0];
+  const back = page.elements['header-back'];
   assert.equal(page.activeElement, back);
 
   await page.tickNetwork();
 
-  assert.equal(details.querySelectorAll('.back-button')[0], back);
+  assert.equal(back.hidden, false);
   assert.equal(page.activeElement, back);
 });
 
@@ -1950,16 +2001,17 @@ it('starts with categories and drills into one list, returning with keyboard foc
   assert.deepEqual(categories.map((card: any) => card.dataset.category), ['media', 'family', 'Other']);
   assert.match(categories[0].textContent, /2 sites/);
   assert.equal(groups.querySelectorAll('.site-card').length, 0);
+  assert.equal(page.elements['header-back'].hidden, true, 'no Back at the catalog root');
   categories[1].click();
   assert.deepEqual(groups.querySelectorAll('.site-card').map((card: any) => card.dataset.siteId), ['managed:photos']);
-  assert.equal(page.activeElement.attributes.id, 'categories-back');
+  assert.equal(page.activeElement.attributes.id, 'header-back');
   groups.querySelectorAll('.site-details-action')[0].click();
   assert.equal(groups.hidden, true);
-  assert.equal(page.activeElement.attributes.id, 'details-back');
-  page.nodes.find(node => node.attributes.id === 'details-back').click();
+  assert.equal(page.activeElement.attributes.id, 'header-back');
+  page.elements['header-back'].click();
   assert.equal(groups.hidden, false);
   assert.equal(page.activeElement.dataset.siteId, 'managed:photos');
-  groups.querySelectorAll('.back-button')[0].click();
+  page.elements['header-back'].click();
   assert.equal(groups.querySelectorAll('.site-card').length, 0);
   assert.equal(page.activeElement.dataset.category, 'family');
 });
@@ -2003,7 +2055,7 @@ it('platform back walks details, category list, and categories before leaving th
 
   groups.querySelectorAll('.category-card')[0].click();
   groups.querySelectorAll('.site-details-action')[0].click();
-  page.nodes.find(node => node.attributes.id === 'details-back').click();
+  page.elements['header-back'].click();
   assert.equal(await page.platformBack(), true);
   assert.equal(groups.querySelectorAll('.site-card').length, 0);
   assert.equal(await page.platformBack(), false);
@@ -2148,7 +2200,7 @@ it('keeps open details across layout changes and returns to the all-sites list w
   assert.equal(await page.platformBack(), false, 'the discarded category step is not revisited');
 
   groups.querySelectorAll('.site-details-action')[1].click();
-  elements['site-details'].querySelectorAll('.back-button')[0].click();
+  elements['header-back'].click();
   assert.equal(elements['site-details'].hidden, true);
   assert.equal(page.activeElement.dataset.siteId, 'managed:photos');
   assert.equal(await page.platformBack(), false);
@@ -2156,7 +2208,7 @@ it('keeps open details across layout changes and returns to the all-sites list w
   groups.querySelectorAll('.site-details-action')[0].click();
   await elements['settings-button'].click();
   await elements['browse-sites-categories'].change(true);
-  elements['settings-back'].click();
+  elements['header-back'].click();
   await settle();
   assert.equal(elements['site-details'].hidden, true, 'switching to categories returns to the chooser');
   assert.equal(groups.querySelectorAll('.category-card').length, 2);
@@ -2178,7 +2230,7 @@ it('keeps visible details when Automatic switches to categories and backs to the
 
   assert.equal(page.elements['site-details'].hidden, false);
   assert.match(page.elements['site-details'].textContent, /site-1/);
-  assert.equal(page.activeElement.attributes.id, 'details-back');
+  assert.equal(page.activeElement.attributes.id, 'header-back');
   assert.equal(groups.querySelectorAll('.category-card').length, 3);
   assert.equal(await page.platformBack(), true);
   assert.equal(page.elements['site-details'].hidden, true);
@@ -2202,7 +2254,7 @@ it('keeps details and focuses the Back control when Automatic switches to all si
   });
 
   assert.equal(page.elements['site-details'].hidden, false);
-  assert.equal(page.activeElement.attributes.id, 'details-back');
+  assert.equal(page.activeElement.attributes.id, 'header-back');
   assert.equal(groups.querySelectorAll('.category-card').length, 0);
   assert.equal(await page.platformBack(), true);
   assert.deepEqual(groups.querySelectorAll('.site-card').map((card: any) => card.dataset.siteId), sites.slice(0, 8).map((item: any) => `managed:${item.id}`));
@@ -2311,8 +2363,8 @@ it('launches registered apps and routes sites without matching apps by URL schem
 
   await details('secure-web').click();
   assert.equal(page.elements['site-details'].hidden, false);
-  assert.equal(page.activeElement.attributes.id, 'details-back');
-  await page.nodes.find(node => node.attributes.id === 'details-back').click();
+  assert.equal(page.activeElement.attributes.id, 'header-back');
+  await page.elements['header-back'].click();
   assert.equal(page.activeElement, details('secure-web'));
 });
 
@@ -2391,7 +2443,7 @@ it('keeps offline details available, blocks launch, and reports host launch fail
   await offlineDetails.click();
   assert.match(page.elements['site-details'].querySelectorAll('.instructions')[0].innerHTML, /Offline guide/);
   assert.equal(page.elements['site-details'].hidden, false);
-  await page.nodes.find(node => node.attributes.id === 'details-back').click();
+  await page.elements['header-back'].click();
 
   const brokenCard = groups.querySelectorAll('.site-card').find((card: any) => card.dataset.siteId === 'managed:broken');
   await brokenCard.click();

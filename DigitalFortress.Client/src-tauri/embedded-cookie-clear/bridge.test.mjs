@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-// @spec CLIENT-125 CLIENT-126 CLIENT-127 CLIENT-128 CLIENT-129 CLIENT-133
+// @spec CLIENT-125 CLIENT-126 CLIENT-127 CLIENT-128 CLIENT-129 CLIENT-133 CLIENT-145
 test('Android bridge exposes identity-qualified controls and metadata-only snapshots', () => {
   const rust = readFileSync(new URL('./src/lib.rs', import.meta.url), 'utf8');
   const kotlin = readFileSync(new URL('./android/src/main/java/app/swick/digitalfortress/client/EmbeddedCookieClearPlugin.kt', import.meta.url), 'utf8');
@@ -22,7 +22,7 @@ test('Android bridge exposes identity-qualified controls and metadata-only snaps
   assert.ok(info);
   assert.ok(snapshot);
   assert.deepEqual([...info.matchAll(/pub (\w+):/g)].map(m => m[1]), ['id', 'site_name']);
-  assert.deepEqual([...snapshot.matchAll(/pub (\w+):/g)].map(m => m[1]), ['tabs', 'selected_id', 'close_all_revision', 'viewer_visible']);
+  assert.deepEqual([...snapshot.matchAll(/pub (\w+):/g)].map(m => m[1]), ['tabs', 'selected_id', 'close_all_revision', 'viewer_visible', 'overview_requested']);
 });
 
 // @spec CLIENT-126 CLIENT-128 CLIENT-129 CLIENT-130 CLIENT-133

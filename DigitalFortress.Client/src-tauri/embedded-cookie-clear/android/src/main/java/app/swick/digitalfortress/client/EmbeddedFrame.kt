@@ -58,13 +58,14 @@ object EmbeddedFrame {
         closeTab: () -> Unit = returnToDigitalFortress,
         closeAllTabs: (() -> Unit)? = null,
         overview: TabOverview = TabOverview(activity, returnToDigitalFortress, closeAllTabs),
+        showTabs: (() -> Unit)? = null,
     ): SiteFrame {
         val host = activity as AppCompatActivity
         val parent = webView.parent as ViewGroup
         val index = parent.indexOfChild(webView)
         val originalParams = webView.layoutParams
         parent.removeView(webView)
-        val frame = SiteFrame(activity, webView, siteName, siteUrl, issuerOrigin, overview, returnToDigitalFortress, closeTab)
+        val frame = SiteFrame(activity, webView, siteName, siteUrl, issuerOrigin, overview, returnToDigitalFortress, closeTab, showTabs)
         frames[webView] = WeakReference(frame)
         parent.addView(frame, index, originalParams)
         frame.applyTheme()
@@ -159,6 +160,8 @@ object EmbeddedFrame {
         val overview: TabOverview,
         private val returnToDigitalFortress: () -> Unit,
         closeTab: () -> Unit,
+        /** When set, the tab switcher hands off to the catalog's tab overview instead of the native one. */
+        private val showTabs: (() -> Unit)? = null,
     ) : LinearLayout(context) {
         private val density = resources.displayMetrics.density
         private val title = TextView(context).apply {
@@ -270,7 +273,8 @@ object EmbeddedFrame {
             if (overview.parent == null) addView(overview, overviewParams())
 
             backButton.setOnClickListener { navigate() }
-            tabSwitcher?.setOnClickListener { setOverview(true) }
+            // @spec CLIENT-145
+            tabSwitcher?.setOnClickListener { showTabs?.invoke() ?: setOverview(true) }
             homeButton.setOnClickListener {
                 try {
                     home(siteUrl)

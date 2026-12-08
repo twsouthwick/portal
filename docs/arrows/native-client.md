@@ -114,7 +114,7 @@ Linux/Windows WebDriver and Android UI/WebView adapters; CI smoke scripts.
 | Adaptive browsing layout and preference | CLIENT-093, CLIENT-094 |
 | Embedded site browsing | CLIENT-050 to CLIENT-054 |
 | Embedded navigation frame | CLIENT-063 to CLIENT-066, CLIENT-087 to CLIENT-088, CLIENT-095 to CLIENT-097, CLIENT-122 to CLIENT-124 |
-| Open website tabs and restart restoration | CLIENT-125 to CLIENT-135 |
+| Open website tabs and restart restoration | CLIENT-125 to CLIENT-135, CLIENT-144, CLIENT-145 |
 | Hidden private mode | CLIENT-136 to CLIENT-142 |
 | Android embedded return lifecycle | CLIENT-070 |
 | Visual identity | CLIENT-055 to CLIENT-058 |
