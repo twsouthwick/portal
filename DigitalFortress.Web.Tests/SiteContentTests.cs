@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -72,6 +73,53 @@ public sealed class SiteContentTests
         response = await client.GetAsync("/home/content/file.txt");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    // @spec AUTH-004
+    [Theory]
+    [InlineData("media", HttpStatusCode.OK)]
+    [InlineData("admin", HttpStatusCode.Forbidden)]
+    public async Task Content_AuthorizesByRolesAloneIgnoringPresentationFlagsAndRemoteAddress(string role, HttpStatusCode expected)
+    {
+        var provider = new MutableProvider
+        {
+            Sites = [new SiteInfo { Id = "home", Name = "Home", IsPrivate = true, IsInternal = true, Roles = [role], Content = new TestFileProvider() }]
+        };
+        using var factory = new DigitalFortressWebApplicationFactory().WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IDigitalFortressProvider>();
+                services.AddSingleton<IDigitalFortressProvider>(provider);
+                services.AddSingleton<IStartupFilter, RemoteAddressStartupFilter>();
+                services.AddAuthentication(options =>
+                {
+                    options.DefaultAuthenticateScheme = "test";
+                    options.DefaultChallengeScheme = "test";
+                    options.DefaultForbidScheme = "test";
+                }).AddScheme<AuthenticationSchemeOptions, TestAuthHandler>("test", _ => { });
+            });
+        });
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("https://localhost")
+        });
+
+        Assert.Equal(expected, (await client.GetAsync("/home/content/file.txt")).StatusCode);
+    }
+
+    private sealed class RemoteAddressStartupFilter : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((context, nextMiddleware) =>
+            {
+                context.Connection.RemoteIpAddress = IPAddress.Parse("203.0.113.10");
+                return nextMiddleware(context);
+            });
+            next(app);
+        };
     }
 
     private sealed class MutableProvider : IDigitalFortressProvider

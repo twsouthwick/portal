@@ -466,9 +466,9 @@ document is the machine-readable form of this contract.
 | Decision | Current approach | Alternatives considered | Rationale |
 |---|---|---|---|
 | Common metadata shape | Map all providers to `SiteInfo`. **[inferred]** | Provider-specific UI models. | UI consumes one model (`DigitalFortress.Core/SiteInfo.cs`). |
-| Duplicate resolution | Registration order, first match wins. **[inferred]** | Merge or reject duplicate IDs. | Implemented by `CompositeDigitalFortressProvider`; files are registered first (`DigitalFortress.Web/Program.cs:89`). Desired precedence is unconfirmed. |
-| File refresh | File manifest parsing is cached by the provider instance. **[inferred]** | Reload each request or watch for changes. | Current implementation caches its load task; README also directs operators to restart after file changes. |
-| Kubernetes reads | Query resources through the Kubernetes API and fetch referenced content. **[inferred]** | Watch/cache or a separate synchronization process. | This is the current provider contract; latency, caching, and refresh expectations are not specified. |
+| Duplicate resolution | Registration order, first match wins; the file source is registered before Kubernetes, so file entries and file Digital Fortress metadata win. **[owner-approved; issue #113]** | Merge or reject duplicate IDs; prefer Kubernetes. | A file entry lets an operator override a cluster-defined site without editing the cluster (`CompositeDigitalFortressProvider`, `DigitalFortress.Web/Program.cs`). |
+| File refresh | Parse file manifests once at startup; changes take effect after restart. **[owner-approved; issue #113]** | Reload each request or watch for changes. | File sources are operator-deployed configuration; restart keeps the catalog consistent with the deployed directory or ZIP (README). |
+| Kubernetes reads | One hosted service lists and watches sites, ConfigMaps, and pods and publishes complete snapshots; unavailable synchronization returns explicit unavailability rather than stale data. **[owner-approved 2026-11-30; issue #113]** | Query per request; a separate synchronization process. | Live watches refresh the catalog without restarts and without per-request API calls (SITE-030–SITE-036). |
 | Kubernetes scope | **Owner-approved:** discover all namespaces; resolve ConfigMaps in the resource namespace and reject duplicate site IDs. | Namespace filtering; choose the first cross-namespace duplicate. | Sites anywhere in the cluster contribute to one catalog without arbitrary duplicate selection or cross-namespace content fallback. |
 | Client manifest source | Project from `IDigitalFortressProvider.GetSiteDetailsAsync`. | Expose `DigitalFortressSite` or a separate client catalog. | Owner-approved (issue #6): one catalog for UI and clients. |
 | Client manifest versioning | Integer `schemaVersion` body field. | URL-path versioning; both. | Owner-approved (issue #6). |
@@ -483,14 +483,8 @@ document is the machine-readable form of this contract.
 
 ### Deferred
 
-1. Is file-over-Kubernetes precedence a required product rule?
-2. Should file-backed changes be observed without restarting the application?
-3. What caching, timeout, and stale-data behavior is expected for Kubernetes
-   API calls?
-4. What validation/error policy should apply to malformed manifests, duplicate
+1. What validation/error policy should apply to malformed manifests, duplicate
    ConfigMap keys, and large content payloads?
-5. Should direct content resolution apply `IsPrivate`/`IsInternal` in addition
-   to role checks?
 
 ## References
 

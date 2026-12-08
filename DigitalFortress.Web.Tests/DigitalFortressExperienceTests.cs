@@ -670,6 +670,79 @@ public sealed class DigitalFortressExperienceTests
         Assert.Matches("<footer[^>]*class=\"version-footer\"[^>]*>Version 1\\.4\\.1-alpha\\.0\\.3</footer>", html);
     }
 
+    // @spec UX-003
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SiteProvider_ShowsPrivateSitesOnlyInPrivateBrowsing(bool isPrivateBrowsing)
+    {
+        var digitalFortress = new LiveProvider();
+        digitalFortress.Update(
+            new SiteInfo { Id = "photos", Name = "Photos" },
+            new SiteInfo { Id = "secret", Name = "Secret", IsPrivate = true });
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddFluentUIComponents();
+        services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
+        services.AddSingleton<IDigitalFortressProvider>(digitalFortress);
+        services.AddSingleton<IClientBrowserSession>(new TestBrowserSession { IsPrivate = isPrivateBrowsing });
+        AddAccountPreference(services);
+        SiteUsageTests.AddUsage(services);
+        services.AddSingleton<AuthenticationStateProvider, AnonymousAuthenticationStateProvider>();
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new SiteProviderRenderer(provider);
+
+        await renderer.Dispatcher.InvokeAsync(renderer.Show);
+        await renderer.WaitFor(() => renderer.State() is null && renderer.Text().Contains("Photos"));
+
+        Assert.Equal(isPrivateBrowsing, renderer.Text().Contains("Secret"));
+    }
+
+    // @spec UX-004
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("203.0.113.10", true)]
+    public async Task InternalCard_IsVisibleButBlockedForRemoteConnections(string? remoteIp, bool blocked)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddFluentUIComponents();
+        services.AddClientBrowserSession();
+        SiteUsageTests.AddUsage(services);
+        services.AddSingleton<IJSRuntime, NoJavaScriptRuntime>();
+        services.AddSingleton<NavigationManager, TestNavigationManager>();
+        await using var provider = services.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(provider, provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>());
+        var site = new SiteInfo
+        {
+            Id = "nas", Name = "NAS", IsInternal = true, Url = "https://nas.example",
+            Apps = [new SiteApp { Name = "Files", Scheme = "files://", StoreId = "id" }]
+        };
+        RenderFragment card = builder =>
+        {
+            builder.OpenComponent<SiteCard>(0);
+            builder.AddAttribute(1, nameof(SiteCard.Site), site);
+            builder.CloseComponent();
+        };
+
+        var html = await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var result = await renderer.RenderComponentAsync<CascadingValue<string?>>(ParameterView.FromDictionary(
+                new Dictionary<string, object?>
+                {
+                    [nameof(CascadingValue<string?>.Name)] = "RemoteIP",
+                    [nameof(CascadingValue<string?>.Value)] = remoteIp,
+                    [nameof(CascadingValue<string?>.ChildContent)] = card
+                }));
+            return result.ToHtmlString();
+        });
+
+        Assert.Contains("NAS", html);
+        Assert.Equal(blocked, html.Contains("Remote Connection Required"));
+        Assert.Equal(blocked ? 2 : 0, Regex.Matches(html, "<(?:button|fluent-button)[^>]*disabled").Count);
+        Assert.Equal(!blocked, html.Contains("cursor: pointer"));
+    }
+
     // @spec UX-018 UX-019 UX-020
     [Fact]
     public async Task SiteProvider_UpdatesLiveAndShowsUnavailableState()
@@ -1560,6 +1633,7 @@ public sealed class DigitalFortressExperienceTests
 
     private sealed class TestBrowserSession : IClientBrowserSession
     {
+        public bool IsPrivate { get; init; }
         public Task OpenUrlInNewTabAsync(string url) => throw new NotSupportedException();
         public Task<bool> LaunchAppUrlAsync(string url) => throw new NotSupportedException();
         public Task<BrowserInfo> GetBrowserInfoAsync() => Task.FromResult(new BrowserInfo
@@ -1569,7 +1643,7 @@ public sealed class DigitalFortressExperienceTests
             PlatformVersion = "1",
             Architecture = "x64",
             IsMobile = false,
-            IsPrivate = false
+            IsPrivate = IsPrivate
         });
     }
 
