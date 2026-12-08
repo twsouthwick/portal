@@ -96,6 +96,9 @@ pub struct TabSnapshot {
     pub close_all_revision: u64,
     #[serde(default)]
     pub viewer_visible: bool,
+    /// Set when the viewer's tab switcher asks the catalog to show its overview (CLIENT-145).
+    #[serde(default)]
+    pub overview_requested: bool,
 }
 
 #[cfg(target_os = "android")]

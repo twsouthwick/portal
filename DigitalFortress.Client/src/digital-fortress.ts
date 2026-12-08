@@ -2,7 +2,7 @@
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import { appsFor, composeSites, connectivityBanner, isHttpsUrl, isWebUrl, statusLine, usesCategories } from './sites.ts';
 import type { PlatformApp } from './sites.ts';
-import type { LiveConnection, Manifest, ProfileView, SessionView, Site, SiteApp } from './types.ts';
+import type { LiveConnection, Manifest, ProfileView, SessionView, Site, SiteApp, TabSnapshot } from './types.ts';
 import { nativeHost, requireNativeHost } from './native-host.ts';
 import type { ExternalKind, TabAction } from './native-host.ts';
 import { renderTabStrip } from './open-tabs.ts';
@@ -34,10 +34,19 @@ let lastTabs = '';
 let tabsBusy = false;
 let tabsPolling = false;
 let viewerVisible = false;
+let tabsRefresh: Promise<void> | null = null;
+let lastSnapshot: TabSnapshot | null = null;
+/** Set while the catalog overview stands in for the Android viewer's tab switcher. */
+let overviewFromViewer = false;
 
-/** @spec CLIENT-126 CLIENT-129 CLIENT-130 CLIENT-131 */
-async function refreshOpenTabs() {
-  // Settings hides the catalog but keeps polling so the private gesture sees the current viewer state.
+function refreshOpenTabs() {
+  tabsRefresh ??= pollOpenTabs().finally(() => { tabsRefresh = null; });
+  return tabsRefresh;
+}
+
+/** @spec CLIENT-126 CLIENT-129 CLIENT-130 CLIENT-131 CLIENT-144 */
+async function pollOpenTabs() {
+  // The header strip keeps polling while Settings is open so the private gesture sees the current viewer state.
   if (!nativeHost || tabsPolling || document.hidden || digitalFortressView.hidden) return;
   tabsPolling = true;
   const epoch = profile.epoch;
@@ -47,8 +56,9 @@ async function refreshOpenTabs() {
     const serialized = JSON.stringify(snapshot);
     viewerVisible = snapshot.viewerVisible === true;
     if (viewerVisible && snapshot.windowFocused !== false) notePrivateActivity();
-    if (!sitesPanel.hidden && serialized !== lastTabs) {
-      renderTabStrip($('catalog-tabs'), snapshot, controlOpenTab, $('settings-button'));
+    lastSnapshot = snapshot;
+    if (serialized !== lastTabs) {
+      renderTabStrip($('catalog-tabs'), snapshot, controlOpenTab, $('settings-button'), catalogOverviewChanged, overviewFromViewer);
       lastTabs = serialized;
     }
   } catch (cause) {
@@ -58,7 +68,34 @@ async function refreshOpenTabs() {
   }
 }
 
+/** Opens the catalog overview in place of the Android viewer's own switcher.
+ * @spec CLIENT-127 CLIENT-134 CLIENT-145 */
+async function openViewerOverview() {
+  if (tabsRefresh) await tabsRefresh;
+  overviewFromViewer = true;
+  lastTabs = '';
+  await refreshOpenTabs();
+  const trigger = $('catalog-tabs').querySelectorAll<HTMLButtonElement>('.open-tabs-trigger')[0];
+  if (trigger && !$('catalog-tabs').hidden) await trigger.click();
+  else overviewFromViewer = false;
+}
+
+/** Dismissing a viewer-opened overview returns to the website that opened it. */
+async function catalogOverviewChanged(open: boolean) {
+  if (open || !overviewFromViewer) return;
+  overviewFromViewer = false;
+  lastTabs = '';
+  const selectedId = lastSnapshot?.selectedId;
+  if (selectedId && lastSnapshot?.tabs.some(tab => tab.id === selectedId)) await controlOpenTab('select', selectedId);
+}
+
 async function controlOpenTab(command: TabAction, id?: string) {
+  if (command === 'select' || command === 'closeAll' || command === 'catalog') {
+    if (overviewFromViewer) lastTabs = '';
+    overviewFromViewer = false;
+  }
+  // The catalog overview is already over the catalog; only the viewer-opened one offers Catalog.
+  if (command === 'catalog') return true;
   if (!nativeHost || tabsBusy) return false;
   tabsBusy = true;
   try {
@@ -86,7 +123,7 @@ const detailsPanel = $('site-details');
 const appChooser = $('app-chooser');
 const settingsButton = $('settings-button');
 const settingsPanel = $('settings-panel');
-const settingsBack = $('settings-back');
+const headerBack = $<HTMLButtonElement>('header-back');
 const settingsOrigin = $('settings-origin');
 const browseSitesStatus = $('browse-sites-status');
 const browseSitesChoices: Record<string, HTMLInputElement> = {
@@ -276,9 +313,9 @@ function restoreLaunchFocus(siteId: string | null) {
     details.focus();
     return;
   }
-  const back = Array.from(siteGroups.querySelectorAll<HTMLButtonElement>('.back-button')).find(candidate => !candidate.disabled);
-  if (back) {
-    back.focus();
+  renderHeaderBack();
+  if (!headerBack.hidden) {
+    headerBack.focus();
     return;
   }
   const category = Array.from(siteGroups.querySelectorAll<HTMLButtonElement>('.category-card')).find(candidate => !candidate.disabled);
@@ -422,7 +459,7 @@ function showSettings() {
   settingsOpen = true;
   render();
   pushStep('settings');
-  settingsBack.focus();
+  headerBack.focus();
   resetScroll();
 }
 
@@ -563,8 +600,9 @@ function showCategory(category: string) {
   selectedCategory = category;
   openSiteId = null;
   catalog.renderGrid();
+  renderHeaderBack();
   pushStep('category');
-  $('categories-back').focus();
+  headerBack.focus();
   resetScroll();
 }
 
@@ -577,6 +615,7 @@ function closeCategory() {
   const category = selectedCategory;
   selectedCategory = null;
   catalog.renderGrid();
+  renderHeaderBack();
   Array.from(siteGroups.querySelectorAll<HTMLElement>('.category-card')).find(card => card.dataset.category === category)?.focus();
 }
 
@@ -590,7 +629,8 @@ function showDetails(siteId: string, card: HTMLElement) {
   if (catalog.renderDetails()) {
     pushStep('details');
     siteGroups.hidden = true;
-    $('details-back').focus();
+    renderHeaderBack();
+    headerBack.focus();
     resetScroll();
   }
 }
@@ -604,12 +644,25 @@ function closeDetails() {
   openSiteId = null;
   detailsPanel.hidden = true;
   siteGroups.hidden = false;
+  renderHeaderBack();
   const siteId = lastCard?.dataset.siteId;
   const card = siteId && [
     ...siteGroups.querySelectorAll<HTMLElement>('.site-details-action'),
     ...siteGroups.querySelectorAll<HTMLElement>('.site-card'),
   ].find(candidate => candidate.dataset.siteId === siteId);
   ((card ?? siteGroups.querySelectorAll<HTMLElement>('.category-card')[0]) as HTMLElement | undefined)?.focus();
+}
+
+/** One header Back for Settings, site details, and a category's list.
+ * @spec CLIENT-048 CLIENT-086 CLIENT-144 */
+function renderHeaderBack() {
+  headerBack.hidden = !settingsOpen && detailsPanel.hidden && selectedCategory === null;
+}
+
+function goBack() {
+  if (settingsOpen) hideSettings();
+  else if (!detailsPanel.hidden) hideDetails();
+  else if (selectedCategory !== null) hideCategory();
 }
 
 const catalog = createCatalogRenderer({
@@ -640,6 +693,7 @@ const catalog = createCatalogRenderer({
 /** @spec CLIENT-036 CLIENT-048 CLIENT-086 CLIENT-094 */
 function render() {
   const catalogFocus = captureCatalogFocus([siteGroups, detailsPanel]);
+  const backFocused = document.activeElement === headerBack;
   profile.renderPreference();
   profile.renderPersonalSites();
   const view = currentView();
@@ -672,12 +726,13 @@ function render() {
   const detailsOpen = openSiteId !== null && catalog.renderDetails();
   siteGroups.hidden = detailsOpen;
   if (!detailsOpen) detailsPanel.hidden = true;
+  renderHeaderBack();
   discardSteps((selectedCategory !== null ? 1 : 0) + (detailsOpen ? 1 : 0) + (settingsOpen ? 1 : 0));
   if (!settingsOpen && (layoutChanged || previousSite !== openSiteId || previousCategory !== selectedCategory)) {
-    if (detailsOpen) $('details-back')?.focus();
-    else if (selectedCategory !== null) $('categories-back')?.focus();
+    if (detailsOpen || selectedCategory !== null) headerBack.focus();
     else if (!siteGroups.hidden) (siteGroups.querySelectorAll<HTMLElement>('.category-card')[0] ?? siteGroups.querySelectorAll<HTMLElement>('.site-card')[0])?.focus();
-  } else if (!settingsOpen && catalogFocus) restoreCatalogFocus(catalogFocus, [siteGroups, detailsPanel]);
+  } else if (!settingsOpen && catalogFocus) restoreCatalogFocus(catalogFocus, [siteGroups, detailsPanel], headerBack);
+  else if (!settingsOpen && backFocused && headerBack.hidden) restoreLaunchFocus(null);
 }
 
 const profile = createProfileController({
@@ -783,7 +838,7 @@ async function showDigitalFortress(origin: string, { autoSignIn = false }: { aut
 signinButton.addEventListener('click', signIn);
 headerSignin.addEventListener('click', signIn);
 settingsButton.addEventListener('click', showSettings);
-settingsBack.addEventListener('click', hideSettings);
+headerBack.addEventListener('click', goBack);
 bannerCancel.addEventListener('click', () => { void nativeHost?.cancelSignIn(); });
 refreshButton.addEventListener('click', refresh);
 connectivityAction.addEventListener('click', () => {
@@ -926,6 +981,7 @@ if (nativeHost) {
   nativeHost.listen('session-connection', applyLiveConnection).catch(reportError);
   nativeHost.listen('profile-view', applyLiveProfile).catch(reportError);
   nativeHost.listen('profile-connection', applyLiveProfileConnection).catch(reportError);
+  nativeHost.listen('tab-overview-requested', () => { openViewerOverview().catch(reportError); }).catch(reportError);
 }
 
 window.digitalFortressApp = { showDigitalFortress };

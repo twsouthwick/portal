@@ -403,7 +403,8 @@ site content. Preserve the shared concentric-walls mark and navigation behavior.
 footer: the client has no footer. While a catalog is displayed, the header
 offers a labeled gear (`bi-gear`) Settings button; onboarding, bootstrap, and
 sign-in screens do not show it. Settings replaces the catalog content below
-the header and contains, in order: a Back action; the connected Digital
+the header and contains, in order (with Back in the header row, see Tab
+overview): the connected Digital
 Fortress address; the refresh status with a Refresh button; the Hide offline
 apps switch; the Browse sites choice (see Adaptive category browsing); Sign
 out; and the native app version labeled `App:` (the Tauri
@@ -1035,7 +1036,7 @@ control, such as Back. The chooser and details action provide a way back to
 the originating category. Embedded browsing returns to the view that initiated
 it and retains the existing origin, cookie, and token isolation rules.
 
-**Details.** The separate details action opens a view with a Back action. It
+**Details.** The separate details action opens a view, with Back in the header row. It
 shows the icon, name, badges, and description. When the site has an
 `http(s)` URL, an Open site action opens it in the system browser. Usage
 instructions are rendered from Markdown with `marked` and sanitized with
@@ -1211,7 +1212,17 @@ actions.
 The grid icon is the sole tab-switcher control; its accessible name retains
 the number of open tabs without displaying a number. The viewer's Catalog
 action appears inside the overview instead of as a separate grid icon in
-the header.
+the header. In the catalog, the grid icon sits in the header beside the
+Settings control rather than on its own line. The same header row carries a
+single left-aligned Back action whenever Settings, site details, or a
+category's list is shown, replacing the Back buttons that previously sat at
+the top of that content.
+
+On Android, the viewer's grid icon reuses the catalog's web overview instead
+of a separate native overview: activating it hides the viewer, reveals the
+catalog, and opens the catalog overview with an added Catalog action.
+Dismissing that overview reselects the previously displayed tab, so the user
+returns to the website that opened it; Catalog leaves the catalog shown.
 
 Selecting a tab dismisses the overview and resumes its existing page, history,
 title, and loading state without reloading. Back dismisses the overview before

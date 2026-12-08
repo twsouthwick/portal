@@ -104,8 +104,6 @@ export function createCatalogRenderer(options: CatalogRendererOptions) {
     const tone = categoryTone(groups.indexOf(selected));
     options.siteGroups.replaceChildren(
       h('section', { class: 'site-group', 'data-tone': tone },
-        h('button', { id: 'categories-back', class: 'back-button', type: 'button', onclick: options.hideCategory },
-          h('i', { class: 'bi bi-arrow-left', 'aria-hidden': 'true' }), 'Back to categories'),
         h('h2', { class: 'group-title' }, selected.category),
         h('ul', { class: 'site-grid', role: 'list' }, selected.sites.map(site => siteEntry(site, tone)))),
     );
@@ -170,8 +168,6 @@ export function createCatalogRenderer(options: CatalogRendererOptions) {
     }
     const apps: PlatformApp[] = appsFor(site.apps, options.getPlatform());
     options.detailsPanel.replaceChildren(
-      h('button', { id: 'details-back', class: 'back-button', type: 'button', onclick: options.hideDetails },
-        h('i', { class: 'bi bi-arrow-left', 'aria-hidden': 'true' }), 'Back'),
       h('div', { class: 'details-card', 'data-tone': detailsTone() },
         h('div', { class: 'details-header' },
           h('span', { class: 'site-icon site-icon-large' }, icon(site)),

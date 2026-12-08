@@ -2740,16 +2740,19 @@ pub async fn get_embedded_tabs(
 }
 
 #[cfg(target_os = "android")]
-// @spec CLIENT-130 CLIENT-133
+// @spec CLIENT-130 CLIENT-133 CLIENT-145
 pub fn install_native_tab_listener(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let listener_app = app.clone();
-        let result = tauri_plugin_embedded_cookie_clear::register_tab_listener(&app, move |_| {
+        let result = tauri_plugin_embedded_cookie_clear::register_tab_listener(&app, move |snapshot| {
             let app = listener_app.clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(error) = refresh_native_tabs(&app).await {
                     report_native_tab_failure(&app, error).await;
+                }
+                if snapshot.overview_requested {
+                    let _ = tauri::Emitter::emit(&app, "tab-overview-requested", ());
                 }
             });
         })

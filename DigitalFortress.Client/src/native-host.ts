@@ -20,6 +20,7 @@ export interface HostEvents {
   'session-connection': LiveConnection;
   'profile-view': ProfileView | null;
   'profile-connection': LiveConnection;
+  'tab-overview-requested': null;
 }
 
 export interface NativeHost {

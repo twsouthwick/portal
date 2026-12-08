@@ -29,7 +29,8 @@ export function captureCatalogFocus(roots: HTMLElement[]): FocusIdentity | null 
   return { rootIndex, action, attribute, identity, index: candidates.indexOf(active) };
 }
 
-export function restoreCatalogFocus(target: FocusIdentity, roots: HTMLElement[]) {
+/** `back` is the catalog's Back action when it lives outside the roots (the header). */
+export function restoreCatalogFocus(target: FocusIdentity, roots: HTMLElement[], back?: HTMLElement) {
   const root = roots[target.rootIndex];
   if (root && !root.hidden) {
     const candidates = Array.from(root.querySelectorAll<HTMLElement>(`.${target.action}`));
@@ -41,7 +42,7 @@ export function restoreCatalogFocus(target: FocusIdentity, roots: HTMLElement[])
       matching.focus();
       return;
     }
-    const parent = Array.from(root.querySelectorAll<HTMLElement>('.back-button')).find(canFocus);
+    const parent = [...(back ? [back] : []), ...root.querySelectorAll<HTMLElement>('.back-button')].find(canFocus);
     if (parent) {
       parent.focus();
       return;
@@ -51,6 +52,10 @@ export function restoreCatalogFocus(target: FocusIdentity, roots: HTMLElement[])
       neighbor.focus();
       return;
     }
+  }
+  if (back && canFocus(back)) {
+    back.focus();
+    return;
   }
   for (const action of FALLBACK_ACTIONS) {
     const candidate = roots.filter(root => !root.hidden)

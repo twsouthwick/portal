@@ -30,6 +30,8 @@ data class TabInfo(val id: String, val siteName: String)
 data class TabSnapshot(
     val tabs: List<TabInfo>, val selectedId: String?,
     val closeAllRevision: Long = 0, val viewerVisible: Boolean = false,
+    /** Asks the catalog to open its tab overview (CLIENT-145); only set on switcher notifications. */
+    val overviewRequested: Boolean = false,
 )
 
 // @spec CLIENT-051 CLIENT-064 CLIENT-125 CLIENT-126 CLIENT-127 CLIENT-128 CLIENT-129 CLIENT-132 CLIENT-133 CLIENT-135
@@ -212,6 +214,7 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
                 returnToDigitalFortress = { showCatalog() },
                 closeTab = { userMutation { closeTab(id) } },
                 overview = overview,
+                showTabs = { showCatalogTabOverview() },
             )
             tab.frame.setTabWarning(tabWarning)
             view.loadUrl(entry.url)
@@ -280,6 +283,17 @@ class EmbeddedSiteViewer private constructor(private val activity: AppCompatActi
             .map { TabInfo(it.id, it.name) }
         overview.update(info, selectedId, { userMutation { select(it) } }, { userMutation { closeTab(it) } })
         openTabs.values.forEach { it.frame.setTabCount(info.size) }
+    }
+
+    // @spec CLIENT-145
+    private fun showCatalogTabOverview() {
+        returnToCatalog()
+        val channel = mutationChannel?.get() ?: return
+        try {
+            channel.sendObject(tabs().copy(overviewRequested = true))
+        } catch (error: Exception) {
+            android.util.Log.e("DigitalFortressEmbedded", "Could not request the catalog tab overview", error)
+        }
     }
 
     // @spec CLIENT-127 CLIENT-135
