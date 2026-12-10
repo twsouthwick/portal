@@ -49,11 +49,29 @@ extraVolumeMounts: []
 
 podLabels: {}
 podAnnotations: {}
-resources: {}
-# Production builds expose no health endpoint; for example use tcpSocket on 8080.
-livenessProbe: {}
-readinessProbe: {}
-startupProbe: {}
+podSecurityContext:
+  fsGroup: 1654
+  runAsGroup: 1654
+  runAsNonRoot: true
+  runAsUser: 1654
+  seccompProfile:
+    type: RuntimeDefault
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: true
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+livenessProbe: null
+readinessProbe: null
+startupProbe: null
 imagePullSecrets: []
 
 exampleResources:

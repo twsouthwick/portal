@@ -174,8 +174,11 @@ follow Kubernetes schema pruning; runtime validation rejects unsupported fields.
 | `oidc.nativeClientId`, `oidc.nativeScopes`, `oidc.apiAudience` | `""` | Native sign-in settings; empty keeps application defaults |
 | `extraEnv`, `extraVolumes`, `extraVolumeMounts` | `[]` | Appended verbatim, for example for `SITE_PATH` and root catalog metadata |
 | `podLabels`, `podAnnotations` | `{}` | Added to the pod; the `app` selector label cannot be overridden |
-| `resources` | `{}` | Container requests and limits |
-| `livenessProbe`, `readinessProbe`, `startupProbe` | `{}` | Container probes; none by default because production exposes no health endpoint |
+| `podSecurityContext` | Restricted-compatible defaults | Pod identity and seccomp settings; override only to match cluster policy |
+| `containerSecurityContext` | Read-only, no privilege escalation, no capabilities | Container security settings; override only to match cluster policy |
+| `resources` | Requests `100m` CPU/`256Mi`; limits `1` CPU/`512Mi` | Container requests and limits |
+| `livenessProbe`, `readinessProbe`, `startupProbe` | HTTP probes on `/alive` and `/health` | Container probes; override for a custom deployment |
+| `/tmp` volume | Writable `emptyDir` | Temporary files when the container root filesystem is read-only |
 | `imagePullSecrets` | `[]` | Pull secrets for private registries |
 | `rbac.configMaps`, `rbac.pods` | `true` | Grant reads for `contentRef` and `podSelector`; disable only when unused |
 | `rbac.namespaces` | `[]` | Grant ConfigMap and pod reads only in these namespaces through Roles |
@@ -206,7 +209,9 @@ storage failures do not fall back to local keys. Set
 `dataProtection.enabled: false` to opt out; this restores temporary-directory
 storage and is not compatible with multiple replicas. Upgrading an existing
 installation from temporary-directory keys creates a new key ring, so users
-may need to sign in again.
+may need to sign in again. When shared storage is not configured, the application
+continues using temporary-directory keys, including outside Development; these
+keys do not survive pod replacement or synchronize between replicas.
 
 For a file-only catalog, clearing `KUBERNETES_SERVICE_HOST` and removing
 kubeconfig sources also disables the Secret client's cluster configuration.
@@ -219,7 +224,10 @@ proxy for SignalR. The chart does not provide Ingress, HPA, or
 PodDisruptionBudget resources. Keep one replica unless the ingress is configured
 for affinity and shared key storage is available.
 
-For example, to probe the port and serve a root catalog manifest:
+By default, startup and liveness probes use HTTP GET `/alive`, and readiness
+uses HTTP GET `/health` on port 8080. Both endpoints return status only. Probe
+values can be overridden; for example, use TCP probes and serve a root catalog
+manifest:
 
 ```yaml
 readinessProbe:
