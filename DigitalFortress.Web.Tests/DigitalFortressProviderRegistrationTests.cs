@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using DigitalFortress.Web.Services;
+using System.IO.Compression;
 using System.Security.Claims;
 using System.Text.Json;
 using Xunit;
@@ -71,6 +72,96 @@ public sealed class DigitalFortressProviderRegistrationTests
         Assert.False(document.RootElement.TryGetProperty("homeNetworkCidrs", out _));
     }
 
+    // @spec SITE-001 SITE-027
+    [Fact]
+    public async Task ZipManifest_ProjectsConfiguredHomeNetworks()
+    {
+        var zipPath = Path.Combine(Path.GetTempPath(), $"digital-fortress-provider-test-{Guid.NewGuid():N}.zip");
+        try
+        {
+            using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+            {
+                await WriteEntry(archive, "manifest.json", """{"name":"Zip Digital Fortress","homeNetworkCidrs":["192.168.1.0/24"]}""");
+                await WriteEntry(archive, "media/manifest.json", """{"id":"media","name":"Media"}""");
+            }
+
+            var builder = Host.CreateApplicationBuilder();
+            builder.Configuration["SITE_PATH"] = zipPath;
+            builder.AddDigitalFortressProvider(digitalFortress => digitalFortress.AddFile());
+            using var host = builder.Build();
+            var details = await host.Services.GetRequiredService<IDigitalFortressProvider>().GetSiteDetailsAsync();
+            var json = JsonSerializer.Serialize(ClientManifest.Create(details, new ClaimsPrincipal()), JsonSerializerOptions.Web);
+            using var document = JsonDocument.Parse(json);
+
+            Assert.Equal("Zip Digital Fortress", details.Name);
+            Assert.Equal("media", Assert.Single(details.Sites).Id);
+            Assert.Equal(
+                ["192.168.1.0/24"],
+                document.RootElement.GetProperty("homeNetworkCidrs").EnumerateArray().Select(entry => entry.GetString()!).ToArray());
+        }
+        finally
+        {
+            File.Delete(zipPath);
+        }
+    }
+
+    // @spec SITE-001
+    [Fact]
+    public async Task FileManifest_ChangesRequireRestart()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"digital-fortress-provider-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var manifest = Path.Combine(directory, "manifest.json");
+            await File.WriteAllTextAsync(manifest, """{"name":"Original"}""");
+            var builder = Host.CreateApplicationBuilder();
+            builder.Configuration["SITE_PATH"] = directory;
+            builder.AddDigitalFortressProvider(digitalFortress => digitalFortress.AddFile());
+            using var host = builder.Build();
+            var provider = host.Services.GetRequiredService<IDigitalFortressProvider>();
+
+            Assert.Equal("Original", (await provider.GetSiteDetailsAsync()).Name);
+            await File.WriteAllTextAsync(manifest, """{"name":"Changed"}""");
+            Assert.Equal("Original", (await provider.GetSiteDetailsAsync()).Name);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    // @spec SITE-004
+    [Fact]
+    public async Task FileSource_WinsDuplicateIdsOverLaterProviders()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"digital-fortress-provider-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(directory, "media"));
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory, "manifest.json"), """{"name":"File Digital Fortress"}""");
+            await File.WriteAllTextAsync(Path.Combine(directory, "media", "manifest.json"), """{"id":"media","name":"File Media"}""");
+            var builder = Host.CreateApplicationBuilder();
+            builder.Configuration["SITE_PATH"] = directory;
+            builder.AddDigitalFortressProvider(digitalFortress => digitalFortress
+                .AddFile()
+                .AddProvider(_ => new TestProvider(
+                    new SiteInfo { Id = "MEDIA", Name = "Cluster Media" },
+                    new SiteInfo { Id = "books", Name = "Cluster Books" })));
+            using var host = builder.Build();
+            var details = await host.Services.GetRequiredService<IDigitalFortressProvider>().GetSiteDetailsAsync();
+
+            Assert.Equal("File Digital Fortress", details.Name);
+            Assert.Equal(
+                ["Cluster Books", "File Media"],
+                details.Sites.Select(site => site.Name).Order().ToArray());
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     // @spec SITE-028
     [Theory]
     [InlineData("null")]
@@ -114,10 +205,16 @@ public sealed class DigitalFortressProviderRegistrationTests
         }
     }
 
-    private sealed class TestProvider : IDigitalFortressProvider
+    private static async Task WriteEntry(ZipArchive archive, string name, string content)
+    {
+        await using var writer = new StreamWriter(archive.CreateEntry(name).Open());
+        await writer.WriteAsync(content);
+    }
+
+    private sealed class TestProvider(params SiteInfo[] sites) : IDigitalFortressProvider
     {
         public ValueTask<DigitalFortressDetails> GetSiteDetailsAsync(CancellationToken cancellationToken = default) =>
-            ValueTask.FromResult(new DigitalFortressDetails("Other"));
+            ValueTask.FromResult(new DigitalFortressDetails("Other") { Sites = sites });
     }
 
 }
