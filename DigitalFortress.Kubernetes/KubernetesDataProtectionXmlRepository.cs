@@ -6,6 +6,8 @@ using k8s.Autorest;
 using k8s.Models;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.Repositories;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using DigitalFortress.Core;
 
@@ -21,7 +23,7 @@ public interface IKubernetesSecretStore
 public sealed class KubernetesSecretConflictException(string message, Exception? innerException = null)
     : Exception(message, innerException);
 
-// @spec RUNTIME-007 RUNTIME-008
+// @spec RUNTIME-007 RUNTIME-008 RUNTIME-009
 public sealed class KubernetesSecretStore(
     IKubernetes kubernetes,
     string namespaceName,
@@ -58,14 +60,45 @@ public sealed class KubernetesSecretStore(
     }
 }
 
-// @spec RUNTIME-007 RUNTIME-008
-public sealed class KubernetesDataProtectionXmlRepository(IKubernetesSecretStore secretStore) : IXmlRepository
+// @spec RUNTIME-007 RUNTIME-008 RUNTIME-009
+public sealed class KubernetesDataProtectionXmlRepository : IXmlRepository
 {
     private const int MaxWriteAttempts = 5;
+    private static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(30);
+    private readonly IKubernetesSecretStore _secretStore;
+    private readonly TimeSpan _requestTimeout;
+    private readonly ILogger<KubernetesDataProtectionXmlRepository> _logger;
+
+    public KubernetesDataProtectionXmlRepository(IKubernetesSecretStore secretStore)
+        : this(secretStore, DefaultRequestTimeout, NullLogger<KubernetesDataProtectionXmlRepository>.Instance)
+    {
+    }
+
+    public KubernetesDataProtectionXmlRepository(IKubernetesSecretStore secretStore, TimeSpan requestTimeout)
+        : this(secretStore, requestTimeout, NullLogger<KubernetesDataProtectionXmlRepository>.Instance)
+    {
+    }
+
+    public KubernetesDataProtectionXmlRepository(
+        IKubernetesSecretStore secretStore,
+        TimeSpan requestTimeout,
+        ILogger<KubernetesDataProtectionXmlRepository> logger)
+    {
+        ArgumentNullException.ThrowIfNull(secretStore);
+        ArgumentNullException.ThrowIfNull(logger);
+        if (requestTimeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(requestTimeout));
+        }
+
+        _secretStore = secretStore;
+        _requestTimeout = requestTimeout;
+        _logger = logger;
+    }
 
     public IReadOnlyCollection<XElement> GetAllElements()
     {
-        var secret = secretStore.ReadAsync().GetAwaiter().GetResult();
+        var secret = ReadSecret();
         return (secret.Data ?? new Dictionary<string, byte[]>())
             .OrderBy(item => item.Key, StringComparer.Ordinal)
             .Select(item => XElement.Parse(Encoding.UTF8.GetString(item.Value)))
@@ -80,7 +113,7 @@ public sealed class KubernetesDataProtectionXmlRepository(IKubernetesSecretStore
         var keyData = Encoding.UTF8.GetBytes(element.ToString(SaveOptions.DisableFormatting));
         for (var attempt = 0; attempt < MaxWriteAttempts; attempt++)
         {
-            var secret = secretStore.ReadAsync().GetAwaiter().GetResult();
+            var secret = ReadSecret();
             if (secret.Metadata?.ResourceVersion is null)
             {
                 throw new InvalidDataException("The Data Protection Secret has no resource version.");
@@ -107,7 +140,7 @@ public sealed class KubernetesDataProtectionXmlRepository(IKubernetesSecretStore
 
             try
             {
-                secretStore.ReplaceAsync(secret).GetAwaiter().GetResult();
+                ReplaceSecret(secret);
                 return;
             }
             catch (KubernetesSecretConflictException)
@@ -118,6 +151,41 @@ public sealed class KubernetesDataProtectionXmlRepository(IKubernetesSecretStore
         throw new InvalidOperationException(
             $"Could not store Data Protection key '{friendlyName}' after {MaxWriteAttempts} concurrent updates.");
     }
+
+    private V1Secret ReadSecret() =>
+        RunRequest("read", cancellationToken => _secretStore.ReadAsync(cancellationToken));
+
+    private void ReplaceSecret(V1Secret secret) =>
+        RunRequest("replace", cancellationToken => _secretStore.ReplaceAsync(secret, cancellationToken));
+
+    private T RunRequest<T>(string operation, Func<CancellationToken, Task<T>> request)
+    {
+        using var cancellation = new CancellationTokenSource(_requestTimeout);
+        try
+        {
+            return request(cancellation.Token).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException exception) when (cancellation.IsCancellationRequested)
+        {
+            var timeoutException = new TimeoutException(
+                $"Data Protection Secret {operation} did not complete within {_requestTimeout}.",
+                exception);
+            _logger.LogError(timeoutException, "Data Protection Secret {Operation} timed out.", operation);
+            throw timeoutException;
+        }
+        catch (Exception exception) when (exception is not KubernetesSecretConflictException)
+        {
+            _logger.LogError(exception, "Data Protection Secret {Operation} failed.", operation);
+            throw;
+        }
+    }
+
+    private void RunRequest(string operation, Func<CancellationToken, Task> request) =>
+        RunRequest(operation, async cancellationToken =>
+        {
+            await request(cancellationToken);
+            return true;
+        });
 }
 
 public sealed class KubernetesDataProtectionOptionsSetup(IXmlRepository repository)

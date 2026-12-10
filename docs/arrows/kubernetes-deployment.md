@@ -18,7 +18,7 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/kubernetes-deployment/kubernetes-deployment-design.md`
 
 ### EARS
-- `docs/intent/kubernetes-deployment/kubernetes-deployment-specs.md` — K8S-001–K8S-035
+- `docs/intent/kubernetes-deployment/kubernetes-deployment-specs.md` — K8S-001–K8S-038
 
 ### Tests
 - `DigitalFortress.Kubernetes.Tests/KubernetesDigitalFortressProviderTests.cs`
@@ -53,11 +53,12 @@ Operator guide: `docs/deployment.md`.
 | Reverse-proxy forwarded headers | K8S-008 |
 | Pod selector schema and list/watch permissions | K8S-009, K8S-010 |
 | Watch permission boundaries and upgrade guidance | K8S-011 |
-| Operator configuration | K8S-012, K8S-013, K8S-014, K8S-015, K8S-016, K8S-017, K8S-018 |
+| Operator configuration | K8S-012, K8S-013, K8S-014, K8S-015, K8S-017, K8S-018 |
 | Kubernetes provider activation and plain-manifest release policy | K8S-019, K8S-020 |
 | Scaling, Data Protection key storage, and image pulls | K8S-021, K8S-022, K8S-023 |
 | User profile storage | K8S-024–K8S-032 |
 | Most Used usage storage | K8S-033–K8S-035 |
+| Restricted pod defaults, resources, and probes | K8S-016, K8S-036, K8S-037, K8S-038 |
 
 ## Key Findings
 
