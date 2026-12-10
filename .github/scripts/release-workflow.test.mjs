@@ -28,7 +28,7 @@ test('frontend generation refreshes Content before the SDK discovers static asse
     'include only current files after the bundler has cleaned and rebuilt its output');
 });
 
-// @spec DELIVERY-032
+// @spec DELIVERY-002 DELIVERY-032
 test('server image is compiled with Native AOT per architecture on matching runners', () => {
   assert.match(webProject, /<PublishAot>true<\/PublishAot>/);
   assert.match(webProject, /<ContainerBaseImage>mcr\.microsoft\.com\/dotnet\/runtime-deps:11\.0-resolute-chiseled-extra<\/ContainerBaseImage>/);
@@ -102,7 +102,7 @@ test('each Native AOT image is smoke-tested before it is uploaded for publishing
   assert.match(image, /\/api\/manifest[\s\S]*401[\s\S]*application\/problem\+json/);
 });
 
-// @spec DELIVERY-013 DELIVERY-014 DELIVERY-015 DELIVERY-016 DELIVERY-035
+// @spec DELIVERY-002 DELIVERY-005 DELIVERY-013 DELIVERY-014 DELIVERY-015 DELIVERY-016 DELIVERY-035
 test('container release workflow uses MinVer channels and publishes both Linux architectures', () => {
   assert.doesNotMatch(buildWorkflow, /ContainerRuntimeIdentifiers=/);
   assert.doesNotMatch(buildWorkflow, /dotnet publish[\s\S]{0,200}--no-restore/);

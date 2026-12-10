@@ -131,6 +131,7 @@ Linux/Windows WebDriver and Android UI/WebView adapters; CI smoke scripts.
 | Server-backed user profile | CLIENT-098 to CLIENT-100, CLIENT-107 to CLIENT-116 |
 | Live profile subscription | CLIENT-117 to CLIENT-121 |
 | Catalog focus during live updates | CLIENT-143 |
+| Android release update prompt and desktop URL scheme | CLIENT-150, CLIENT-151 |
 
 ## Key Findings
 
