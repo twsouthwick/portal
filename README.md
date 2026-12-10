@@ -62,13 +62,17 @@ Successful `main` builds create versioned prereleases on the
 [GitHub Releases page](https://github.com/twsouthwick/portal/releases).
 Stable `vMAJOR.MINOR.PATCH` tags create immutable releases. Prerelease tags and
 all release titles use the exact MinVer semantic version. Both channels include
-Linux and Windows AppImages/executables for x86_64 and ARM64 plus a signed
+Linux AppImages and Windows MSI installers for x86_64 and ARM64 plus a signed
 Android APK containing `arm64-v8a` and `x86_64`; checksums and build
 provenance accompany the assets. The Android APK is smoke-tested on an x86_64
 emulator, while the ARM64 libraries are inspected but not device-tested.
 
-The desktop binaries are unsigned; Windows needs the WebView2 runtime, and
-Linux needs a compatible desktop and AppImage/FUSE support (or extraction).
+The desktop packages are unsigned. Windows MSI installation uses a WebView2
+download bootstrapper and needs an internet connection if WebView2 is not
+already installed. Linux needs a compatible desktop and AppImage/FUSE support
+(or extraction); Flatpak is not provided.
+Windows and Linux desktop packages register `digital-fortress://`; opening a
+link launches the client without routing or acting on the URL.
 Enter a Digital Fortress address and select **Connect** to check it, save the
 resolved address, and open browser sign-in automatically. The client then
 displays the authorized site catalog. See the [developer guide](developer.md#ci-and-contribution-checks)
