@@ -1062,8 +1062,14 @@ offline sites. Offline cards do not launch sites or app protocols.
 
 The host resolves the site and selected app against the current authorized
 manifest, checks availability and the current platform, and validates
-destinations before opening them. It does not trust a launch or store URL
-supplied by the UI. The system opener delegates URI-handler resolution and
+destinations before opening them. The current manifest serves as the app
+destination allowlist; there is no separate per-scheme registry. The UI
+selection identifies a catalog entry, not a launch or store URL the host can
+open directly. If a refresh replaces the selected app's URI, an older
+selection is rejected before either the app or its store page opens. The
+generic external-link command accepts only HTTP(S) links. Service-specific
+handoffs build on this boundary without repeating server-side role checks.
+The system opener delegates URI-handler resolution and
 launch to the platform: Windows and Linux use their registered URI handlers;
 Android resolves the URI through its intent system. Handler resolution is
 best-effort and does not prove that a particular app started. If the opener

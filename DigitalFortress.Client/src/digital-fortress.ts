@@ -4,7 +4,7 @@ import { appsFor, composeSites, connectivityBanner, isHttpsUrl, isWebUrl, status
 import type { PlatformApp } from './sites.ts';
 import type { LiveConnection, Manifest, ProfileView, SessionView, Site, SiteApp, TabSnapshot } from './types.ts';
 import { nativeHost, requireNativeHost } from './native-host.ts';
-import type { ExternalKind, TabAction } from './native-host.ts';
+import type { TabAction } from './native-host.ts';
 import { renderTabStrip } from './open-tabs.ts';
 import { createProfileController } from './profile-controller.ts';
 import { captureCatalogFocus, restoreCatalogFocus } from './catalog-focus.ts';
@@ -255,7 +255,7 @@ function showBanner(message: string | null | undefined, { state = 'info', cancel
 }
 
 /** @spec CLIENT-046 CLIENT-076 */
-async function openExternal(url: string, kind: ExternalKind, site?: Site) {
+async function openExternal(url: string, site?: Site) {
   if (site?.isAvailable === false) return;
   const modeRevision = privateModeRevision;
   try {
@@ -263,7 +263,7 @@ async function openExternal(url: string, kind: ExternalKind, site?: Site) {
       await requireNativeHost().openSiteInBrowser(site.id);
       return;
     }
-    await requireNativeHost().openExternal({ url, kind });
+    await requireNativeHost().openExternal({ url });
   } catch (error) {
     if (modeRevision !== privateModeRevision) return;
     showBanner(String(error), { state: 'error' });
