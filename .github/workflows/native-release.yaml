@@ -87,7 +87,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config libwebkit2gtk-4.1-dev libssl-dev \
             libayatana-appindicator3-dev librsvg2-dev patchelf \
-            xvfb xauth xdotool binutils xdg-utils
+            xvfb xauth xdotool binutils xdg-utils libglib2.0-bin
           npm ci --prefix DigitalFortress.Client
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
           printf '{"version":"%s"}\n' "$VERSION" > "$RUNNER_TEMP/tauri-release.conf.json"
@@ -130,6 +130,8 @@ jobs:
           images=(DigitalFortress.Client/src-tauri/target/release/bundle/appimage/*.AppImage)
           test "${#images[@]}" -eq 1
           image="$(realpath "${images[0]}")"
+          export XDG_DATA_HOME="$RUNNER_TEMP/native-xdg/data"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/native-xdg/config"
           xvfb-run -a bash -c '
             set -euo pipefail
             APPIMAGE_EXTRACT_AND_RUN=1 "$1" &
@@ -147,10 +149,12 @@ jobs:
             done
             exit 1
           ' _ "$image"
-          desktop_file="$(xdg-mime query default x-scheme-handler/digital-fortress)"
-          test -n "$desktop_file"
-          find "$HOME/.local/share/applications" /usr/share/applications \
-            -maxdepth 1 -name "$desktop_file" -print -quit | grep -q .
+          # The generic xdg-mime query does not parse the quoted AppImage Exec path.
+          LC_ALL=C gio mime x-scheme-handler/digital-fortress |
+            grep -E '^Default application .*: digitalfortressclient-handler\.desktop$' ||
+            { echo "::error::The digital-fortress:// AppImage handler is not the default"; exit 1; }
+          grep -Fx "Exec=\"$image\" %u" "$XDG_DATA_HOME/applications/digitalfortressclient-handler.desktop" ||
+            { echo "::error::The digital-fortress:// handler does not launch this AppImage"; exit 1; }
           mkdir -p "$RUNNER_TEMP/native-artifact"
           cp "$image" "$RUNNER_TEMP/native-artifact/"
           cd "$RUNNER_TEMP/native-artifact"
@@ -196,7 +200,8 @@ jobs:
           npm ci --prefix DigitalFortress.Client
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> $env:GITHUB_ENV
-          @{ version = $env:VERSION } | ConvertTo-Json -Compress | Set-Content -NoNewline -Encoding utf8 "$env:RUNNER_TEMP/tauri-release.conf.json"
+          node --input-type=module -e 'import { windowsMsiConfig } from "./.github/scripts/release-policy.mjs"; console.log(JSON.stringify(windowsMsiConfig(process.env.VERSION)));' > "$env:RUNNER_TEMP/tauri-release.conf.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # @spec DELIVERY-039 DELIVERY-040 CLIENT-151
       - name: Build release MSI
         working-directory: DigitalFortress.Client

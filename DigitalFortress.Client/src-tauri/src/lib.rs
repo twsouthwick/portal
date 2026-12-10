@@ -490,7 +490,7 @@ pub fn run() {
 
             // @spec CLIENT-151
             #[cfg(target_os = "linux")]
-            {
+            if app.env().appimage.is_some() {
                 use tauri_plugin_deep_link::DeepLinkExt;
                 app.deep_link().register_all()?;
             }

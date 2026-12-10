@@ -5,6 +5,17 @@ export function isMinVerVersion(version) {
   return typeof version === 'string' && versionPattern.test(version);
 }
 
+// @spec DELIVERY-039 CLIENT-007
+export function windowsMsiConfig(version) {
+  const match = typeof version === 'string' && versionPattern.exec(version);
+  if (!match) throw new Error(`Invalid MinVer version: ${version}`);
+  const [, major, minor, patch] = match;
+  if (Number(major) > 255 || Number(minor) > 255 || Number(patch) > 65535) {
+    throw new Error(`MinVer version exceeds WiX version limits: ${version}`);
+  }
+  return { version, bundle: { windows: { wix: { version: `${major}.${minor}.${patch}` } } } };
+}
+
 export function releaseChannel(run) {
   if (run?.event !== 'push') return null;
   if (run.head_branch === 'main') return 'dev';

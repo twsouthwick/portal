@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { windowsMsiConfig } from './release-policy.mjs';
 
 const workflow = await readFile(new URL('../workflows/native-release.yaml', import.meta.url), 'utf8');
 const tauriConfig = JSON.parse(await readFile(new URL('../../DigitalFortress.Client/src-tauri/tauri.conf.json', import.meta.url), 'utf8'));
@@ -30,6 +31,22 @@ test('native artifacts receive MinVer display versions and monotonic Android ver
   assert.match(workflow, /version=%s/);
 });
 
+// @spec DELIVERY-039 CLIENT-007
+test('Windows MSI uses a numeric WiX version without changing the app MinVer', () => {
+  for (const [version, wixVersion] of [
+    ['0.0.0-alpha.0.237', '0.0.0'],
+    ['1.2.3-alpha.0.65536', '1.2.3'],
+    ['1.2.3', '1.2.3'],
+  ]) {
+    assert.deepEqual(windowsMsiConfig(version), {
+      version,
+      bundle: { windows: { wix: { version: wixVersion } } },
+    });
+  }
+  assert.throws(() => windowsMsiConfig('1.2.65536-alpha.0.1'), /WiX/);
+  assert.match(workflow, /windowsMsiConfig\(process\.env\.VERSION\)/);
+});
+
 // @spec DELIVERY-039 DELIVERY-040
 test('native release builds, installs, and launches matching-architecture desktop packages', () => {
   assert.ok(/runner: windows-2022\s+arch: x86_64/.test(workflow), 'Windows x64 uses a native runner');
@@ -42,7 +59,8 @@ test('native release builds, installs, and launches matching-architecture deskto
   assert.ok(/x86_64-pc-windows-msvc[\s\S]*--target \$\{\{ matrix\.rust \}\}/.test(workflow), 'the MSI target matches its runner');
   assert.ok(/x86_64[\s\S]*arm64/.test(workflow), 'both Windows architectures are built');
   assert.ok(/Build release AppImage[\s\S]*--bundles appimage/.test(workflow), 'Linux retains AppImage builds');
-  assert.ok(/xdg-mime query default x-scheme-handler\/digital-fortress/.test(workflow), 'Linux verifies protocol registration');
+  assert.match(workflow, /gio mime x-scheme-handler\/digital-fortress/, 'Linux verifies the registered default handler');
+  assert.match(workflow, /Exec=.*\$image.*%u/, 'the handler must launch the AppImage under test');
   assert.deepEqual(tauriConfig.bundle.windows?.webviewInstallMode, { type: 'downloadBootstrapper' });
 });
 
@@ -51,6 +69,6 @@ test('desktop client registers its URL scheme but only handles OIDC callbacks on
   assert.deepEqual(tauriConfig.plugins['deep-link'].desktop?.schemes, ['digital-fortress']);
   assert.match(clientCargo, /\[target\.'cfg\(any\(target_os = "linux", target_os = "windows", target_os = "android"\)\)'\.dependencies\]/);
   assert.match(clientLib, /plugin\(tauri_plugin_deep_link::init\(\)\)/);
-  assert.match(clientLib, /#\[cfg\(target_os = "linux"\)\][\s\S]*register_all\(\)/);
+  assert.match(clientLib, /#\[cfg\(target_os = "linux"\)\]\s*if app\.env\(\)\.appimage\.is_some\(\) \{[^}]*register_all\(\)\?/);
   assert.match(clientLib, /#\[cfg\(target_os = "android"\)\][\s\S]*on_open_url/);
 });

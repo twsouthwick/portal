@@ -69,8 +69,8 @@ emulator, while the ARM64 libraries are inspected but not device-tested.
 
 The desktop packages are unsigned. Windows MSI installation uses a WebView2
 download bootstrapper and needs an internet connection if WebView2 is not
-already installed. Linux needs a compatible desktop and AppImage/FUSE support
-(or extraction); Flatpak is not provided.
+already installed. Linux needs a compatible desktop, `xdg-utils` for URL
+registration, and AppImage/FUSE support (or extraction); Flatpak is not provided.
 Windows and Linux desktop packages register `digital-fortress://`; opening a
 link launches the client without routing or acting on the URL.
 Enter a Digital Fortress address and select **Connect** to check it, save the
