@@ -11,11 +11,12 @@ const workflows = [
   { file: 'android.yaml', name: 'Android debug smoke' },
   { file: 'native-release.yaml', name: 'Native client release builds' },
 ];
+// @spec DELIVERY-010 DELIVERY-021 DELIVERY-039
 const targets = [
   { os: 'linux', arch: 'x86_64', runner: 'Linux-x86_64', extension: '.AppImage' },
   { os: 'linux', arch: 'arm64', runner: 'Linux-arm64', extension: '.AppImage' },
-  { os: 'windows', arch: 'x86_64', runner: 'Windows-x86_64', extension: '.exe' },
-  { os: 'windows', arch: 'arm64', runner: 'Windows-arm64', extension: '.exe' },
+  { os: 'windows', arch: 'x86_64', runner: 'Windows-x86_64', extension: '.msi' },
+  { os: 'windows', arch: 'arm64', runner: 'Windows-arm64', extension: '.msi' },
   { os: 'android', arch: 'multiabi', runner: 'Linux-Android', extension: '.apk', abi: 'arm64-v8a,x86_64' },
 ];
 
@@ -85,7 +86,7 @@ function provenanceValues(provenance) {
   }));
 }
 
-// @spec DELIVERY-008 DELIVERY-009 DELIVERY-010 DELIVERY-011 DELIVERY-012 DELIVERY-017 DELIVERY-018 DELIVERY-020 DELIVERY-021 DELIVERY-022 DELIVERY-031
+// @spec DELIVERY-008 DELIVERY-009 DELIVERY-010 DELIVERY-011 DELIVERY-012 DELIVERY-017 DELIVERY-018 DELIVERY-020 DELIVERY-021 DELIVERY-022 DELIVERY-031 DELIVERY-039
 export async function publish({ event, repository, repositoryId, apiUrl, token, publisherRunId, request = fetch, download = execFileSync, tempRoot = tmpdir() }) {
   const trigger = event.workflow_run;
   const sha = trigger.head_sha;
@@ -227,7 +228,7 @@ export async function publish({ event, repository, repositoryId, apiUrl, token, 
     'The native client can check and save a Digital Fortress address. Sign-in and the site catalog are not available yet.', '',
     '## Downloads',
     '- **Linux:** Choose `x86_64` (Intel/AMD) or `arm64`. AppImages are unsigned and require compatible system libraries and AppImage/FUSE support (or extraction).',
-    '- **Windows:** Choose `x86_64` (Intel/AMD) or `arm64`. Executables are unsigned, have no installer, and require the WebView2 runtime.',
+    '- **Windows:** Choose `x86_64` (Intel/AMD) or `arm64`. The unsigned MSI installs WebView2 using a download bootstrapper; an internet connection is required if WebView2 is not already installed.',
     '- **Android:** The signed `multiabi` APK supports arm64-v8a and x86_64. Only x86_64 is emulator-tested; arm64 has not been device-tested.', '',
     `\`b${runNumber}.${attempt}\` identifies native build ${runNumber}, attempt ${attempt}.`, '',
     '## Verify your download',

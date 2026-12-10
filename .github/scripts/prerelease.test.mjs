@@ -70,16 +70,16 @@ test('publisher workflow serializes each revision and admits only main or stable
 
 // @spec DELIVERY-010 DELIVERY-012
 test('artifact metadata must match the commit, run, attempt, architecture and checksum', () => {
-  const expected = { sha, run: '12', attempt: '1', runner: 'Windows-arm64', name: 'digitalfortressclient.exe' };
+  const expected = { sha, run: '12', attempt: '1', runner: 'Windows-arm64', name: 'digital-fortress-client-windows-arm64.msi' };
   const contents = Buffer.from('binary');
   const checksum = createHash('sha256').update(contents).digest('hex');
   const provenance = `commit=${sha}\nrun=12\nattempt=1\nrunner=Windows-arm64\nversion=0.1.1-alpha.0.4\nrust=rustc\nnode=v24\n`;
-  assert.equal(validateArtifact({ ...expected, version: '0.1.1-alpha.0.4' }, contents, `${checksum}  digitalfortressclient.exe`, provenance), checksum);
-  assert.throws(() => validateArtifact(expected, Buffer.from('changed'), `${checksum}  digitalfortressclient.exe`, provenance));
-  assert.throws(() => validateArtifact(expected, contents, `${checksum}  digitalfortressclient.exe`, provenance.replace('attempt=1', 'attempt=2')));
-  assert.throws(() => validateArtifact(expected, contents, `${checksum}  digitalfortressclient.exe`, provenance.replace('Windows-arm64', 'Windows-x86_64')));
-  assert.throws(() => validateArtifact({ ...expected, version: '0.1.0' }, contents, `${checksum}  digitalfortressclient.exe`, provenance));
-  assert.throws(() => validateArtifact({ ...expected, name: '../digitalfortressclient.exe' }, contents, `${checksum}  ../digitalfortressclient.exe`, provenance));
+  assert.equal(validateArtifact({ ...expected, version: '0.1.1-alpha.0.4' }, contents, `${checksum}  ${expected.name}`, provenance), checksum);
+  assert.throws(() => validateArtifact(expected, Buffer.from('changed'), `${checksum}  ${expected.name}`, provenance));
+  assert.throws(() => validateArtifact(expected, contents, `${checksum}  ${expected.name}`, provenance.replace('attempt=1', 'attempt=2')));
+  assert.throws(() => validateArtifact(expected, contents, `${checksum}  ${expected.name}`, provenance.replace('Windows-arm64', 'Windows-x86_64')));
+  assert.throws(() => validateArtifact({ ...expected, version: '0.1.0' }, contents, `${checksum}  ${expected.name}`, provenance));
+  assert.throws(() => validateArtifact({ ...expected, name: '../digital-fortress-client-windows-arm64.msi' }, contents, `${checksum}  ../digital-fortress-client-windows-arm64.msi`, provenance));
 });
 
 // @spec DELIVERY-008 DELIVERY-009
@@ -227,7 +227,7 @@ async function publicationFixture({ channel = 'dev', rerunOnRecheck = false } = 
     const windows = artifact.includes('-windows-');
     const android = artifact.includes('-android-');
     const arch = artifact.includes('-arm64-') ? 'arm64' : 'x86_64';
-    const name = android ? 'digital-fortress-client-android-multiabi.apk' : windows ? 'digitalfortressclient.exe' : 'DigitalFortress.AppImage';
+    const name = android ? 'digital-fortress-client-android-multiabi.apk' : windows ? 'digital-fortress-client-windows-arm64.msi' : 'DigitalFortress.AppImage';
     const contents = Buffer.from(artifact);
     const hash = createHash('sha256').update(contents).digest('hex');
     await writeFile(join(directory, name), contents);
@@ -262,8 +262,8 @@ test('publication stays draft after verification reruns and retries the same nat
     `digital-fortress-client-android-multiabi-${version}-b12.1.apk`,
     `digital-fortress-client-linux-arm64-${version}-b12.1.AppImage`,
     `digital-fortress-client-linux-x86_64-${version}-b12.1.AppImage`,
-    `digital-fortress-client-windows-arm64-${version}-b12.1.exe`,
-    `digital-fortress-client-windows-x86_64-${version}-b12.1.exe`,
+    `digital-fortress-client-windows-arm64-${version}-b12.1.msi`,
+    `digital-fortress-client-windows-x86_64-${version}-b12.1.msi`,
     `provenance-${version}-b12.1.json`,
   ].sort());
   assert.equal(mutations.some(mutation => mutation.startsWith('DELETE ')), false);
@@ -294,8 +294,8 @@ for (const channel of ['dev', 'stable']) {
     const binaries = [
       `digital-fortress-client-linux-x86_64-${suffix}.AppImage`,
       `digital-fortress-client-linux-arm64-${suffix}.AppImage`,
-      `digital-fortress-client-windows-x86_64-${suffix}.exe`,
-      `digital-fortress-client-windows-arm64-${suffix}.exe`,
+      `digital-fortress-client-windows-x86_64-${suffix}.msi`,
+      `digital-fortress-client-windows-arm64-${suffix}.msi`,
       `digital-fortress-client-android-multiabi-${suffix}.apk`,
     ];
     const sumsName = `SHA256SUMS-${suffix}`;
@@ -325,6 +325,7 @@ for (const channel of ['dev', 'stable']) {
     assert.match(body, /unsigned/i);
     assert.match(body, /Linux:.*x86_64.*arm64/i);
     assert.match(body, /Windows:.*x86_64.*arm64/i);
+    assert.match(body, /unsigned MSI.*WebView2.*download bootstrapper/i);
     assert.match(body, /Android:.*signed.*arm64-v8a.*x86_64/i);
     assert.match(body, /WebView2/);
     assert.match(body, /AppImage\/FUSE/);

@@ -479,9 +479,9 @@ redirects are outside this design.
 The client release follows the build-delivery channels: successful `main`
 builds create a prerelease for each MinVer version, while stable
 `vMAJOR.MINOR.PATCH` tags create immutable GitHub Releases. Each channel
-includes Linux and Windows executables for x86_64 and ARM64, plus one signed
-Android APK. The application version shown in release artifacts follows
-MinVer; stable tags use the corresponding stable version.
+includes Linux AppImages and Windows MSI installers for x86_64 and ARM64,
+plus one signed Android APK. The application version shown in release
+artifacts follows MinVer; stable tags use the corresponding stable version.
 
 The Android APK contains both `arm64-v8a` and `x86_64` native libraries and is
 signed with the repository's `ANDROID_KEYSTORE_BASE64`,
@@ -492,9 +492,23 @@ arm64 ABI is not run on a device, and release notes must state this limitation.
 The Android version name follows MinVer, while the native workflow's run
 number supplies a monotonically increasing version code for APK upgrades.
 
-Windows and Linux binaries remain unsigned. Their current platform
-prerequisites and limitations must be disclosed. The signed Android APK is
-not evidence that the placeholder client integrates with Digital Fortress.
+Windows MSI packages remain unsigned for now; document possible SmartScreen
+warnings and use Tauri's `downloadBootstrapper` WebView2 mode. Build MSI
+packages on matching Windows x86_64 and ARM64 runners; do not claim Linux-hosted
+MSI cross-compilation. Linux AppImage is the supported Linux package; Flatpak
+is deferred. Register `digital-fortress://` for Windows and Linux desktop
+packages. Opening a registered link only launches the app; the URL payload is
+not processed. Verify package installation and launch per shipped desktop
+architecture. Desktop auto-updates are out of scope; users download releases
+manually from GitHub.
+
+Android APK delivery is direct from GitHub Releases rather than an
+F-Droid-compatible repository. An in-app update prompt directs users to the
+release/download flow, and installation remains user-initiated; silent updates
+are not promised. Stable releases are the default update channel; prereleases
+are opt-in. On launch, Android checks GitHub Releases for a newer release in
+the selected channel and prompts the user to open its download flow; installing
+the APK remains user-initiated.
 
 ## Proposed Native Authentication
 
@@ -1387,6 +1401,9 @@ warning exposes retry and explicit Close all recovery of the saved list.
 | Visual identity | System light/dark Fluent-style neutrals and blue controls, the concentric-walls mark shared with the app icon and web service, and category colors assigned by display order. **[owner-selected 2026-11-30]** | Match the portal's dark scheme only; replace category colors with neutral cards. | Aligns the app with the web Digital Fortress while retaining the owner's preferred system themes and category distinctions. |
 | Website version source | `Digital-Fortress-Version` header on the existing manifest probe; startup re-probes the saved origin. **[owner-selected 2026-11-28]** | Anonymous `/api/version` endpoint; field in the well-known document. | No extra request during a check; works without a well-known document. |
 | UI verification | Shared Node E2E assertions use platform adapters. **[inferred]** | Separate assertions for each platform. | `DigitalFortress.Client/tests/client.test.ts` shares assertions and adapters. |
+| Desktop package formats | **Owner-selected for #192:** unsigned Tauri MSI for Windows x86_64 and ARM64; AppImage for Linux x86_64 and ARM64; Flatpak deferred. WebView2 uses `downloadBootstrapper`. | NSIS/MSIX, signed MSI, or Flatpak as the initial Linux package. | Uses the requested installer and current Linux artifact, and defers extra distribution infrastructure and signing. |
+| Native update delivery | **Owner-selected for #27/#28:** no desktop auto-updater yet; Android checks GitHub Releases on launch and prompts for a newer release on the selected channel. Stable is the default; prereleases are opt-in. Install remains user-initiated; no F-Droid repository or silent Android install. | Signed Tauri updater feed; F-Droid-compatible repository; managed silent install. | Reuses GitHub Releases and avoids a new update service. |
+| Desktop deep-link registration | **Owner-selected for #192:** register the `digital-fortress://` scheme on Windows and Linux; opening it only launches the app, without processing the URL. | Leave desktop registration unconfigured or route the URL payload. | Satisfies the requested desktop URL-scheme registration without adding URL-driven behavior. |
 
 ## Open Questions & Future Decisions
 
