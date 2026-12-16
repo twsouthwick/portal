@@ -87,7 +87,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config libwebkit2gtk-4.1-dev libssl-dev \
             libayatana-appindicator3-dev librsvg2-dev patchelf \
-            xvfb xauth xdotool binutils
+            xvfb xauth xdotool binutils xdg-utils libglib2.0-bin
           npm ci --prefix DigitalFortress.Client
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
           printf '{"version":"%s"}\n' "$VERSION" > "$RUNNER_TEMP/tauri-release.conf.json"
@@ -116,6 +116,7 @@ jobs:
             sleep $((attempt * 10))
           done
           exit 1
+      # @spec DELIVERY-039 DELIVERY-040 CLIENT-151
       - name: Build release AppImage
         working-directory: DigitalFortress.Client
         run: npm run tauri -- build --ci --config "$RUNNER_TEMP/tauri-release.conf.json" --bundles appimage -- --locked
@@ -129,6 +130,8 @@ jobs:
           images=(DigitalFortress.Client/src-tauri/target/release/bundle/appimage/*.AppImage)
           test "${#images[@]}" -eq 1
           image="$(realpath "${images[0]}")"
+          export XDG_DATA_HOME="$RUNNER_TEMP/native-xdg/data"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/native-xdg/config"
           xvfb-run -a bash -c '
             set -euo pipefail
             APPIMAGE_EXTRACT_AND_RUN=1 "$1" &
@@ -146,6 +149,12 @@ jobs:
             done
             exit 1
           ' _ "$image"
+          # The generic xdg-mime query does not parse the quoted AppImage Exec path.
+          LC_ALL=C gio mime x-scheme-handler/digital-fortress |
+            grep -E '^Default application .*: digitalfortressclient-handler\.desktop$' ||
+            { echo "::error::The digital-fortress:// AppImage handler is not the default"; exit 1; }
+          grep -Fx "Exec=\"$image\" %u" "$XDG_DATA_HOME/applications/digitalfortressclient-handler.desktop" ||
+            { echo "::error::The digital-fortress:// handler does not launch this AppImage"; exit 1; }
           mkdir -p "$RUNNER_TEMP/native-artifact"
           cp "$image" "$RUNNER_TEMP/native-artifact/"
           cd "$RUNNER_TEMP/native-artifact"
@@ -169,11 +178,9 @@ jobs:
           - runner: windows-2022
             arch: x86_64
             rust: x86_64-pc-windows-msvc
-            machine: 0x8664
           - runner: windows-11-arm
             arch: arm64
             rust: aarch64-pc-windows-msvc
-            machine: 0xaa64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -193,19 +200,41 @@ jobs:
           npm ci --prefix DigitalFortress.Client
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> $env:GITHUB_ENV
-          @{ version = $env:VERSION } | ConvertTo-Json -Compress | Set-Content -NoNewline -Encoding utf8 "$env:RUNNER_TEMP/tauri-release.conf.json"
-      - name: Build release executable
+          node --input-type=module -e 'import { windowsMsiConfig } from "./.github/scripts/release-policy.mjs"; console.log(JSON.stringify(windowsMsiConfig(process.env.VERSION)));' > "$env:RUNNER_TEMP/tauri-release.conf.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # @spec DELIVERY-039 DELIVERY-040 CLIENT-151
+      - name: Build release MSI
         working-directory: DigitalFortress.Client
-        run: npm run tauri -- build --ci --config "$env:RUNNER_TEMP/tauri-release.conf.json" --no-bundle --target ${{ matrix.rust }} -- --locked
-      - name: Verify architecture and launch executable
+        run: npm run tauri -- build --ci --config "$env:RUNNER_TEMP/tauri-release.conf.json" --bundles msi --target ${{ matrix.rust }} -- --locked
+      - name: Verify, install, and launch MSI
         shell: pwsh
         run: |
-          $exe = Resolve-Path DigitalFortress.Client/src-tauri/target/${{ matrix.rust }}/release/digitalfortressclient.exe
-          $bytes = [IO.File]::ReadAllBytes($exe)
-          $offset = [BitConverter]::ToInt32($bytes, 0x3c)
-          if ([BitConverter]::ToUInt32($bytes, $offset) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes, $offset + 4) -ne ${{ matrix.machine }}) {
-            throw "Unexpected PE architecture"
+          $msis = @(Get-ChildItem DigitalFortress.Client/src-tauri/target/${{ matrix.rust }}/release/bundle/msi/*.msi)
+          if ($msis.Count -ne 1) { throw "Expected one MSI, found $($msis.Count)" }
+          $msi = $msis[0].FullName
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $database = $installer.OpenDatabase($msi, 0)
+          $template = $database.SummaryInformation(0).Property(7)
+          $expectedTemplate = if ("${{ matrix.arch }}" -eq "arm64") { "Arm64" } else { "x64" }
+          if (-not $template.StartsWith($expectedTemplate, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Unexpected MSI architecture: $template"
           }
+          $install = Start-Process msiexec.exe -ArgumentList @("/i", "`"$msi`"", "/qn", "/norestart") -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "MSI installation failed with exit code $($install.ExitCode)" }
+          if (-not (Test-Path "Registry::HKEY_CLASSES_ROOT\digital-fortress\shell\open\command")) {
+            throw "The digital-fortress:// URL scheme is not registered"
+          }
+          $uninstallKeys = @(
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*",
+            "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
+          )
+          $app = Get-ItemProperty $uninstallKeys -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -eq "Digital Fortress" -and $_.InstallLocation } |
+            Select-Object -First 1
+          if (-not $app) { throw "Could not locate the installed Digital Fortress client" }
+          $exe = Get-ChildItem $app.InstallLocation -Filter digitalfortressclient.exe -Recurse |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $exe) { throw "Installed client executable was not found" }
           Add-Type @'
           using System;
           using System.Runtime.InteropServices;
@@ -232,9 +261,9 @@ jobs:
           }
           $out = Join-Path $env:RUNNER_TEMP native-artifact
           New-Item -ItemType Directory -Path $out | Out-Null
-          Copy-Item $exe $out
-          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  digitalfortressclient.exe" | Set-Content -Encoding ascii "$out/SHA256SUMS"
+          Copy-Item $msi $out
+          $hash = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $([IO.Path]::GetFileName($msi))" | Set-Content -Encoding ascii "$out/SHA256SUMS"
           "commit=$env:GITHUB_SHA`nrun=$env:GITHUB_RUN_ID`nattempt=$env:GITHUB_RUN_ATTEMPT`nrunner=Windows-${{ matrix.arch }}`nversion=$env:VERSION`nrust=$(rustc --version)`nnode=$(node --version)" | Set-Content -Encoding ascii "$out/provenance.txt"
       - uses: actions/upload-artifact@v4.6.2
         with:

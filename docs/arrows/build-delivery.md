@@ -18,7 +18,7 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/build-delivery/build-delivery-design.md`
 
 ### EARS
-- `docs/intent/build-delivery/build-delivery-specs.md` — 38 specs
+- `docs/intent/build-delivery/build-delivery-specs.md` — 40 specs
 
 ### Tests
 - Server tests invoked by `.github/workflows/build.yaml`
@@ -80,6 +80,7 @@ prereleases and stable releases; devcontainer toolchain.
 | Approved release channels and packaging | DELIVERY-008, DELIVERY-009, DELIVERY-010, DELIVERY-011, DELIVERY-012, DELIVERY-013, DELIVERY-014, DELIVERY-015, DELIVERY-016, DELIVERY-017, DELIVERY-018 |
 | Generated Android signing compatibility | DELIVERY-019 |
 | Release titles, filenames, and notes | DELIVERY-020, DELIVERY-021, DELIVERY-022 |
+| Desktop release packaging and runtime verification | DELIVERY-039, DELIVERY-040 |
 | Change-aware PR checks and aggregate gates | DELIVERY-023, DELIVERY-024, DELIVERY-025, DELIVERY-026, DELIVERY-027, DELIVERY-028 |
 | Android emulator resilience | DELIVERY-029, DELIVERY-030 |
 | Native artifact discovery | DELIVERY-031 |

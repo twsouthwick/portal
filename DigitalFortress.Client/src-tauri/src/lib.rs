@@ -472,6 +472,8 @@ async fn saved_digital_fortress_version(app: AppHandle) -> Result<Option<String>
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let builder = builder.plugin(tauri_plugin_deep_link::init());
     #[cfg(target_os = "android")]
     let builder = builder
         .plugin(tauri_plugin_deep_link::init())
@@ -485,6 +487,13 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let http = digital_fortress_session::http_client()?;
             app.manage(SessionManager::new(http, ORIGIN_POLICY, data_dir, credential_store()));
+
+            // @spec CLIENT-151
+            #[cfg(target_os = "linux")]
+            if app.env().appimage.is_some() {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                app.deep_link().register_all()?;
+            }
 
             // @spec CLIENT-035
             #[cfg(target_os = "android")]

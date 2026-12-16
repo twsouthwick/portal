@@ -37,8 +37,11 @@ the Helm chart.
 Client workflows build and smoke-test Linux and Windows desktop targets and
 Android x86_64 debug APKs. Shared UI assertions use adapters and workflows
 upload diagnostic artifacts. The native release workflow adds MinVer
-versioning, desktop release binaries, and a signed multi-ABI Android APK on
-pushes; desktop signing and full Digital Fortress integration are not covered.
+versioning, Linux AppImages and Windows MSI installers for x86_64 and ARM64,
+and a signed multi-ABI Android APK on pushes. Linux AppImages are built on
+matching native-architecture runners; MSI bundles are built on matching
+Windows runners because WiX MSI packaging is Windows-only. Desktop
+Authenticode signing and full Digital Fortress integration are not covered.
 
 ### Native AOT server image
 
@@ -282,7 +285,7 @@ another run must be inspected and removed manually before retrying. Native
 builds retried after failure must rerun all jobs so that the required desktop
 and Android artifacts come from the same attempt. Publisher runs for the same
 source revision and ref are serialized; distinct revisions may publish
-concurrently. Desktop binaries are unsigned and their platform prerequisites
+concurrently. Desktop packages are unsigned and their platform prerequisites
 and limitations must be disclosed. The workflow implementation and local
 tests are present; hosted GHCR, signing, and release execution have not yet
 been verified.
@@ -303,12 +306,13 @@ All OCI tags omit the leading `v` and use the exact version computed by MinVer.
 - The image is published as one OCI multi-platform manifest for `linux/amd64`
   and `linux/arm64`, for both stable and development channels.
 - Main pushes create one native prerelease per MinVer version, tagged with the
-  bare version and containing the four desktop artifacts and a signed Android
-  APK. A stable tag creates an immutable GitHub Release with the same artifact
-  set. Both paths require the build, Android debug, and native release
-  workflows to succeed for the same source revision before publishing.
-  Release assets include checksums and provenance. Pull requests, manual
-  runs, and pushes to other branches do not publish native releases.
+  bare version and containing Linux AppImages and Windows MSIs for x86_64 and
+  ARM64, plus a signed Android APK. A stable tag creates an immutable GitHub
+  Release with the same artifact set. Both paths require the build, Android
+  debug, and native release workflows to succeed for the same source revision
+  before publishing. Release assets include checksums and provenance. Pull
+  requests, manual runs, and pushes to other branches do not publish native
+  releases.
 - Android release builds use the repository secrets
   `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, and
   `ANDROID_KEY_ALIAS`. The key password is the same as the keystore password.
@@ -317,8 +321,16 @@ All OCI tags omit the leading `v` and use the exact version computed by MinVer.
   required, and release notes must state that arm64 has not been device-tested.
   Android `versionName` follows MinVer; `versionCode` uses the native workflow
   run number so successive APK builds have increasing codes.
-- Desktop binaries remain unsigned. Their existing Windows WebView2 and Linux
-  runtime/AppImage limitations remain documented.
+- Windows MSI packages remain unsigned; users may see SmartScreen warnings.
+  The MSI uses Tauri's `downloadBootstrapper` WebView2 mode, which requires an
+  internet connection if the runtime is not already installed. Linux AppImage
+  remains the only supported Linux package; Flatpak is deferred. Register
+  `digital-fortress://` on Windows and Linux desktop packages; opening a link
+  only launches the app and does not process the URL. Desktop auto-updates are
+  out of scope; users obtain releases manually from GitHub. On Android, check
+  GitHub Releases at launch and prompt when a newer release exists in the
+  selected channel. Stable is the default channel and prereleases are opt-in.
+  Document these installation, runtime, signing, and update limitations.
 
 The Android signing adapter preserves the imports emitted by Tauri and adds
 `import java.util.Properties` only when the generated script lacks it. Its
@@ -352,6 +364,8 @@ including the legacy rolling `dev` release, remain untouched.
 | Native artifact discovery | **Owner-approved:** discover each target's artifact from the native run by suffix and require exactly one match. | Check out the triggering revision; hard-code the current prefix; accept a list of historical prefixes. | Running the latest trusted publisher still works for revisions built before a product rename. |
 | Server runtime | **Owner-approved 2026-12-04 (#145):** Native AOT on `runtime-deps:11.0-resolute-chiseled-extra`, compiled on native x64 and arm64 runners and merged into one OCI index; scoped suppressions plus an allowlist gate. | JIT on the `aspnet` image; QEMU or cross-compiled arm64; a non-`extra` base image; `KubernetesClient.Aot` now. | Faster startup, lower memory, and a smaller base image. Native runners avoid unsupported cross-OS/architecture AOT. The allowlist makes every new trim gap a reviewed decision. KubernetesClient.Aot is explored separately (#146). |
 | Release channels | **Owner-approved:** main publishes an immutable native prerelease for each MinVer version and a rolling `dev` container image; stable SemVer tags publish immutable versioned artifacts and stable container aliases. | Point `latest` at main; retain one rolling native prerelease. | Separates deployable stable versions from CI output while making development releases individually discoverable. |
+| Desktop packaging | **Owner-approved for #192:** Tauri MSI for Windows x86_64 and ARM64, built on matching Windows runners, using `downloadBootstrapper`; unsigned for now. Linux AppImage remains supported and Flatpak is deferred. Register `digital-fortress://` on desktop. | NSIS, MSIX, signed MSI, or Flatpak as the current Linux format. | The MSI is the selected Windows installer; native Windows runners avoid unproven cross-compilation. Unsigned packages and WebView2 network requirements must be disclosed. |
+| Native update channels | **Owner-approved:** stable is the default channel; users may opt into prereleases. Android checks GitHub Releases on launch and prompts when a newer release exists in the selected channel. Automatic desktop updates remain out of scope. | Prereleases as the default; no prerelease access. | Keeps stable releases as the expected path while preserving an opt-in preview path. Updater keys and hosting are deferred until automatic desktop updates are in scope. |
 
 ## Open Questions & Future Decisions
 
