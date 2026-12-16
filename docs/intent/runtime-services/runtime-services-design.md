@@ -28,12 +28,16 @@ documented in `developer.md`.
 ## Shared Defaults
 
 The service-defaults extension configures OpenTelemetry, service discovery,
-HTTP resilience, and health checks. Health and alive endpoints are mapped
-only in Development. Application data-protection keys are stored under the
-temporary directory by default. The Helm chart opts into a key-ring repository
-by default, storing key XML in a namespaced Kubernetes Secret through the
+HTTP resilience, and health checks. Health and alive endpoints are mapped in
+every environment. `/health` reports readiness from registered checks;
+`/alive` reports only the process liveness check. Both endpoints are anonymous
+and return status without check details so Kubernetes can probe them without
+credentials. Application data-protection keys are stored under the temporary
+directory by default. The Helm chart opts into a key-ring repository by
+default, storing key XML in a namespaced Kubernetes Secret through the
 Kubernetes API. The application retains temporary-directory storage when no
-Secret is configured, including deployments outside the chart.
+Secret is configured, including production deployments outside the chart and
+explicit chart opt-outs.
 
 By default, the chart creates an empty Secret with a stable release-derived
 name, configures the application to use it, and grants access only to that
@@ -45,6 +49,18 @@ Once configured, storage errors must remain visible and must not fall back to
 instance-local temporary storage. All replicas retain the same Data Protection
 application name and read the shared key ring.
 
+Each Kubernetes Secret read and write made by the Data Protection XML
+repository is proposed to have a 30-second timeout. Cancellation or API failure
+is logged and surfaced to Data Protection; configured storage never falls back
+to local keys.
+
+The web pipeline applies configurable baseline security headers to page,
+static-asset, and mapped-content responses: `X-Content-Type-Options:
+nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and
+`X-Frame-Options: DENY`. Content Security Policy is intentionally omitted for
+now; enabling it requires a separate compatibility decision for Blazor
+Interactive Server and Fluent UI.
+
 ## Decisions & Alternatives
 
 | Decision | Current approach | Alternatives considered | Rationale |
@@ -53,6 +69,10 @@ application name and read the shared key ring.
 | Service defaults | Shared telemetry/discovery/resilience/health extension is used by the app. **[inferred]** | Duplicate service setup in each project. | Centralized in `DigitalFortress.ServiceDefaults/Extensions.cs`. |
 | Target framework | .NET 11 with SDK 11.0.100 pinned. **[inferred]** | Older or unpinned SDK. | The project files and `global.json` specify the current target. |
 | Data Protection key persistence | **Owner-approved direction (2026-11-30):** use a Kubernetes Secret-backed `IXmlRepository` when configured; preserve temporary-directory storage otherwise. **Owner-approved chart behavior:** enable it by default with a release-named Secret, retain the Secret on uninstall, allow opt-out or an externally managed Secret, narrowly scope access, require cluster encryption at rest, and fail explicitly rather than falling back when configured storage is unavailable. | Mounted Secret volume; chart opt-in only; keep only temporary storage. | The chart should persist keys across pod restarts and support multiple replicas, while local and non-chart deployments retain current behavior. |
+| Unconfigured Data Protection keys | **Owner-approved (2026-12-08):** retain the temporary-directory fallback outside Development when no persistent repository is configured. | Fail application startup unless persistent storage is configured. | Preserve existing behavior and allow explicit chart opt-out. |
+| Production health endpoints | **Owner-approved (2026-12-08):** expose anonymous `/health` readiness and `/alive` liveness endpoints in every environment; return status only, without individual check details. | Keep endpoints Development-only and use TCP probes. | The chart can use HTTP probes for readiness and process liveness without disclosing diagnostic details. |
+| Kubernetes Data Protection API timeout | **Proposed:** bound each Secret read or write to 30 seconds, log failures, and propagate timeout/API errors to Data Protection. | Leave API requests unbounded or silently use local storage after failure. | Bound synchronous repository calls while preserving explicit failure for configured shared storage. |
+| Baseline response headers | **Proposed:** configurable `nosniff`, `strict-origin-when-cross-origin`, and `DENY` values for the standard content-type, referrer, and framing headers; do not enable CSP in this change. | No security-header defaults; or enable CSP now. | Add browser hardening while avoiding a CSP that could break the interactive app before its policy is validated. |
 
 ## Open Questions & Future Decisions
 
@@ -61,8 +81,8 @@ application name and read the shared key ring.
 1. Resolved 2026-11-30: support shared key persistence through a Kubernetes
    Secret-backed `IXmlRepository`; the Helm chart enables it by default using a
    retained release-named Secret, while other deployments remain opt-in.
-2. Should health endpoints be available in production, and what readiness
-   semantics are required?
+2. Resolved 2026-12-08: production exposes anonymous status-only `/health`
+   readiness and `/alive` liveness endpoints for Kubernetes probes.
 3. The root `AGENTS.md` says .NET 10 while `global.json` and project files say
    .NET 11; update the instructions after confirming the intended target.
 4. The launch profiles and two Aspire resources share OIDC configuration; no

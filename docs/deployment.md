@@ -594,9 +594,17 @@ With the chart, mount the same files with `extraVolumes`,
 `extraVolumeMounts`, and `extraEnv` (for example `SITE_PATH`, or
 `KUBERNETES_SERVICE_HOST: ""` for file-only catalogs). For file-only catalogs
 without kubeconfig sources, also set `dataProtection.enabled: false` as
-described above. Set probes with
-`livenessProbe`, `readinessProbe`, and `startupProbe`. The chart sets no probes
-by default because production builds expose no health endpoint.
+described above. The chart defaults to HTTP startup and liveness probes against
+`/alive` and a readiness probe against `/health` on container port 8080.
+Override `livenessProbe`, `readinessProbe`, or `startupProbe` when the deployment
+uses a different probe mechanism.
+
+The chart defaults to a non-root UID/GID 1654, RuntimeDefault seccomp, no
+privilege escalation or Linux capabilities, and a read-only container root
+filesystem. A writable `emptyDir` at `/tmp` supports temporary files. Default
+resource requests are 100m CPU and 256Mi memory; limits are 1 CPU and 512Mi.
+Override `podSecurityContext`, `containerSecurityContext`, or `resources` when
+cluster policy or observed workload needs require different values.
 
 ## Authentication and networking
 
@@ -772,17 +780,31 @@ instead of redirecting to sign-in.
 
 ### Health and readiness
 
-`/health` and `/alive` are mapped **only in the Development environment**. In
-production, every route requires sign-in except static assets and
-`/auth/signed-out`. `/` returns `302` (redirect to sign-in) when the IdP is
-reachable and `500` when it is not. For rollout checks:
+`/health` and `/alive` are mapped in every environment and are anonymous.
+`/health` reports readiness from registered health checks; `/alive` reports
+only checks tagged `live`. Responses contain only the overall status, not
+individual health-check details. The chart uses `/health` for readiness and
+`/alive` for startup and liveness. These paths are reachable through the
+application service; restrict them at the ingress or proxy if they should not
+be externally reachable. The interactive UI remains sign-in protected; static
+assets and `/auth/signed-out` are also anonymous.
 
-- **Readiness:** `httpGet /favicon.png` on port 8080 returns `200` without
-  authentication once the app is serving.
-- **Liveness:** `tcpSocket` on port 8080.
-- **End-to-end check:** `curl -sI https://digital-fortress.example.com/` should return
-  `302` with a `Location` on the Authelia host whose `redirect_uri` is
-  `https://digital-fortress.example.com/signin-oidc`. Then sign in through a browser.
+`/` returns `302` (redirect to sign-in) when the IdP is reachable and `500`
+when it is not. For an end-to-end check, `curl -sI
+https://digital-fortress.example.com/` should return `302` with a `Location`
+on the Authelia host whose `redirect_uri` is
+`https://digital-fortress.example.com/signin-oidc`. Then sign in through a
+browser.
+
+### Browser security headers
+
+The application adds `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: strict-origin-when-cross-origin`, and `X-Frame-Options: DENY`
+to page, static-asset, and mapped-content responses. Override these defaults
+with `SecurityHeaders__XContentTypeOptions`,
+`SecurityHeaders__ReferrerPolicy`, or `SecurityHeaders__XFrameOptions` when
+required by the deployment. No Content Security Policy is enabled by default;
+it needs separate compatibility validation with the interactive Blazor app.
 
 ## Cross-namespace DigitalFortressSites
 

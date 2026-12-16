@@ -242,7 +242,7 @@ test('Helm exposes operator configuration without changing default workloads', a
     '--set', 'userProfile.namespace=profiles',
   ]), /kind: (?:Cluster)?Role(?:Binding)?\n/);
   assert.doesNotMatch(defaults, /name: KUBERNETES_SERVICE_HOST/);
-  assert.doesNotMatch(defaults, /Oidc__Native|Oidc__ApiAudience|imagePullSecrets|^\s+(resources|livenessProbe|readinessProbe|startupProbe|volumeMounts|volumes):\s*$/m);
+  assert.doesNotMatch(defaults, /Oidc__Native|Oidc__ApiAudience|imagePullSecrets/);
   assert.match(defaults, /resources: \["configmaps"\]/);
   assert.match(defaults, /resources: \["pods"\]/);
 
@@ -272,6 +272,10 @@ podLabels:
   team: platform
 podAnnotations:
   example.com/scrape: "true"
+podSecurityContext:
+  runAsUser: 1000
+containerSecurityContext:
+  readOnlyRootFilesystem: false
 resources:
   limits:
     memory: 256Mi
@@ -297,11 +301,13 @@ rbac:
   assert.match(custom, /name: Oidc__ApiAudience\s+value: "custom-api"/);
   assert.match(custom, /- name: SITE_PATH\n\s+value: \/sites/);
   assert.match(custom, /- name: KUBERNETES_SERVICE_HOST\n\s+value: ""/);
-  assert.match(custom, /volumeMounts:\n\s+- mountPath: \/sites\n\s+name: sites/);
-  assert.match(custom, /volumes:\n\s+- configMap:\n\s+name: root-catalog\n\s+name: sites/);
+  assert.match(custom, /volumeMounts:[\s\S]*?- mountPath: \/sites\n\s+name: sites/);
+  assert.match(custom, /volumes:[\s\S]*?- configMap:\n\s+name: root-catalog\n\s+name: sites/);
   assert.match(custom, /labels:\n\s+app: digital-fortress-digital-fortress\n\s+team: platform/);
   assert.match(custom, /annotations:\n\s+example\.com\/scrape: "true"/);
-  assert.match(custom, /resources:\n\s+limits:\n\s+memory: 256Mi/);
+  assert.match(custom, /runAsUser: 1000/);
+  assert.match(custom, /readOnlyRootFilesystem: false/);
+  assert.match(custom, /resources:\n[\s\S]*?limits:\n[\s\S]*?memory: 256Mi/);
   for (const probe of ['livenessProbe', 'readinessProbe', 'startupProbe']) {
     assert.match(custom, new RegExp(`${probe}:\\n\\s+tcpSocket:\\n\\s+port: 8080`));
   }
@@ -322,6 +328,24 @@ rbac:
   assert.match(fileOnly, /- name: KUBERNETES_SERVICE_HOST\n\s+value: ""/);
   assert.match(fileOnly, /replicas: 1/);
   assert.doesNotMatch(fileOnly, /kind: Secret\n|DataProtection__KeyRing__SecretName|DataProtection__KeyRing__Namespace|resources: \["secrets"\]/);
+});
+
+// @spec K8S-016 K8S-036 K8S-037 K8S-038
+test('Helm defaults to restricted pod settings, bounded resources, and HTTP probes', () => {
+  const output = execFileSync('helm', [
+    'template', 'digital-fortress', './chart', '--namespace', 'apps',
+    '--set', 'oidc.authority=https://identity.example.com',
+    '--set', 'oidc.existingSecret=digital-fortress-oidc',
+  ], { encoding: 'utf8' });
+
+  assert.match(output, /securityContext:\n\s+fsGroup: 1654\n\s+runAsGroup: 1654\n\s+runAsNonRoot: true\n\s+runAsUser: 1654\n\s+seccompProfile:\n\s+type: RuntimeDefault/);
+  assert.match(output, /securityContext:\n\s+allowPrivilegeEscalation: false\n\s+capabilities:\n\s+drop:\n\s+- ALL\n\s+readOnlyRootFilesystem: true/);
+  assert.match(output, /resources:\n\s+limits:\n\s+cpu: "?1"?\n\s+memory: 512Mi\n\s+requests:\n\s+cpu: 100m\n\s+memory: 256Mi/);
+  assert.match(output, /startupProbe:[\s\S]*?path: \/alive\n\s+port: 8080/);
+  assert.match(output, /livenessProbe:[\s\S]*?path: \/alive\n\s+port: 8080/);
+  assert.match(output, /readinessProbe:[\s\S]*?path: \/health\n\s+port: 8080/);
+  assert.match(output, /volumeMounts:\n\s+- name: tmp\n\s+mountPath: \/tmp/);
+  assert.match(output, /volumes:\n\s+- name: tmp\n\s+emptyDir: \{\}/);
 });
 
 // @spec K8S-019 K8S-021 K8S-022

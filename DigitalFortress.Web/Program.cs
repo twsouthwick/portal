@@ -247,6 +247,41 @@ builder.Services.AddScoped<BrowserSiteUsage>();
 
 var app = builder.Build();
 
+// @spec RUNTIME-010
+var securityHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+{
+    ["X-Content-Type-Options"] =
+        app.Configuration["SecurityHeaders:XContentTypeOptions"] ?? "nosniff",
+    ["Referrer-Policy"] =
+        app.Configuration["SecurityHeaders:ReferrerPolicy"] ?? "strict-origin-when-cross-origin",
+    ["X-Frame-Options"] =
+        app.Configuration["SecurityHeaders:XFrameOptions"] ?? "DENY"
+};
+var contentSecurityPolicy = app.Configuration["SecurityHeaders:ContentSecurityPolicy"];
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        foreach (var header in securityHeaders)
+        {
+            context.Response.Headers[header.Key] = header.Value;
+        }
+
+        if (string.IsNullOrWhiteSpace(contentSecurityPolicy))
+        {
+            context.Response.Headers.Remove("Content-Security-Policy");
+        }
+        else
+        {
+            context.Response.Headers["Content-Security-Policy"] = contentSecurityPolicy;
+        }
+
+        return Task.CompletedTask;
+    });
+
+    await next();
+});
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);

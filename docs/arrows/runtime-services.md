@@ -17,10 +17,12 @@ navigation only; update it when references or spec ranges change.
 - `docs/intent/runtime-services/runtime-services-design.md`
 
 ### EARS
-- `docs/intent/runtime-services/runtime-services-specs.md` — RUNTIME-001–RUNTIME-008 (8 specs)
+- `docs/intent/runtime-services/runtime-services-specs.md` — RUNTIME-001–RUNTIME-010 (10 specs)
 
 ### Tests
 - Runtime and OIDC behavior: `DigitalFortress.Web.Tests/AuthenticationTests.cs`
+- Production health and security headers: `DigitalFortress.Web.Tests/OperationalSecurityTests.cs`
+- Kubernetes Data Protection keys: `DigitalFortress.Kubernetes.Tests/KubernetesDataProtectionXmlRepositoryTests.cs`
 - No dedicated AppHost or ServiceDefaults tests were found.
 
 ### Code
@@ -47,14 +49,14 @@ configuration.
 
 | Category | Spec IDs |
 |---|---|
-| AppHost, defaults, health, SDK, key storage | RUNTIME-001, RUNTIME-002, RUNTIME-003, RUNTIME-004, RUNTIME-005, RUNTIME-006, RUNTIME-007, RUNTIME-008 |
+| AppHost, defaults, health, SDK, key storage, security headers | RUNTIME-001, RUNTIME-002, RUNTIME-003, RUNTIME-004, RUNTIME-005, RUNTIME-006, RUNTIME-007, RUNTIME-008, RUNTIME-009, RUNTIME-010 |
 
 ## Key Findings
 
 1. Aspire starts Authelia and `media`/`admin` instances of the web project
    (`DigitalFortress.AppHost/AppHost.cs`, `DigitalFortress.AppHost/AutheliaResource.cs`).
-2. Shared defaults configure telemetry, discovery, resilience, and
-   health-check behavior (`DigitalFortress.ServiceDefaults/Extensions.cs:20-47,109-129`).
+2. Shared defaults configure telemetry, discovery, resilience, and status-only
+   readiness/liveness endpoints (`DigitalFortress.ServiceDefaults/Extensions.cs:20-47,109-129`).
 3. Data-protection keys use a temporary-directory path unless a Kubernetes
    Secret is configured; the chart enables the Secret-backed repository by
    default (`DigitalFortress.Web/Program.cs`, `DigitalFortress.Kubernetes/KubernetesDataProtectionXmlRepository.cs`).

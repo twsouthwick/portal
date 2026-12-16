@@ -1,5 +1,11 @@
-{{/* @spec K8S-002 K8S-007 K8S-008 K8S-013 K8S-014 K8S-015 K8S-016 K8S-017 K8S-019 K8S-021 K8S-022 K8S-025 */}}
+{{/* @spec K8S-002 K8S-007 K8S-008 K8S-013 K8S-014 K8S-015 K8S-016 K8S-017 K8S-019 K8S-021 K8S-022 K8S-025 K8S-036 K8S-037 K8S-038 */}}
 {{- $selectorLabels := dict "app" (printf "%s-digital-fortress" .Release.Name) }}
+{{- $defaultLivenessProbe := dict "httpGet" (dict "path" "/alive" "port" 8080) "periodSeconds" 10 "timeoutSeconds" 2 "failureThreshold" 3 }}
+{{- $defaultReadinessProbe := dict "httpGet" (dict "path" "/health" "port" 8080) "periodSeconds" 5 "timeoutSeconds" 2 "failureThreshold" 3 }}
+{{- $defaultStartupProbe := dict "httpGet" (dict "path" "/alive" "port" 8080) "periodSeconds" 10 "timeoutSeconds" 2 "failureThreshold" 30 }}
+{{- $livenessProbe := .Values.livenessProbe | default $defaultLivenessProbe }}
+{{- $readinessProbe := .Values.readinessProbe | default $defaultReadinessProbe }}
+{{- $startupProbe := .Values.startupProbe | default $defaultStartupProbe }}
 {{- if lt (int .Values.replicaCount) 1 }}
 {{- fail "replicaCount must be greater than zero" }}
 {{- end }}
@@ -32,10 +38,18 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: digital-fortress
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.containerSecurityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           env:
             - name: Oidc__Authority
               value: {{ required "oidc.authority is required" .Values.oidc.authority | quote }}
@@ -87,23 +101,31 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- with .Values.livenessProbe }}
+          {{- with $livenessProbe }}
           livenessProbe:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- with .Values.readinessProbe }}
+          {{- with $readinessProbe }}
           readinessProbe:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- with .Values.startupProbe }}
+          {{- with $startupProbe }}
           startupProbe:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- with .Values.extraVolumeMounts }}
           volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- with .Values.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
-          {{- end }}
+            {{- end }}
       {{- with .Values.extraVolumes }}
       volumes:
+        - name: tmp
+          emptyDir: {}
         {{- toYaml . | nindent 8 }}
+      {{- else }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
       {{- end }}

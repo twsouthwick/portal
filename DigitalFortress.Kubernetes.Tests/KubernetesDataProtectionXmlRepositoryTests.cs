@@ -195,6 +195,35 @@ public sealed class KubernetesDataProtectionXmlRepositoryTests
         Assert.Same(exception, actual);
     }
 
+    // @spec RUNTIME-009
+    [Fact]
+    public void GetAllElements_CancelsSecretReadAfterConfiguredTimeout()
+    {
+        var store = new DelayedSecretStore(delayRead: true);
+        var repository = new KubernetesDataProtectionXmlRepository(
+            store, TimeSpan.FromMilliseconds(20));
+
+        var exception = Assert.Throws<TimeoutException>(() => repository.GetAllElements());
+
+        Assert.Contains("did not complete", exception.Message);
+        Assert.True(store.ReadCancellationToken.IsCancellationRequested);
+    }
+
+    // @spec RUNTIME-009
+    [Fact]
+    public void StoreElement_CancelsSecretWriteAfterConfiguredTimeout()
+    {
+        var store = new DelayedSecretStore(delayRead: false);
+        var repository = new KubernetesDataProtectionXmlRepository(
+            store, TimeSpan.FromMilliseconds(20));
+
+        var exception = Assert.Throws<TimeoutException>(
+            () => repository.StoreElement(XElement.Parse("<key id=\"new\" />"), "key-new"));
+
+        Assert.Contains("did not complete", exception.Message);
+        Assert.True(store.ReplaceCancellationToken.IsCancellationRequested);
+    }
+
     // @spec RUNTIME-007
     [Fact]
     public void StoreElement_PropagatesConfiguredSecretWriteFailures()
@@ -252,6 +281,35 @@ public sealed class KubernetesDataProtectionXmlRepositoryTests
 
         public Task ReplaceAsync(V1Secret secret, CancellationToken cancellationToken = default) =>
             Task.FromException(exception);
+    }
+
+    private sealed class DelayedSecretStore(bool delayRead) : IKubernetesSecretStore
+    {
+        public CancellationToken ReadCancellationToken { get; private set; }
+        public CancellationToken ReplaceCancellationToken { get; private set; }
+
+        public async Task<V1Secret> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            ReadCancellationToken = cancellationToken;
+            if (delayRead)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(200), cancellationToken);
+            }
+
+            return new V1Secret
+            {
+                Metadata = new V1ObjectMeta { ResourceVersion = "1" },
+                Data = new Dictionary<string, byte[]>()
+            };
+        }
+
+        public async Task ReplaceAsync(
+            V1Secret secret,
+            CancellationToken cancellationToken = default)
+        {
+            ReplaceCancellationToken = cancellationToken;
+            await Task.Delay(TimeSpan.FromMilliseconds(200), cancellationToken);
+        }
     }
 
     private sealed class InMemorySecretStore(V1Secret secret) : IKubernetesSecretStore

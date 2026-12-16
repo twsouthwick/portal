@@ -236,6 +236,27 @@ namespace. `DigitalFortressSite` list/watch remains cluster-wide, because
 discovery spans all namespaces; sites in unlisted namespaces that reference
 ConfigMaps or pods fail synchronization explicitly.
 
+## Proposed Production Pod Defaults (for owner review 2026-12-08)
+
+The chart's rendered Deployment uses defaults compatible with the Kubernetes
+Restricted Pod Security Standard: run as non-root UID/GID 1654, use the
+RuntimeDefault seccomp profile, disallow privilege escalation, drop all
+capabilities, and make the container root filesystem read-only. A writable
+`emptyDir` mounted at `/tmp` supports the application's temporary Data
+Protection key fallback and other temporary files; the pod filesystem group
+allows the non-root process to use that volume. Operators may override the pod
+and container security contexts and resource settings.
+
+Default resource requests are 100m CPU and 256Mi memory; limits are 1 CPU and
+512Mi memory. The chart configures HTTP probes against container port 8080:
+`/health` for readiness and `/alive` for both startup and liveness. Probe
+values remain overridable. These endpoints return status only and are
+anonymous, as specified by the runtime-services design.
+
+The Data Protection Secret remains enabled by default and retained on
+uninstall. If disabled, the application retains its temporary-directory
+fallback; such keys are not durable across restarts or shared across replicas.
+
 ## Decisions & Alternatives
 
 | Decision | Current approach | Alternatives considered | Rationale |
@@ -247,7 +268,9 @@ ConfigMaps or pods fail synchronization explicitly.
 | Secret handling | OIDC secret is supplied by a pre-existing Kubernetes Secret. **[inferred]** | Store secret material in chart values. | The deployment references secret keys rather than embedding a value. |
 | CRD lifecycle | **Owner-approved:** `crds.install` toggle plus `helm.sh/resource-policy: keep`. | Helm `crds/` directory; toggle without keep. | Uninstall must not delete site resources, while upgrades still update the schema. |
 | RBAC granularity | **Owner-approved:** per-rule toggles and optional namespaced ConfigMap/pod Roles; site discovery stays cluster-wide. | Fully namespaced discovery. | Narrows dependency reads without reversing cluster-wide discovery or changing the application. |
-| Probes | **Owner-approved:** pass-through probe values, unset by default. | Default TCP probes; production health endpoints. | Production builds expose no health endpoint, so operators choose probes for their environment. |
+| Probes | **Owner-approved (2026-12-08):** default HTTP readiness, startup, and liveness probes use `/health` and `/alive` on port 8080; operators may override them. | TCP probes; no default probes. | Production health endpoints expose only status, without individual check details, and allow the chart to detect readiness and liveness. |
+| Restricted pod defaults | **Proposed:** non-root UID/GID 1654, RuntimeDefault seccomp, no privilege escalation, no capabilities, read-only root filesystem, and a writable `/tmp` volume. | Leave security settings to the operator. | The default chart installation should satisfy Restricted Pod Security while preserving app temporary-file needs. |
+| Resource defaults | **Proposed:** requests 100m CPU/256Mi memory and limits 1 CPU/512Mi memory, all overridable. | No defaults; operator-supplied values only. | Provide a modest baseline for clusters enforcing resource quotas. |
 | Default image tag | **Owner-approved:** use chart `appVersion` unless `image.tag` is explicitly overridden. | Default to floating `latest`. | A chart installation resolves to the image version packaged by that chart, while allowing intentional overrides. |
 | Kubernetes provider activation | **Owner-approved:** retain environment-based auto-detection; do not add a chart or application toggle. File-only deployments use the documented `KUBERNETES_SERVICE_HOST` override and ensure neither `KUBECONFIG` nor a home kubeconfig enables the provider. | Add an explicit provider toggle. | The existing workaround supports file-only deployments without introducing another activation setting. |
 | Plain-manifest release assets | **Owner-approved:** publish no separate versioned CRD or RBAC assets. Keep Helm OCI as the release path and retain source-pinned CRD and externally managed RBAC instructions for plain-manifest deployments. | Publish versioned CRD and RBAC assets with releases. | Avoids a second release packaging contract while preserving the documented non-Helm installation path. |
@@ -280,6 +303,9 @@ ConfigMaps or pods fail synchronization explicitly.
    selected, and retains generated key data on uninstall. The application
    updates it with resource-version conflict handling; configured storage
    errors must not fall back to local keys.
+9. Proposed 2026-12-08: production chart defaults use restricted pod settings,
+   resource requests/limits, and HTTP probes. Temporary Data Protection key
+   storage remains available when shared storage is explicitly disabled.
 
 ## References
 
