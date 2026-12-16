@@ -3,7 +3,6 @@ import { marked } from 'marked';
 import { allSites, appsFor, badges, categoryTone, groupSites, iconClass, isHttpsUrl, isWebUrl, usesCategories } from './sites.ts';
 import type { PlatformApp } from './sites.ts';
 import type { Manifest, SessionView, Site, SiteApp } from './types.ts';
-import type { ExternalKind } from './native-host.ts';
 import { h } from './dom.ts';
 
 interface CatalogRendererOptions {
@@ -26,7 +25,7 @@ interface CatalogRendererOptions {
   hideCategory(): void;
   showDetails(siteId: string, card: HTMLElement): void;
   hideDetails(): void;
-  openExternal(url: string, kind: ExternalKind, site?: Site): void;
+  openExternal(url: string, site?: Site): void;
   openSiteInApp(siteId: string): void;
   openRegisteredApp(siteId: string, app: SiteApp): void;
 }
@@ -144,7 +143,7 @@ export function createCatalogRenderer(options: CatalogRendererOptions) {
       if (!link) return;
       event.preventDefault();
       const href = link.getAttribute('href');
-      if (isWebUrl(href)) options.openExternal(href, 'web');
+      if (isWebUrl(href)) options.openExternal(href);
     });
     return container;
   }
@@ -181,7 +180,7 @@ export function createCatalogRenderer(options: CatalogRendererOptions) {
               class: 'primary-button details-open',
               type: 'button',
               disabled: site.isAvailable === false,
-              onclick: () => options.openExternal(site.url!, 'web', site),
+              onclick: () => options.openExternal(site.url!, site),
             }, 'Open site', h('i', { class: 'bi bi-box-arrow-up-right', 'aria-hidden': 'true' }))
             : null,
           isHttpsUrl(site.url)
@@ -206,7 +205,7 @@ export function createCatalogRenderer(options: CatalogRendererOptions) {
               app.storeUrl ? h('button', {
                 class: 'chip-button',
                 type: 'button',
-                onclick: () => options.openExternal(app.storeUrl!, 'web'),
+                onclick: () => options.openExternal(app.storeUrl!),
               }, 'Get app') : null))))) : null,
         site.usageInstructions ? h('section', { class: 'details-section' },
           h('h3', {}, 'How to use'),

@@ -16,7 +16,7 @@ pub mod session;
 #[cfg(test)]
 mod test_server;
 
-pub use external::{ExternalKind, validate_external};
+pub use external::validate_web_url;
 pub use home_network::{home_network_status, matches_home_network};
 pub use credentials::{
     Account, CredentialError, CredentialStore, KeyringCredentialStore, MemoryCredentialStore, StoredSession,

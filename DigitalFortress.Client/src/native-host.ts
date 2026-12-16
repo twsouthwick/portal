@@ -10,7 +10,6 @@ import type {
 } from './types.ts';
 
 export type TabAction = 'select' | 'close' | 'closeAll' | 'catalog' | 'save' | 'restore';
-export type ExternalKind = 'web' | 'app';
 
 export interface HostEvents {
   'embedded-site-error': string;
@@ -46,7 +45,7 @@ export interface NativeHost {
   saveHideOfflineApps(input: { scope: string; value: boolean }): Promise<ProfileView>;
   migrateHideOfflineApps(input: { scope: string; id: string; value: boolean }): Promise<ProfileView>;
   homeNetworkStatus(homeNetworkCidrs: string[] | null): Promise<boolean>;
-  openExternal(input: { url: string; kind: ExternalKind }): Promise<void>;
+  openExternal(input: { url: string }): Promise<void>;
   openSiteInApp(siteId: string): Promise<void>;
   openSiteInBrowser(siteId: string): Promise<void>;
   launchSiteApp(input: {
